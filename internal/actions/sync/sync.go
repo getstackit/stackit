@@ -337,22 +337,31 @@ type Event struct {
 	Conflict    bool          // Is this a conflict?
 	HeldBy      string        // Why a worktree held this branch back (empty if it was not held)
 	Error       error         // If non-nil, this step had an error
+
+	// Reparented records that this branch's parent changed because the old
+	// parent landed or was deleted. This is the outcome of a sync a developer
+	// cannot infer from anything else — the shape of their stack changed — so it
+	// travels with the event rather than being logged out-of-band.
+	Reparented bool
+	OldParent  string
+	NewParent  string
 }
 
 // Summary holds aggregate results from a sync operation
 type Summary struct {
-	TrunkUpdated      bool     // Was trunk updated?
-	TrunkRevision     string   // New trunk revision (short hash)
-	BranchesSynced    int      // Number of branches synced from remote
-	BranchesRestacked int      // Number of branches restacked
-	BranchesDeleted   int      // Number of branches deleted
-	BranchesSkipped   int      // Number of branches skipped (due to conflicts)
-	ConflictBranches  []string // Names of branches that conflicted
-	BranchesBlocked   int      // Number of branches left untouched because their stack conflicted
-	UpToDate          bool     // Everything was already current
-	WorktreesCleaned  int      // Number of orphaned worktrees cleaned up
-	SkippedStacks     []string // Stacks skipped due to dirty worktrees
-	HeldBranches      []string // Branches (trunk included) a worktree held back
+	TrunkUpdated       bool     // Was trunk updated?
+	TrunkRevision      string   // New trunk revision (short hash)
+	BranchesReparented int      // Branches whose parent changed because the old parent landed
+	BranchesSynced     int      // Number of branches synced from remote
+	BranchesRestacked  int      // Number of branches restacked
+	BranchesDeleted    int      // Number of branches deleted
+	BranchesSkipped    int      // Number of branches skipped (due to conflicts)
+	ConflictBranches   []string // Names of branches that conflicted
+	BranchesBlocked    int      // Number of branches left untouched because their stack conflicted
+	UpToDate           bool     // Everything was already current
+	WorktreesCleaned   int      // Number of orphaned worktrees cleaned up
+	SkippedStacks      []string // Stacks skipped due to dirty worktrees
+	HeldBranches       []string // Branches (trunk included) a worktree held back
 }
 
 // HasChanges returns true if any operations were performed or anything was
@@ -360,7 +369,8 @@ type Summary struct {
 func (s *Summary) HasChanges() bool {
 	return s.TrunkUpdated || s.BranchesSynced > 0 || s.BranchesRestacked > 0 ||
 		s.BranchesDeleted > 0 || s.BranchesSkipped > 0 || s.BranchesBlocked > 0 ||
-		s.WorktreesCleaned > 0 || len(s.SkippedStacks) > 0 || len(s.HeldBranches) > 0
+		s.WorktreesCleaned > 0 || len(s.SkippedStacks) > 0 || len(s.HeldBranches) > 0 ||
+		s.BranchesReparented > 0
 }
 
 // Incomplete reports whether sync left work outstanding: conflicts, blocked or

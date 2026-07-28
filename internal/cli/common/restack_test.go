@@ -80,6 +80,7 @@ func TestFormatRestackSummary(t *testing.T) {
 	t.Parallel()
 
 	require.Empty(t, FormatRestackSummary(actions.RestackSummary{}, 0))
+	require.Contains(t, FormatRestackOutcome(actions.RestackSummary{Reparented: 1}, 0, ""), "reparented 1")
 	require.Equal(t,
 		"restacked 2, skipped 1 (conflict), blocked 1, 3 already current",
 		FormatRestackSummary(actions.RestackSummary{

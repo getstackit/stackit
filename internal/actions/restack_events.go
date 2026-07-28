@@ -127,6 +127,9 @@ type RestackSummary struct {
 	// as unneeded per branch, so this is the only place an adapter can tell
 	// "protected your work" from "nothing to do".
 	Held []RestackHeldInfo
+
+	// Reparented includes branches that moved to an already-current base.
+	Reparented int
 }
 
 // resolveStack records that the conflict workflow finished a stack without
@@ -203,6 +206,9 @@ func (t *restackTally) record(p restack.Progress) {
 		StackRoot:           p.StackRoot,
 	}
 
+	if p.Reparented {
+		t.summary.Reparented++
+	}
 	switch p.Result {
 	case engine.RestackDone:
 		t.summary.Restacked++

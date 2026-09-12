@@ -21,22 +21,36 @@ import (
 	"github.com/getstackit/stackit/internal/xslices"
 )
 
+// SyncUIOptions controls interactive detail without changing action behavior.
+type SyncUIOptions struct {
+	// Verbose shows full branch names and revision hashes in interactive rows.
+	Verbose bool
+	// BranchNames seeds the short-name collision check with every branch the
+	// run may render, so a row never prints a short name another branch shares.
+	BranchNames []string
+}
+
 // NewSyncUI creates a runner and handler pair for sync operations.
 // The runner manages terminal state; the handler processes events.
 // Caller must defer runner.Cleanup() to restore terminal on exit.
-func NewSyncUI(out output.Output, logger output.Logger) (*tui.Runner, syncAction.Handler) {
-	return newSyncUI(out, logger, nil, false)
+func NewSyncUI(out output.Output, logger output.Logger, options ...SyncUIOptions) (*tui.Runner, syncAction.Handler) {
+	var opts SyncUIOptions
+	if len(options) > 0 {
+		opts = options[0]
+	}
+	return newSyncUI(out, logger, nil, opts)
 }
 
-func newSyncUI(out output.Output, logger output.Logger, cancel func(), verbose bool) (*tui.Runner, syncAction.Handler) {
+func newSyncUI(out output.Output, logger output.Logger, cancel func(), opts SyncUIOptions) (*tui.Runner, syncAction.Handler) {
 	if term.IsInteractive() {
 		model := syncComponent.NewModel()
 		model.OnCancel = cancel
-		model.Verbose = verbose
+		model.Verbose = opts.Verbose
 		runner := tui.NewRunner(model, out, logger)
 		runner.Start()
 		h := NewInteractiveSyncHandler(runner, model, out, logger)
-		h.verbose = verbose
+		h.verbose = opts.Verbose
+		h.names.Observe(opts.BranchNames...)
 		return runner, h
 	}
 	return nil, NewSimpleSyncHandler(out)
@@ -323,6 +337,7 @@ type InteractiveSyncHandler struct {
 	completedOps int
 	currentPhase syncAction.Phase
 	verbose      bool
+	names        *style.BranchNameResolver
 
 	// restack-only: count of already-current branches whose rows were
 	// suppressed, reported as a summary count instead.
@@ -336,7 +351,20 @@ func NewInteractiveSyncHandler(runner tui.Sender, model *syncComponent.Model, ou
 		model:  model,
 		output: out,
 		logger: logger,
+		names:  style.NewBranchNameResolver(),
 	}
+}
+
+// displayName renders a branch or parent name for an interactive row: full
+// with --verbose, otherwise shortened unless another branch in this run shares
+// the short form. Rows that name a ref the user must act on (diverged,
+// deleted) use the full name directly instead.
+func (h *InteractiveSyncHandler) displayName(name string) string {
+	if h.verbose || name == "" {
+		h.names.Observe(name)
+		return name
+	}
+	return h.names.Short(name)
 }
 
 // Start implements Handler. Sync has no reliable up-front item count, so the
@@ -380,10 +408,9 @@ func (h *InteractiveSyncHandler) EmitEvent(event syncAction.Event) {
 		return
 	}
 
+	h.names.Observe(event.Branch)
+
 	// Build detail message and determine status
-	if !h.verbose {
-		event.Branch = style.DisplayBranchName(event.Branch)
-	}
 	detail, mark := h.formatEventDetail(event)
 	if detail != "" {
 		h.runner.Send(syncComponent.PhaseDetailMsg{
@@ -404,21 +431,24 @@ func (h *InteractiveSyncHandler) formatEventDetail(event syncAction.Event) (deta
 	if isRoutineSyncEvent(event) {
 		return "", syncComponent.MarkDone
 	}
+	// Diverged and deleted rows keep event.Branch in full: the user needs the
+	// real ref to reconcile or restore it.
+	name := h.displayName(event.Branch)
 	switch event.Phase {
 	case syncAction.PhaseTrunk:
 		if event.Type == syncAction.EventCompleted {
 			switch {
 			case event.HeldBy != "":
-				return fmt.Sprintf("Held %s back: %s", event.Branch, event.HeldBy), syncComponent.MarkWarn
+				return fmt.Sprintf("Held %s back: %s", name, event.HeldBy), syncComponent.MarkWarn
 			case event.NewRevision != "":
-				return fmt.Sprintf("%s fast-forwarded to %s", event.Branch, event.NewRevision), syncComponent.MarkDone
+				return fmt.Sprintf("%s fast-forwarded to %s", name, event.NewRevision), syncComponent.MarkDone
 			}
 		}
 	case syncAction.PhaseBranches:
 		switch event.Type {
 		case syncAction.EventCompleted:
 			if event.NewRevision != "" {
-				return fmt.Sprintf("%s fast-forwarded to %s", event.Branch, event.NewRevision), syncComponent.MarkDone
+				return fmt.Sprintf("%s fast-forwarded to %s", name, event.NewRevision), syncComponent.MarkDone
 			}
 		case syncAction.EventSkipped:
 			if event.Error != nil {
@@ -529,6 +559,7 @@ func (h *InteractiveSyncHandler) OnRestackStart(branchCount int) {
 func (h *InteractiveSyncHandler) OnRestackBranch(restack actions.RestackBranchEvent) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.names.Observe(restack.Branch, restack.Parent, restack.OldParent, restack.NewParent)
 
 	// Already-current branches are the expected default; skip their rows but
 	// still advance the k/N counter and count them for the summary.
@@ -539,16 +570,11 @@ func (h *InteractiveSyncHandler) OnRestackBranch(restack actions.RestackBranchEv
 		return
 	}
 
-	if !h.verbose {
-		restack.Branch = style.DisplayBranchName(restack.Branch)
-		restack.Parent = style.DisplayBranchName(restack.Parent)
-		restack.OldParent = style.DisplayBranchName(restack.OldParent)
-		restack.NewParent = style.DisplayBranchName(restack.NewParent)
-	}
-	if reparent := common.FormatRestackReparent(restack); reparent != "" {
+	rowStyle := common.RestackRowStyle{Name: h.displayName, HideRevision: !h.verbose}
+	if reparent := common.FormatRestackReparent(restack, rowStyle); reparent != "" {
 		h.sendRestackDetail(reparent, "", syncComponent.MarkDone)
 	}
-	row, status := common.FormatRestackRow(restack)
+	row, status := common.FormatRestackRow(restack, rowStyle)
 	mark := syncComponent.MarkDone
 	if status == common.RestackRowWarning {
 		mark = syncComponent.MarkWarn
@@ -559,7 +585,7 @@ func (h *InteractiveSyncHandler) OnRestackBranch(restack actions.RestackBranchEv
 		if restack.PRNumber != nil {
 			ref = fmt.Sprintf("#%d ", *restack.PRNumber)
 		}
-		short = "Restacked " + ref + style.ColorBranchNameIf(restack.Branch, restack.IsCurrent)
+		short = "Restacked " + ref + style.ColorBranchNameIf(h.displayName(restack.Branch), restack.IsCurrent)
 	}
 	h.sendRestackDetail(row, short, mark)
 

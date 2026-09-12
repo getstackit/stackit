@@ -891,6 +891,9 @@ func pushSubmittedBranches(ctx context.Context, deps Deps, opts Options, infos [
 		return map[string]error{}
 	}
 
+	handler.OnEvent(PushEvent{BranchCount: len(specs)})
+	defer handler.OnEvent(PushEvent{BranchCount: len(specs), Completed: true})
+
 	pushOpts := git.PushOptions{Force: opts.Force, NoVerify: !deps.Verify}
 	results := deps.Engine.PushBranches(ctx, remote, specs, pushOpts)
 	retryRewrittenToSameContent(ctx, deps, remote, results, pushOpts, handler)

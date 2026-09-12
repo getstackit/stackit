@@ -45,7 +45,7 @@ type WarningMsg struct {
 
 // ProgressCompleteMsg is sent when all submissions are finished.
 type ProgressCompleteMsg struct {
-	Failed  bool
+	Failed  bool          // the overall operation can fail after PR creation succeeds
 	Skipped int           // branches skipped in the plan, shown as "unchanged"
 	Elapsed time.Duration // total run time; zero when unknown
 }
@@ -146,6 +146,9 @@ func (m *Model) finalSummary(msg ProgressCompleteMsg) string {
 		}
 	} else {
 		summary = FormatOutcomeSummary(m.Items, msg.Elapsed)
+		if msg.Failed {
+			summary = markSubmitFailed(summary)
+		}
 		if rows := FormatFinalList(m.Items); rows != "" {
 			summary = strings.TrimSpace(summary + "\n" + rows)
 		}
@@ -157,23 +160,37 @@ func (m *Model) finalSummary(msg ProgressCompleteMsg) string {
 		}
 	}
 	if msg.Failed || m.Canceling {
-		hasFailure := false
 		for _, item := range m.Items {
 			name := item.displayName()
 			switch item.Status {
-			case StatusError:
-				hasFailure = true
 			case StatusPending:
 				summary += "\n○ " + name + " — PR not attempted"
 			case StatusSubmitting, StatusSyncing:
 				summary += "\n? " + name + " — result unknown"
 			}
 		}
-		if msg.Failed && !hasFailure {
-			summary = "✗ Submit incomplete\n" + summary
-		}
 	}
 	return strings.TrimSpace(summary)
+}
+
+// markSubmitFailed folds the operation failure into the outcome count line so
+// the failure marker appears once: "✓ Opened 1 PR" becomes "✗ Submit failed:
+// opened 1 PR". With no count line, the failure leads as its own line.
+func markSubmitFailed(summary string) string {
+	const failed = "✗ Submit failed"
+	lines := strings.Split(summary, "\n")
+	for i, line := range lines {
+		rest, ok := strings.CutPrefix(line, "✓ ")
+		if !ok {
+			rest, ok = strings.CutPrefix(line, "✗ ")
+		}
+		if !ok || rest == "" {
+			continue
+		}
+		lines[i] = failed + ": " + strings.ToLower(rest[:1]) + rest[1:]
+		return strings.Join(lines, "\n")
+	}
+	return strings.TrimSpace(failed + "\n" + summary)
 }
 
 // View renders the model as a string.

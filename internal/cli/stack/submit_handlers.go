@@ -529,14 +529,8 @@ func (h *SimpleSubmitHandler) OnEvent(e submit.Event) {
 				return
 			}
 			item.reportedDone = true
-			// Default output reports one final result rather than a noisy row per
-			// branch. Verbose mode retains the per-branch audit trail.
-			if !h.plan.verbose && !h.plan.solo {
-				return
-			}
-			// A solo branch reports its result in the completion summary (ref +
-			// URL together); a per-branch line here would duplicate it.
-			if h.plan.solo {
+			// Compact and solo output defer successful rows until completion.
+			if !h.plan.verbose || h.plan.solo {
 				return
 			}
 			actionDone := "created"
@@ -579,9 +573,7 @@ func (h *SimpleSubmitHandler) OnEvent(e submit.Event) {
 				if summary := submitComponent.FormatOutcomeSummary(h.submitItems(), ev.Duration); summary != "" {
 					h.Output.Info("%s", summary)
 				}
-				if urls := submitComponent.FormatPRResults(h.submitItems(), submitComponent.PRLinksPlain); urls != "" {
-					h.Output.Info("%s", urls)
-				}
+				h.printPRResults()
 				return
 			}
 			if summary := h.completionSummary(); summary != "" {
@@ -599,8 +591,11 @@ func (h *SimpleSubmitHandler) OnEvent(e submit.Event) {
 		case submit.OutcomeOnTrunk:
 			printOnTrunkGuidance(h.Output, ev.Message)
 		case submit.OutcomeFailed:
-			// Quiet: the returned error is reported by the CLI; printing the
-			// generic message here would double-report the failure.
+			// The CLI reports the error. Keep any successes we haven't
+			// streamed, even when only the final metadata push failed.
+			if !h.plan.verbose || h.plan.solo {
+				h.printPRResults()
+			}
 		default:
 			// Dry run, all up to date, canceled, nothing to submit: print the
 			// outcome so the run doesn't end silently.
@@ -636,6 +631,12 @@ func printOnTrunkGuidance(out output.Output, headline string) {
 	out.Tip("Check out a branch to submit its stack, or create one:")
 	out.Info("  stackit checkout <branch>")
 	out.Info("  stackit create -m \"feat: ...\"")
+}
+
+func (h *SimpleSubmitHandler) printPRResults() {
+	if rows := submitComponent.FormatPRResults(h.submitItems(), submitComponent.PRLinksPlain); rows != "" {
+		h.Output.Info("%s", rows)
+	}
 }
 
 func (h *SimpleSubmitHandler) submitItems() []submitComponent.Item {

@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	submitAction "github.com/getstackit/stackit/internal/actions/submit"
@@ -502,6 +503,47 @@ func TestSimpleSubmitHandlerStaysQuietOnFailureOutcome(t *testing.T) {
 	handler.OnEvent(submitAction.CompletionEvent{Outcome: submitAction.OutcomeFailed, Message: "Submit failed"})
 
 	require.NotContains(t, out.String(), "Submit failed")
+}
+
+func TestSimpleSubmitHandlerRetainsSuccessOnFailure(t *testing.T) {
+	t.Parallel()
+	const created = "alice/20260511011552/add-feature"
+	const url = "https://github.com/getstackit/stackit/pull/51"
+	for _, tc := range []struct {
+		name      string
+		verbosity SubmitVerbosity
+		solo      bool
+	}{
+		{"compact partial failure", SubmitCompact, false},
+		{"verbose partial failure", SubmitVerbose, false},
+		{"compact metadata failure", SubmitCompact, true},
+		{"verbose metadata failure", SubmitVerbose, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out := output.NewTestOutput()
+			h := NewSimpleSubmitHandler(out, tc.verbosity)
+			names := []string{created}
+			branches := []submitAction.BranchInfo{{Name: created, Action: "create"}}
+			if !tc.solo {
+				names = append(names, "other")
+				branches = append(branches, submitAction.BranchInfo{Name: "other", Action: "update"})
+			}
+			h.OnEvent(submitAction.StackDisplayEvent{Stack: submitAction.StackSnapshot{Branches: names, TrunkBranch: "main"}})
+			h.OnEvent(submitAction.SubmissionStartEvent{Branches: branches})
+			h.OnEvent(submitAction.BranchProgressEvent{BranchName: created, Status: submitAction.StatusDone, URL: url})
+			if !tc.solo {
+				h.OnEvent(submitAction.BranchProgressEvent{BranchName: "other", Status: submitAction.StatusError, Error: assert.AnError})
+			}
+			h.OnEvent(submitAction.CompletionEvent{Outcome: submitAction.OutcomeFailed, Message: "Submit failed"})
+
+			got := ansi.Strip(out.String())
+			require.Equal(t, 1, strings.Count(got, url), got)
+			require.Contains(t, got, "#51")
+			require.NotContains(t, got, "✓ Opened")
+			require.NotContains(t, got, "Submit failed")
+		})
+	}
 }
 
 func TestSimpleSubmitHandlerPrintsOutcomeWhenNothingSubmitted(t *testing.T) {

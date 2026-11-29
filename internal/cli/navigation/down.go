@@ -36,8 +36,7 @@ as an argument to move multiple levels at once.`,
 			// for worktree switching).
 			opts := common.GetGlobalOptions(cmd)
 			if opts.Quiet {
-				loadMode := engine.LoadModeBranchesOnly
-				opts.EngineLoadMode = &loadMode
+				opts.EngineLoadMode = new(engine.LoadModeBranchesOnly)
 			}
 			return common.RunWithOptions(cmd, opts, func(ctx *app.Context) error {
 				parsedSteps, err := parsePositiveSteps(args, steps)

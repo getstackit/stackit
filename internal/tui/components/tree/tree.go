@@ -596,8 +596,7 @@ func (r *StackTreeRenderer) getUpstackExclusiveRendered(args treeRenderArgs) []R
 	for i, child := range filteredChildren {
 		childSteps := args.steps
 		if childSteps != nil {
-			nextStep := *childSteps - 1
-			childSteps = &nextStep
+			childSteps = new(*childSteps - 1)
 		}
 
 		childIndent := args.indentLevel + i

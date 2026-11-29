@@ -618,8 +618,7 @@ func (e *engineImpl) SetScope(ctx context.Context, branch Branch, scope Scope) e
 		if scope.IsEmpty() {
 			meta = meta.WithScope(nil)
 		} else {
-			scopeStr := scope.String()
-			meta = meta.WithScope(&scopeStr)
+			meta = meta.WithScope(new(scope.String()))
 		}
 
 		// Use transaction for atomic update
@@ -646,8 +645,7 @@ func (e *engineImpl) SetScopeAndMarkForUpdate(ctx context.Context, branch Branch
 		if scope.IsEmpty() {
 			meta = meta.WithScope(nil)
 		} else {
-			scopeStr := scope.String()
-			meta = meta.WithScope(&scopeStr)
+			meta = meta.WithScope(new(scope.String()))
 		}
 
 		localMeta, _ := tx.ReadLocalMetadata(ctx, branchName).One()

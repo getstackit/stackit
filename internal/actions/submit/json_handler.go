@@ -157,8 +157,7 @@ func prNumberFromPullURL(raw string) *git.PRNumber {
 	if err != nil {
 		return nil
 	}
-	prNumber := git.PRNumber(n)
-	return &prNumber
+	return new(git.PRNumber(n))
 }
 
 // Confirm auto-confirms with the default value — JSON output is non-interactive.

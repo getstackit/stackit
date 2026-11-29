@@ -89,8 +89,7 @@ func (c *Combiner) CheckCombination(ctx context.Context, stacks []Stack, opts Ch
 	// Optionally run local CI
 	if opts.RunLocalCI && c.validator.IsConfigured() && len(combResult.WorkingStacks) > 0 {
 		err := c.validator.Validate(ctx, result.WorktreePath)
-		passed := err == nil
-		combResult.LocalCIPassed = &passed
+		combResult.LocalCIPassed = new(err == nil)
 		if err != nil {
 			combResult.LocalCIError = err
 			combResult.Combinable = false
@@ -151,8 +150,7 @@ func (c *Combiner) FindLargestCompatible(ctx context.Context, stacks []Stack, op
 
 		if opts.RunLocalCI && c.validator.IsConfigured() {
 			ciErr := c.validator.Validate(ctx, session.Path)
-			passed := ciErr == nil
-			result.LocalCIPassed = &passed
+			result.LocalCIPassed = new(ciErr == nil)
 			if ciErr != nil {
 				result.LocalCIError = ciErr
 				// CI failed - need to find subset that passes
@@ -228,8 +226,7 @@ func (c *Combiner) FindLargestCompatible(ctx context.Context, stacks []Stack, op
 
 	// Final CI check on the combined result
 	if opts.RunLocalCI && c.validator.IsConfigured() && len(working) > 0 {
-		passed := true
-		result.LocalCIPassed = &passed
+		result.LocalCIPassed = new(true)
 	}
 
 	return result, nil

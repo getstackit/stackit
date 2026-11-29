@@ -267,8 +267,7 @@ func (c *MockGitHubClient) BatchGetPRTitles(_ context.Context, prNumbers []git.P
 
 // ClosePullRequest closes a pull request
 func (c *MockGitHubClient) ClosePullRequest(ctx context.Context, prNumber git.PRNumber) error {
-	state := "closed"
-	_, _, err := c.client.PullRequests.Edit(ctx, c.owner, c.repo, int(prNumber), &github.PullRequest{State: &state})
+	_, _, err := c.client.PullRequests.Edit(ctx, c.owner, c.repo, int(prNumber), &github.PullRequest{State: new("closed")})
 	return err
 }
 

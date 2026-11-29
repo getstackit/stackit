@@ -35,8 +35,7 @@ by typing. Use flags to customize which branches are shown.`,
 				branchName = args[0]
 			}
 			if globalOpts.Quiet && (branchName != "" || trunk) {
-				loadMode := engine.LoadModeBranchesOnly
-				globalOpts.EngineLoadMode = &loadMode
+				globalOpts.EngineLoadMode = new(engine.LoadModeBranchesOnly)
 			}
 
 			return common.RunWithOptions(cmd, globalOpts, func(ctx *app.Context) error {

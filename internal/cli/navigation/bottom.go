@@ -30,8 +30,7 @@ it reaches the first branch that has trunk as its parent (or trunk itself).`,
 			// check is intentionally preserved (checkout relies on it).
 			opts := common.GetGlobalOptions(cmd)
 			if opts.Quiet {
-				loadMode := engine.LoadModeBranchesOnly
-				opts.EngineLoadMode = &loadMode
+				opts.EngineLoadMode = new(engine.LoadModeBranchesOnly)
 			}
 			return common.RunWithOptions(cmd, opts, func(ctx *app.Context) error {
 				handler := stack.NewNavigationUI(ctx.Output, term.IsInteractive())

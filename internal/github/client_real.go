@@ -138,8 +138,7 @@ func (c *StackitGitHubClient) BatchGetPRTitles(ctx context.Context, prNumbers []
 
 // ClosePullRequest closes a pull request
 func (c *StackitGitHubClient) ClosePullRequest(ctx context.Context, prNumber git.PRNumber) error {
-	state := "closed"
-	_, _, err := c.client.PullRequests.Edit(ctx, c.repo.Owner, c.repo.Name, int(prNumber), &github.PullRequest{State: &state})
+	_, _, err := c.client.PullRequests.Edit(ctx, c.repo.Owner, c.repo.Name, int(prNumber), &github.PullRequest{State: new("closed")})
 	if err != nil {
 		return fmt.Errorf("failed to close PR #%d: %w", prNumber, err)
 	}

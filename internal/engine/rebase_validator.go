@@ -131,29 +131,16 @@ func groupSpecsByDepth(graph *StackGraph, specs []RebaseSpec) []validationLevel 
 		specsByDepth[node.Depth] = append(specsByDepth[node.Depth], spec)
 	}
 
-	// Convert to sorted levels
-	var levels []validationLevel
-	for depth := 0; depth <= maxDepth(specsByDepth); depth++ {
-		if specs, ok := specsByDepth[depth]; ok && len(specs) > 0 {
-			levels = append(levels, validationLevel{
-				depth: depth,
-				specs: specs,
-			})
-		}
+	// Convert to levels ordered by depth
+	levels := make([]validationLevel, 0, len(specsByDepth))
+	for _, depth := range slices.Sorted(maps.Keys(specsByDepth)) {
+		levels = append(levels, validationLevel{
+			depth: depth,
+			specs: specsByDepth[depth],
+		})
 	}
 
 	return levels
-}
-
-// maxDepth finds the maximum depth in the map
-func maxDepth(m map[int][]RebaseSpec) int {
-	maxVal := 0
-	for depth := range m {
-		if depth > maxVal {
-			maxVal = depth
-		}
-	}
-	return maxVal
 }
 
 // validationResult holds the result of validating a single spec

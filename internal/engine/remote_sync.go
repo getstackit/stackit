@@ -113,8 +113,7 @@ func (e *engineImpl) updateMetadataBatch(
 		}
 		for _, branchName := range branchNames {
 			meta := apply(branchName, metas[branchName])
-			hash := e.computeMetadataHash(meta)
-			if err := tx.UpdateMeta(branchName, meta.WithLocalOnlyHash(&hash)); err != nil {
+			if err := tx.UpdateMeta(branchName, meta.WithLocalOnlyHash(new(e.computeMetadataHash(meta)))); err != nil {
 				tx.Rollback()
 				return err
 			}

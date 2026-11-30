@@ -69,9 +69,8 @@ func (r *storyRegistry) registerTreeStories() {
 			}
 			renderer := tree.NewRenderer(mock)
 
-			pr1 := git.PRNumber(101)
 			renderer.SetAnnotation("feature-1", tree.BranchAnnotation{
-				PRNumber:      &pr1,
+				PRNumber:      new(git.PRNumber(101)),
 				Scope:         "API",
 				ExplicitScope: "API",
 				CommitCount:   2,
@@ -81,9 +80,8 @@ func (r *storyRegistry) registerTreeStories() {
 				ReviewStatus:  "Approved",
 			})
 
-			pr2 := git.PRNumber(102)
 			renderer.SetAnnotation("feature-2", tree.BranchAnnotation{
-				PRNumber:      &pr2,
+				PRNumber:      new(git.PRNumber(102)),
 				Scope:         "UI",
 				ExplicitScope: "UI",
 				CommitCount:   5,
@@ -128,9 +126,8 @@ func (r *storyRegistry) registerTreeStories() {
 			renderer := tree.NewRenderer(mock)
 
 			// Merged PR - should be dimmed and collapsed
-			pr1 := git.PRNumber(90)
 			renderer.SetAnnotation("feature-merged", tree.BranchAnnotation{
-				PRNumber:      &pr1,
+				PRNumber:      new(git.PRNumber(90)),
 				Scope:         "CORE",
 				ExplicitScope: "CORE",
 				PRState:       "MERGED",
@@ -139,9 +136,8 @@ func (r *storyRegistry) registerTreeStories() {
 			})
 
 			// Draft PR
-			pr2 := git.PRNumber(95)
 			renderer.SetAnnotation("feature-draft", tree.BranchAnnotation{
-				PRNumber:    &pr2,
+				PRNumber:    new(git.PRNumber(95)),
 				Scope:       "CORE",
 				IsDraft:     true,
 				CommitCount: 1,
@@ -149,9 +145,8 @@ func (r *storyRegistry) registerTreeStories() {
 			})
 
 			// Active PR with approval
-			pr3 := git.PRNumber(100)
 			renderer.SetAnnotation("feature-active", tree.BranchAnnotation{
-				PRNumber:      &pr3,
+				PRNumber:      new(git.PRNumber(100)),
 				Scope:         "API",
 				ExplicitScope: "API",
 				CommitCount:   2,
@@ -162,9 +157,8 @@ func (r *storyRegistry) registerTreeStories() {
 			})
 
 			// Failing CI with changes requested
-			pr4 := git.PRNumber(105)
 			renderer.SetAnnotation("feature-failing", tree.BranchAnnotation{
-				PRNumber:     &pr4,
+				PRNumber:     new(git.PRNumber(105)),
 				Scope:        "API",
 				CommitCount:  4,
 				LinesAdded:   200,
@@ -219,9 +213,8 @@ func (r *storyRegistry) registerTreeStories() {
 				LinesAdded:    15,
 			})
 
-			pr3 := git.PRNumber(103)
 			renderer.SetAnnotation("api-v2", tree.BranchAnnotation{
-				PRNumber:     &pr3,
+				PRNumber:     new(git.PRNumber(103)),
 				Scope:        "API",
 				CommitCount:  10,
 				LinesAdded:   400,
@@ -244,9 +237,8 @@ func (r *storyRegistry) registerTreeStories() {
 				LinesAdded:    10,
 			})
 
-			pr4 := git.PRNumber(104)
 			renderer.SetAnnotation("auth-fix", tree.BranchAnnotation{
-				PRNumber:     &pr4,
+				PRNumber:     new(git.PRNumber(104)),
 				Scope:        "AUTH",
 				CommitCount:  3,
 				LinesAdded:   30,
@@ -344,9 +336,8 @@ func (r *storyRegistry) registerTreeStories() {
 			}
 			renderer := tree.NewRenderer(mock)
 
-			pr1 := git.PRNumber(101)
 			renderer.SetAnnotation("feature-1", tree.BranchAnnotation{
-				PRNumber:      &pr1,
+				PRNumber:      new(git.PRNumber(101)),
 				PRAction:      "skip",
 				CustomLabel:   "(up to date)",
 				Scope:         "CORE",
@@ -354,9 +345,8 @@ func (r *storyRegistry) registerTreeStories() {
 				CommitCount:   0,
 			})
 
-			pr2 := git.PRNumber(102)
 			renderer.SetAnnotation("feature-2", tree.BranchAnnotation{
-				PRNumber:      &pr2,
+				PRNumber:      new(git.PRNumber(102)),
 				PRAction:      "update",
 				Scope:         "API",
 				ExplicitScope: "API",

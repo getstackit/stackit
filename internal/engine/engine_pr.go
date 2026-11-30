@@ -121,35 +121,26 @@ func mergePrInfoIntoMeta(meta *git.Meta, prInfo *PrInfo) *git.Meta {
 		existing.Number = prInfo.Number()
 	}
 	if prInfo.Title() != "" {
-		title := prInfo.Title()
-		existing.Title = &title
+		existing.Title = new(prInfo.Title())
 	}
 	if prInfo.Body() != "" {
-		body := prInfo.Body()
-		existing.Body = &body
+		existing.Body = new(prInfo.Body())
 	}
-	isDraft := prInfo.IsDraft()
-	existing.IsDraft = &isDraft
+	existing.IsDraft = new(prInfo.IsDraft())
 	if prInfo.State() != "" {
-		state := prInfo.State()
-		existing.State = &state
+		existing.State = new(prInfo.State())
 	}
 	if prInfo.Base() != "" {
-		base := prInfo.Base()
-		existing.Base = &base
+		existing.Base = new(prInfo.Base())
 	}
 	if prInfo.BaseSHA() != "" {
-		baseSHA := prInfo.BaseSHA()
-		existing.BaseSHA = &baseSHA
+		existing.BaseSHA = new(prInfo.BaseSHA())
 	}
 	if prInfo.URL() != "" {
-		url := prInfo.URL()
-		existing.URL = &url
+		existing.URL = new(prInfo.URL())
 	}
-	lr := prInfo.LockReason()
-	existing.LockReason = &lr
-	mergeBranch := prInfo.MergeBranch()
-	existing.MergeBranch = &mergeBranch
+	existing.LockReason = new(prInfo.LockReason())
+	existing.MergeBranch = new(prInfo.MergeBranch())
 
 	return meta.WithPrInfo(existing)
 }

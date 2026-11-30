@@ -1023,8 +1023,7 @@ func updatePullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info,
 	// base change, so the second change sets it to the current parent tip.
 	retargetedToTrunk := false
 	if baseSHAStale {
-		trunkName := eng.Trunk().Name()
-		trunkOpts := github.UpdatePROptions{Base: &trunkName}
+		trunkOpts := github.UpdatePROptions{Base: new(eng.Trunk().Name())}
 		if _, err := deps.GitHub().UpdatePullRequest(ctx, *submissionInfo.PRNumber, trunkOpts); err != nil {
 			deps.Out.Debug("Failed to refresh stale base.sha for %s: %v", submissionInfo.BranchName, err)
 		} else {

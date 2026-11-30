@@ -74,8 +74,7 @@ func RunWithOptions(cmd *cobra.Command, opts app.GlobalOptions, fn func(ctx *app
 // the managed-worktree check. Compose this when the optimization only applies
 // to some code paths (e.g. show vs. write modes of a single command).
 func ApplyReadOnlyCurrentBranch(opts app.GlobalOptions) app.GlobalOptions {
-	loadMode := engine.LoadModeBranchesOnly
-	opts.EngineLoadMode = &loadMode
+	opts.EngineLoadMode = new(engine.LoadModeBranchesOnly)
 	opts.SkipManagedWorktreeCheck = true
 	return opts
 }

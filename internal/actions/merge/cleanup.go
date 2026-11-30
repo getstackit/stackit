@@ -132,8 +132,7 @@ func (c *PRCleaner) CleanupBranches(ctx context.Context, branchNames []string) P
 
 		// Build and append footer to PR body
 		footer := c.buildFooter()
-		newBody := existingPR.Body + footer
-		updateOpts := github.UpdatePROptions{Body: &newBody}
+		updateOpts := github.UpdatePROptions{Body: new(existingPR.Body + footer)}
 
 		if _, err := githubClient.UpdatePullRequest(ctx, prNumber, updateOpts); err != nil {
 			out.Debug("Failed to update PR #%d body: %v", prNumber, err)

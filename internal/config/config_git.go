@@ -9,6 +9,7 @@ import (
 
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/github"
+	"github.com/getstackit/stackit/internal/xslices"
 )
 
 // GitConfig provides typed access to stackit configuration stored in git config.
@@ -460,21 +461,7 @@ func (c *GitConfig) ApprovedHooks(phase string) []string {
 	if len(legacy) == 0 {
 		return primary
 	}
-	merged := make([]string, 0, len(primary)+len(legacy))
-	seen := make(map[string]bool, len(primary)+len(legacy))
-	for _, h := range primary {
-		if !seen[h] {
-			merged = append(merged, h)
-			seen[h] = true
-		}
-	}
-	for _, h := range legacy {
-		if !seen[h] {
-			merged = append(merged, h)
-			seen[h] = true
-		}
-	}
-	return merged
+	return xslices.Unique(slices.Concat(primary, legacy))
 }
 
 // IsHookApproved reports whether the command is approved for the given phase.

@@ -12,6 +12,7 @@ import (
 	"github.com/getstackit/stackit/internal/actions/validation"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/output"
+	"github.com/getstackit/stackit/internal/xslices"
 )
 
 // Options contains options for deleting branches
@@ -170,7 +171,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) (Resu
 	if err != nil {
 		return Result{}, err
 	}
-	childrenToRestack = mergeUniqueBranchNames(childrenToRestack, preReparentedChildren)
+	childrenToRestack = xslices.Unique(slices.Concat(childrenToRestack, preReparentedChildren))
 
 	// Batch delete remote metadata for deleted branches
 	branchNames := toDeleteNames
@@ -196,7 +197,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) (Resu
 
 	// Cleanup worktrees and get path if user was in a deleted worktree
 	var mainRepoDirForSwitch string
-	deletedStackRoots = mergeUniqueBranchNames(deletedStackRoots, managedCleanupAnchors)
+	deletedStackRoots = xslices.Unique(slices.Concat(deletedStackRoots, managedCleanupAnchors))
 	if len(deletedStackRoots) > 0 {
 		mainRepoDirForSwitch = cleanupWorktreesForDeletedStacks(ctx, eng, out, deps.Here, deletedStackRoots)
 	}
@@ -345,29 +346,6 @@ func shouldPreserveDivergenceOnDelete(kind engine.DeletionReasonKind) bool {
 	default:
 		return false
 	}
-}
-
-func mergeUniqueBranchNames(a []string, b []string) []string {
-	if len(b) == 0 {
-		return a
-	}
-
-	seen := make(map[string]bool, len(a)+len(b))
-	out := make([]string, 0, len(a)+len(b))
-	for _, name := range a {
-		if !seen[name] {
-			seen[name] = true
-			out = append(out, name)
-		}
-	}
-	for _, name := range b {
-		if !seen[name] {
-			seen[name] = true
-			out = append(out, name)
-		}
-	}
-
-	return out
 }
 
 // cleanupWorktreesForDeletedStacks removes worktrees for stack roots that have been deleted.

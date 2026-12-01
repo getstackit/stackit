@@ -2,9 +2,11 @@ package pr
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/internal/xslices"
 )
 
 // FormatMergeTitleWithDescription formats a merge PR title, using the stack description if present.
@@ -26,14 +28,7 @@ func FormatMergeTitleWithDescription(desc *git.StackDescription, scopes []string
 //   - Merging 3 PRs                  (no scopes)
 func FormatMergeTitle(scopes []string, totalCount int) string {
 	// Collect unique non-empty scopes while preserving order
-	seen := make(map[string]bool)
-	var uniqueScopes []string
-	for _, s := range scopes {
-		if s != "" && !seen[s] {
-			seen[s] = true
-			uniqueScopes = append(uniqueScopes, s)
-		}
-	}
+	uniqueScopes := slices.DeleteFunc(xslices.Unique(scopes), func(s string) bool { return s == "" })
 
 	if len(uniqueScopes) == 0 {
 		return fmt.Sprintf("Merging %d PRs", totalCount)

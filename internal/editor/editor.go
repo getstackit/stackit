@@ -31,12 +31,10 @@ func Resolve() (string, error) {
 
 	// git var fails only when it cannot pick an editor (e.g. TERM=dumb with
 	// no editor configured); keep the historical vi default for that case.
-	output, err := exec.Command("git", "var", "GIT_EDITOR").Output()
-	if err != nil {
-		return "vi", nil
-	}
-	if editor := strings.TrimSpace(string(output)); editor != "" {
-		return editor, nil
+	if output, err := exec.Command("git", "var", "GIT_EDITOR").Output(); err == nil {
+		if editor := strings.TrimSpace(string(output)); editor != "" {
+			return editor, nil
+		}
 	}
 	return "vi", nil
 }

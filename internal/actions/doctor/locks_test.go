@@ -97,3 +97,37 @@ func TestCheckGitLocks(t *testing.T) {
 		require.Equal(t, CheckPassed, rec.gitLocksCheck(t).status)
 	})
 }
+
+func TestLockDisplayName(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(string(filepath.Separator), "work", "repo")
+	tests := []struct {
+		name     string
+		path     string
+		expected string
+	}{
+		{
+			name:     "lock inside the repo is shown relative",
+			path:     filepath.Join(root, ".git", "index.lock"),
+			expected: filepath.Join(".git", "index.lock"),
+		},
+		{
+			name:     "in-repo name starting with dots is shown relative",
+			path:     filepath.Join(root, "..git", "index.lock"),
+			expected: filepath.Join("..git", "index.lock"),
+		},
+		{
+			name:     "lock outside the repo stays absolute",
+			path:     filepath.Join(string(filepath.Separator), "work", "main", ".git", "index.lock"),
+			expected: filepath.Join(string(filepath.Separator), "work", "main", ".git", "index.lock"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tt.expected, lockDisplayName(root, tt.path))
+		})
+	}
+}

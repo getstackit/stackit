@@ -97,9 +97,12 @@ func gitLockPaths(repoRoot string) []string {
 }
 
 // lockDisplayName renders a lock path relative to the repo root when possible,
-// so messages read as ".git/index.lock" rather than an absolute path.
+// so messages read as ".git/index.lock" rather than an absolute path. A lock
+// outside the root (a linked worktree's shared git dir) stays absolute.
+// filepath.IsLocal is the escape test rather than a ".." prefix check, which
+// would also reject an in-repo name that merely starts with "..".
 func lockDisplayName(repoRoot, p string) string {
-	if rel, err := filepath.Rel(repoRoot, p); err == nil && !strings.HasPrefix(rel, "..") {
+	if rel, err := filepath.Rel(repoRoot, p); err == nil && filepath.IsLocal(rel) {
 		return rel
 	}
 	return p

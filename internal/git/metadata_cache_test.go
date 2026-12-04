@@ -65,15 +65,13 @@ func TestMetadataCache_Concurrent(t *testing.T) {
 	const goroutines = 50
 
 	// Concurrent Put/Get/Delete should not panic
-	wg.Add(goroutines)
 	for range goroutines {
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			key := "branch"
 			c.Put(key, NewMeta())
 			c.Get(key)
 			c.Delete(key)
-		}()
+		})
 	}
 	wg.Wait()
 }
@@ -118,10 +116,8 @@ func TestMetadataCache_CountersConcurrent(t *testing.T) {
 	const goroutines = 32
 	const itersPerG = 100
 
-	wg.Add(goroutines)
 	for i := range goroutines {
-		go func(i int) {
-			defer wg.Done()
+		wg.Go(func() {
 			for j := range itersPerG {
 				if (i+j)%2 == 0 {
 					c.Get("present") // hit
@@ -129,7 +125,7 @@ func TestMetadataCache_CountersConcurrent(t *testing.T) {
 					c.Get("missing") // miss
 				}
 			}
-		}(i)
+		})
 	}
 	wg.Wait()
 

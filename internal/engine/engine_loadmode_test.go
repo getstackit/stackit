@@ -288,14 +288,12 @@ func TestLoadMode_ConcurrentEnsureLoaded(t *testing.T) {
 	// to a single localLoadOnce execution.
 	var wg sync.WaitGroup
 	const goroutines = 32
-	wg.Add(goroutines)
 	for range goroutines {
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for _, name := range []string{"a", "b", "c"} {
 				_ = eng.IsFrozen(eng.GetBranch(name))
 			}
-		}()
+		})
 	}
 	wg.Wait()
 

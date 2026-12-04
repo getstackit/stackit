@@ -31,14 +31,12 @@ func RunN[T any](items []T, numWorkers int, worker func(item T)) {
 	close(jobs)
 
 	var wg sync.WaitGroup
-	wg.Add(numWorkers)
 	for range numWorkers {
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for item := range jobs {
 				worker(item)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

@@ -214,15 +214,12 @@ func TestRegistry_ConcurrentAddAndGet(t *testing.T) {
 	const n = 50
 	var wg sync.WaitGroup
 	for i := range n {
-		wg.Add(2)
-		go func(i int) {
-			defer wg.Done()
+		wg.Go(func() {
 			_ = r.Add(&RepoEntry{ID: fmt.Sprintf("r%d", i)})
-		}(i)
-		go func(i int) {
-			defer wg.Done()
+		})
+		wg.Go(func() {
 			_, _ = r.Get(fmt.Sprintf("r%d", i))
-		}(i)
+		})
 	}
 	wg.Wait()
 

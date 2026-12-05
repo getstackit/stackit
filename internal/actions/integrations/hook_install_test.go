@@ -97,6 +97,17 @@ func TestInstallHook(t *testing.T) {
 		require.Equal(t, first, readHook(t, hookPath), "second install must not duplicate the marker")
 		require.Contains(t, logged, "Pre-commit hook is already installed.")
 	})
+
+	t.Run("fails when the existing hook cannot be read", func(t *testing.T) {
+		t.Parallel()
+		repoRoot, hookPath := hookRepo(t)
+		// A directory at the hook path exists but cannot be read as a file.
+		require.NoError(t, os.Mkdir(hookPath, 0o750))
+
+		err := installHook(repoRoot, precommitHookName, precommitMarker, precommitHookTemplate, precommitDisplayName, output.NewTestOutput())
+
+		require.ErrorContains(t, err, "failed to read existing pre-commit hook")
+	})
 }
 
 func TestUninstallHook(t *testing.T) {

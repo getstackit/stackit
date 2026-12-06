@@ -104,7 +104,7 @@ func IsPrecommitInstalled(runner git.Runner) bool {
 		return false
 	}
 
-	hookPath := filepath.Join(repoRoot, ".git", "hooks", "pre-commit")
+	hookPath := filepath.Join(git.GetHooksDir(repoRoot), "pre-commit")
 	content, err := os.ReadFile(hookPath)
 	if err != nil {
 		return false

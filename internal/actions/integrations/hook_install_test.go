@@ -64,6 +64,7 @@ func TestInstallHook(t *testing.T) {
 	t.Run("creates the hooks directory when missing", func(t *testing.T) {
 		t.Parallel()
 		repoRoot := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(repoRoot, ".git"), 0o750))
 		hookPath := filepath.Join(repoRoot, ".git", "hooks", precommitHookName)
 
 		installPrecommit(t, repoRoot)
@@ -150,4 +151,26 @@ func TestUninstallHook(t *testing.T) {
 		require.Equal(t, foreign, readHook(t, hookPath), "an unrelated hook must not be rewritten")
 		require.Contains(t, logged, "Stackit verification not found in pre-commit hook.")
 	})
+}
+
+// A linked worktree's .git is a file, and Git runs hooks from the shared git
+// directory, so installing from a worktree must write the main repository's
+// hook rather than failing to create "<worktree>/.git/hooks".
+func TestInstallHookFromLinkedWorktree(t *testing.T) {
+	t.Parallel()
+
+	mainRoot, mainHookPath := hookRepo(t)
+	worktreeGitDir := filepath.Join(mainRoot, ".git", "worktrees", "wt")
+	require.NoError(t, os.MkdirAll(worktreeGitDir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(worktreeGitDir, "commondir"), []byte("../..\n"), 0o600))
+	worktreeRoot := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(worktreeRoot, ".git"), []byte("gitdir: "+worktreeGitDir+"\n"), 0o600))
+
+	installPrecommit(t, worktreeRoot)
+	require.Equal(t, precommitHookTemplate, readHook(t, mainHookPath))
+
+	logged := uninstallPrecommit(t, worktreeRoot)
+	require.Contains(t, logged, "Removed Stackit pre-commit hook.")
+	_, err := os.Stat(mainHookPath)
+	require.ErrorIs(t, err, os.ErrNotExist)
 }

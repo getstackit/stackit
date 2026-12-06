@@ -23,6 +23,14 @@ func GetGitCommonDir(repoRoot string) string {
 	return commonGitDir(resolveGitDir(repoRoot))
 }
 
+// GetHooksDir resolves the directory Git runs hooks from. Hooks live in the
+// shared git directory, so every linked worktree uses the main repository's
+// hooks; "<repoRoot>/.git/hooks" does not exist in a linked worktree, where
+// .git is a file.
+func GetHooksDir(repoRoot string) string {
+	return filepath.Join(GetGitCommonDir(repoRoot), "hooks")
+}
+
 // getGitDir returns the runner's worktree-specific git directory.
 func (r *runner) getGitDir(_ context.Context) string {
 	root := r.getRepoRoot()

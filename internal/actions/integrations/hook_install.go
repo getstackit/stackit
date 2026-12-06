@@ -8,14 +8,15 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
 )
 
-// installHook installs a git hook at .git/hooks/<hookName>, appending the
+// installHook installs a git hook at <hooks dir>/<hookName>, appending the
 // marker command to an existing hook file or writing the template if none
 // exists yet. displayName is used in log messages (e.g. "Pre-commit").
 func installHook(repoRoot, hookName, marker, template, displayName string, out output.Output) error {
-	hooksDir := filepath.Join(repoRoot, ".git", "hooks")
+	hooksDir := git.GetHooksDir(repoRoot)
 	hookPath := filepath.Join(hooksDir, hookName)
 
 	if err := os.MkdirAll(hooksDir, 0750); err != nil {
@@ -51,11 +52,11 @@ func installHook(repoRoot, hookName, marker, template, displayName string, out o
 	return nil
 }
 
-// uninstallHook removes the Stackit marker command from .git/hooks/<hookName>,
+// uninstallHook removes the Stackit marker command from <hooks dir>/<hookName>,
 // deleting the file entirely if only a shebang would remain. displayName is
 // used in log messages (e.g. "Pre-commit").
 func uninstallHook(out output.Output, repoRoot, hookName, marker, displayName string) error {
-	hooksDir := filepath.Join(repoRoot, ".git", "hooks")
+	hooksDir := git.GetHooksDir(repoRoot)
 	hookPath := filepath.Join(hooksDir, hookName)
 
 	if _, err := os.Stat(hookPath); errors.Is(err, os.ErrNotExist) {

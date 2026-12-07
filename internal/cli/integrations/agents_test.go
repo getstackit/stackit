@@ -1158,13 +1158,13 @@ func mustExtractFrontmatter(t *testing.T, content string) (frontmatter, body str
 	t.Helper()
 
 	const marker = "---\n"
-	require.True(t, strings.HasPrefix(content, marker), "content must start with frontmatter")
+	rest, ok := strings.CutPrefix(content, marker)
+	require.True(t, ok, "content must start with frontmatter")
 
-	rest := strings.TrimPrefix(content, marker)
-	idx := strings.Index(rest, marker)
-	require.NotEqual(t, -1, idx, "content must include closing frontmatter marker")
+	frontmatter, body, ok = strings.Cut(rest, marker)
+	require.True(t, ok, "content must include closing frontmatter marker")
 
-	return rest[:idx], rest[idx+len(marker):]
+	return frontmatter, body
 }
 
 func extractRawFrontmatterValue(frontmatter, key string) (string, bool) {

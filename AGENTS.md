@@ -2,7 +2,7 @@
 
 Go CLI for managing stacked changes in Git repositories.
 
-**Tech stack:** Go 1.26, Cobra, bubbletea, mise | Next.js 16, React 19, TypeScript, Tailwind CSS 4, pnpm
+**Tech stack:** Go 1.27, Cobra, bubbletea, mise | Next.js 16, React 19, TypeScript, Tailwind CSS 4, pnpm
 
 ## Stacking Workflow (CRITICAL)
 

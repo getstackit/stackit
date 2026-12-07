@@ -21,14 +21,14 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26'
+          go-version: '1.27'
           cache: true
           check-latest: true
 
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v7
         with:
-          version: v2.13.1
+          version: v2.15.0
           args: --timeout=5m
 
   build:
@@ -42,17 +42,20 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26'
+          go-version: '1.27'
           cache: true
           check-latest: true
 
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "26"
 
       - name: Enable pnpm
-        run: corepack enable
+        # Node 25+ no longer bundles corepack; install it explicitly.
+        run: |
+          npm install --global corepack@latest
+          corepack enable
 
       - name: Install web dependencies
         run: pnpm install --frozen-lockfile
@@ -90,16 +93,19 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26'
+          go-version: '1.27'
           cache: true
 
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "26"
 
       - name: Enable pnpm
-        run: corepack enable
+        # Node 25+ no longer bundles corepack; install it explicitly.
+        run: |
+          npm install --global corepack@latest
+          corepack enable
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3

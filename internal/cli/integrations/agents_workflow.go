@@ -101,23 +101,17 @@ func installWorkflowBlock(repoRoot, targetFile string, fileInfo agentsFileInfo, 
 
 // replaceWorkflowBlock replaces the existing stackit block with new content.
 func replaceWorkflowBlock(content, newBlock string) string {
-	startIdx := strings.Index(content, workflowBlockStart)
-	if startIdx == -1 {
+	before, rest, ok := strings.Cut(content, workflowBlockStart)
+	if !ok {
 		return content
 	}
 
 	// Look for the end marker only after the start marker, so a stray end
 	// marker earlier in the file does not block replacing a well-formed block.
-	endIdx := strings.Index(content[startIdx:], workflowBlockEnd)
-	if endIdx == -1 {
+	_, after, ok := strings.Cut(rest, workflowBlockEnd)
+	if !ok {
 		return content
 	}
-
-	endIdx += startIdx + len(workflowBlockEnd)
-
-	// Preserve content before and after the block
-	before := content[:startIdx]
-	after := content[endIdx:]
 
 	// Trim trailing newlines from before and leading from after to avoid double spacing
 	before = strings.TrimRight(before, "\n")

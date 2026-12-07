@@ -9,7 +9,7 @@ import { hostname, networkInterfaces } from "node:os";
 // dynamic /{owner}/{repo}/... routes (the app routes entirely client-side via
 // usePathname). So enable it only for `next build`; `next dev` runs as a normal
 // dev server where the optional catch-all handles every path.
-export default (phase: string): NextConfig => ({
+const nextConfig = (phase: string): NextConfig => ({
   output: phase === PHASE_PRODUCTION_BUILD ? "export" : undefined,
   allowedDevOrigins: [
     hostname(),
@@ -30,3 +30,5 @@ export default (phase: string): NextConfig => ({
     ],
   }),
 });
+
+export default nextConfig;

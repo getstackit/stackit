@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"golang.org/x/oauth2"
 	githuboauth "golang.org/x/oauth2/github"
@@ -23,6 +24,17 @@ import (
 // identity needed for the allowlist check; `repo` captures push scope up
 // front so when per-user push lands later the user doesn't re-consent.
 var DefaultScopes = []string{"read:user", "repo"}
+
+// githubHTTPTimeout bounds each GitHub call the login flow makes (token
+// exchange, user lookup, org membership). Those calls run under the inbound
+// request's context, which has no deadline: the server's WriteTimeout cuts off
+// the response but does not cancel the handler, so a stalled GitHub socket on
+// http.DefaultClient would pin the callback goroutine indefinitely. The three
+// calls run in sequence, so each gets a third of that 30s write budget.
+const githubHTTPTimeout = 10 * time.Second
+
+// githubHTTPClient is the bounded client for every GitHub call in this package.
+var githubHTTPClient = &http.Client{Timeout: githubHTTPTimeout}
 
 // Config is the operator-supplied OAuth configuration. ClientID/Secret are
 // the values from the GitHub OAuth App. BaseURL is the canonical https:// URL
@@ -55,8 +67,9 @@ type Handler struct {
 	cipher    *Cipher
 	oauth2cfg *oauth2.Config
 
-	// httpClient is the http client used for the GitHub user lookup. Split
-	// out so tests can swap in a transport pointed at httptest.Server.
+	// httpClient is the http client used for the token exchange and the
+	// GitHub user lookup. Split out so tests can swap in a transport pointed
+	// at httptest.Server.
 	httpClient *http.Client
 
 	// userInfoURL overrides the GitHub /user endpoint. Populated by
@@ -103,7 +116,7 @@ func NewHandler(cfg Config, store Store, allow *Allowlist, cipher *Cipher) (*Han
 		allow:      allow,
 		cipher:     cipher,
 		oauth2cfg:  o,
-		httpClient: http.DefaultClient,
+		httpClient: githubHTTPClient,
 	}, nil
 }
 
@@ -174,7 +187,9 @@ func (h *Handler) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	tok, err := h.oauth2cfg.Exchange(ctx, code)
+	// oauth2 reads its HTTP client from the context and otherwise falls back
+	// to http.DefaultClient, which has no timeout.
+	tok, err := h.oauth2cfg.Exchange(context.WithValue(ctx, oauth2.HTTPClient, h.httpClient), code)
 	if err != nil {
 		slog.Warn("auth callback: token exchange failed", "error", err)
 		http.Error(w, "token exchange failed", http.StatusBadGateway)

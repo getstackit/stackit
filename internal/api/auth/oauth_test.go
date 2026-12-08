@@ -220,6 +220,58 @@ func TestCallbackHandler_HappyPath(t *testing.T) {
 	require.Equal(t, "test-access-token", tok)
 }
 
+// countingTransport records each request path before delegating, so a test
+// can prove which GitHub calls went through a given client.
+type countingTransport struct {
+	next  http.RoundTripper
+	paths []string
+}
+
+func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.paths = append(c.paths, r.URL.Path)
+	return c.next.RoundTrip(r)
+}
+
+func TestCallbackHandler_RoutesEveryGitHubCallThroughHandlerClient(t *testing.T) {
+	t.Parallel()
+
+	allow, _ := NewAllowlist(AllowlistConfig{Users: []string{"jonnii"}})
+	allow.SetOrgChecker(&fakeOrgChecker{})
+	stub := newStubGitHub(t)
+	h, _ := buildTestHandler(t, allow, stub)
+	transport := &countingTransport{next: stub.server.Client().Transport}
+	h.SetGitHubEndpointForTest(stub.oauth2Endpoint(), stub.userURL(), &http.Client{Transport: transport})
+
+	state := "abc123"
+	req := httptest.NewRequest(http.MethodGet, "/auth/callback?code=test-code&state="+state, nil)
+	req.AddCookie(&http.Cookie{Name: stateCookieName, Value: state})
+	rr := httptest.NewRecorder()
+
+	h.CallbackHandler(rr, req)
+
+	require.Equal(t, http.StatusFound, rr.Code)
+	// The token exchange must not fall back to http.DefaultClient, which has
+	// no timeout.
+	require.Equal(t, []string{"/login/oauth/access_token", "/user"}, transport.paths)
+}
+
+func TestNewHandler_DefaultClientHasTimeout(t *testing.T) {
+	t.Parallel()
+
+	allow, _ := NewAllowlist(AllowlistConfig{Users: []string{"jonnii"}})
+	cipher := newTestCipher(t)
+	store := NewMemoryStore(cipher)
+	t.Cleanup(func() { _ = store.Close() })
+
+	h, err := NewHandler(Config{
+		ClientID:     "test-client",
+		ClientSecret: "test-secret",
+		BaseURL:      "http://localhost:8080",
+	}, store, allow, cipher)
+	require.NoError(t, err)
+	require.Equal(t, githubHTTPTimeout, h.httpClient.Timeout)
+}
+
 func TestCallbackHandler_StateMismatchRejected(t *testing.T) {
 	t.Parallel()
 

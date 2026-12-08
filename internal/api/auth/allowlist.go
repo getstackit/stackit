@@ -112,7 +112,7 @@ func (githubOrgChecker) IsMember(ctx context.Context, org, login, accessToken st
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := githubHTTPClient.Do(req)
 	if err != nil {
 		return false, err
 	}

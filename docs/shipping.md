@@ -58,6 +58,19 @@ commands) controls how Stackit asks GitHub to merge PRs. It does not limit what
 sync/restack must understand: those commands must recognize all three methods
 when reading repository history and PR state.
 
+### Native GitHub Stacks
+
+GitHub refuses the synchronous merge endpoint for a PR that belongs to a native
+GitHub Stack (one `submit` created with `--with-native-stack` or
+`github.stack`), answering with a 403 that names the asynchronous endpoint.
+`MergePullRequest` (`internal/github/pr_operations.go`) then retries through
+`merge-async`. It keeps the merge method, uses `direct_merge` to match the
+synchronous endpoint, and pins the PR head SHA it read. It follows the request
+until GitHub reports `merged` or `failed`, so callers such as `merge next`,
+`drain`, and the CI waiter still see a finished merge. A merge still pending
+after five minutes returns an error naming the request id rather than reporting
+success.
+
 ## Merge Status View
 
 Use `stackit merge status` to see an overview of your mergeable work:

@@ -219,10 +219,8 @@ func TestRestackReportsPlanTimeHoldAsIncomplete(t *testing.T) {
 
 func decodeRestackJSON(t *testing.T, out string) stack.RestackJSONResult {
 	t.Helper()
-	// Plan-time hold warnings precede the JSON document.
-	start := strings.Index(out, "{")
-	require.GreaterOrEqual(t, start, 0, "no JSON object in output: %s", out)
+	// The output must be exactly one JSON document so scripts can pipe it to jq.
 	var result stack.RestackJSONResult
-	require.NoError(t, json.Unmarshal([]byte(out[start:]), &result))
+	require.NoError(t, json.Unmarshal([]byte(out), &result), "restack --json output is not pure JSON: %s", out)
 	return result
 }

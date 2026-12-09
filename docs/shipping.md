@@ -60,16 +60,26 @@ when reading repository history and PR state.
 
 ### Native GitHub Stacks
 
-GitHub refuses the synchronous merge endpoint for a PR that belongs to a native
-GitHub Stack (one `submit` created with `--with-native-stack` or
-`github.stack`), answering with a 403 that names the asynchronous endpoint.
-`MergePullRequest` (`internal/github/pr_operations.go`) then retries through
+GitHub can refuse the synchronous merge endpoint for a PR that belongs to a
+native GitHub Stack (one `submit` created with `--with-native-stack` or
+`github.stack`), answering with a 403 that names the asynchronous endpoint. The
+bottom PR of a stack has been observed to merge synchronously, so this is a
+fallback rather than the default path. On that 403,
+`MergePullRequest` (`internal/github/pr_operations.go`) retries through
 `merge-async`. It keeps the merge method, uses `direct_merge` to match the
 synchronous endpoint, and pins the PR head SHA it read. It follows the request
 until GitHub reports `merged` or `failed`, so callers such as `merge next`,
 `drain`, and the CI waiter still see a finished merge. A merge still pending
-after five minutes returns an error naming the request id rather than reporting
-success.
+after five minutes, or one GitHub reports as `enqueued`, returns an error
+rather than reporting success: neither has landed yet.
+
+After the bottom PR merges, GitHub keeps it listed at the bottom of the Stack
+and will not unstack it. The submit that `drain` runs to republish the remaining
+branches therefore compares its chain against the PRs still open above the
+merged ones (`EnsureStack` in `internal/github/stacks.go`), so the Stack carries
+on unchanged instead of being dissolved. Sync likewise leaves a child PR's base
+alone while its parent's PR has just merged; branch cleanup reparents it.
+`drain` reports any native Stack rebuild, or failure to sync it, as it goes.
 
 ## Merge Status View
 

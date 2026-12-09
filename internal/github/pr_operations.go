@@ -253,8 +253,14 @@ func ParseReviewers(reviewersStr string) ([]string, []string) {
 
 // MergePullRequest merges a pull request using the GitHub API.
 // If opts.CommitBody is set, it is used as an additional commit message body
-// for merge/squash strategies.
+// for merge/squash strategies. A pull request in a native GitHub Stack, which
+// the synchronous endpoint refuses, is merged through merge-async instead; the
+// call still returns only once GitHub reports the merge finished.
 func MergePullRequest(ctx context.Context, client *github.Client, repo Repo, branchName string, opts MergePROptions) error {
+	return mergePullRequest(ctx, client, repo, branchName, opts, defaultAsyncMergePolling)
+}
+
+func mergePullRequest(ctx context.Context, client *github.Client, repo Repo, branchName string, opts MergePROptions, polling asyncMergePolling) error {
 	// First, get the PR for this branch
 	pr, err := GetPullRequestByBranch(ctx, client, repo, branchName)
 	if err != nil {
@@ -269,6 +275,11 @@ func MergePullRequest(ctx context.Context, client *github.Client, repo Repo, bra
 		MergeMethod: string(opts.Method),
 	}
 	_, _, err = client.PullRequests.Merge(ctx, repo.Owner, repo.Name, *pr.Number, opts.CommitBody, mergeRequest)
+	if requiresAsyncMerge(err) {
+		// Pull requests in a native GitHub Stack can only be merged through
+		// the asynchronous endpoint.
+		err = mergePullRequestAsync(ctx, client, repo, pr.GetNumber(), pr.GetHead().GetSHA(), opts, polling)
+	}
 	if err != nil {
 		return fmt.Errorf("failed to merge PR #%d for branch %s using %s: %w", *pr.Number, branchName, opts.Method, err)
 	}

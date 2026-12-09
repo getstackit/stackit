@@ -1022,10 +1022,18 @@ func updatePullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info,
 	// to trunk and then back to the actual parent. GitHub recomputes base.sha on each
 	// base change, so the second change sets it to the current parent tip.
 	retargetedToTrunk := false
+	// GitHub rejects any base change for a PR in a native GitHub Stack, so the
+	// refresh can never succeed there. Recording it as failed would repeat the
+	// rejected PATCH on every later submit for as long as the PR is stacked.
+	baseManagedByStack := false
 	if baseSHAStale {
 		trunkOpts := github.UpdatePROptions{Base: new(eng.Trunk().Name())}
 		if _, err := deps.GitHub().UpdatePullRequest(ctx, *submissionInfo.PRNumber, trunkOpts); err != nil {
-			deps.Out.Debug("Failed to refresh stale base.sha for %s: %v", submissionInfo.BranchName, err)
+			if github.IsStackBaseConflict(err) {
+				baseManagedByStack = true
+			} else {
+				deps.Out.Debug("Failed to refresh stale base.sha for %s: %v", submissionInfo.BranchName, err)
+			}
 		} else {
 			// The main update below will set it back to the actual parent, causing GitHub
 			// to recompute base.sha to the current parent tip.
@@ -1080,7 +1088,7 @@ func updatePullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info,
 	// so the next submit detects the rewrite again and retries the refresh. Storing the
 	// current tip would make the stale diff permanent.
 	baseSHAToStore := submissionInfo.BaseSHA
-	if baseSHAStale && !retargetedToTrunk {
+	if baseSHAStale && !retargetedToTrunk && !baseManagedByStack {
 		baseSHAToStore = prInfo.BaseSHA()
 	}
 

@@ -82,8 +82,13 @@ func mergePullRequestAsync(ctx context.Context, client *github.Client, repo Repo
 
 	for {
 		switch result.GetStatus() {
-		case asyncMergeStatusMerged, asyncMergeStatusEnqueued:
+		case asyncMergeStatusMerged:
 			return nil
+		case asyncMergeStatusEnqueued:
+			// A direct merge should never enqueue. If GitHub does, the PR has
+			// not landed yet, and reporting success would let callers pull
+			// trunk, restack, and clean up as if it had.
+			return errors.New("asynchronous merge was added to the merge queue instead of merging; wait for it to land, then run `stackit sync`")
 		case asyncMergeStatusFailed:
 			return fmt.Errorf("asynchronous merge failed: %s", asyncMergeMessage(result))
 		case asyncMergeStatusPending:

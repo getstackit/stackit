@@ -121,6 +121,35 @@ func TestMergePullRequest_AsyncFallback(t *testing.T) {
 			wantPolled: true,
 		},
 		{
+			name: "enqueued merge is not reported as merged",
+			stub: mergeStub{
+				syncStatus: http.StatusForbidden, syncBody: stackedMergeRefusal,
+				asyncStatus: http.StatusAccepted, asyncBody: pending,
+				pollBodies: []string{`{"status":"enqueued","details":{"uuid":"req-1"}}`},
+			},
+			wantErr:    "added to the merge queue instead of merging",
+			wantAsync:  1,
+			wantPolled: true,
+		},
+		{
+			name: "unexpected status is surfaced",
+			stub: mergeStub{
+				syncStatus: http.StatusForbidden, syncBody: stackedMergeRefusal,
+				asyncStatus: http.StatusOK, asyncBody: `{"status":"mystery"}`,
+			},
+			wantErr:   `unexpected status "mystery"`,
+			wantAsync: 1,
+		},
+		{
+			name: "pending without a request id cannot be followed",
+			stub: mergeStub{
+				syncStatus: http.StatusForbidden, syncBody: stackedMergeRefusal,
+				asyncStatus: http.StatusAccepted, asyncBody: `{"status":"pending"}`,
+			},
+			wantErr:   "no request id to follow",
+			wantAsync: 1,
+		},
+		{
 			name: "merge that never settles times out instead of hanging",
 			stub: mergeStub{
 				syncStatus: http.StatusForbidden, syncBody: stackedMergeRefusal,

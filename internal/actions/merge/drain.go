@@ -186,15 +186,22 @@ type drainSubmitHandler struct {
 }
 
 func (h *drainSubmitHandler) OnEvent(e submit.Event) {
-	ev, ok := e.(submit.BranchProgressEvent)
-	if !ok {
-		return
-	}
-	switch ev.Status {
-	case submit.StatusDone:
-		h.progress.OnProgress(DrainBranchPushedEvent{BranchName: ev.BranchName, URL: ev.URL})
-	case submit.StatusError:
-		h.progress.OnProgress(DrainBranchPushedEvent{BranchName: ev.BranchName, Failed: true, Err: ev.Error})
+	switch ev := e.(type) {
+	case submit.BranchProgressEvent:
+		switch ev.Status {
+		case submit.StatusDone:
+			h.progress.OnProgress(DrainBranchPushedEvent{BranchName: ev.BranchName, URL: ev.URL})
+		case submit.StatusError:
+			h.progress.OnProgress(DrainBranchPushedEvent{BranchName: ev.BranchName, Failed: true, Err: ev.Error})
+		}
+	// Native GitHub Stack changes are easy to miss: a dissolved or unsynced
+	// stack leaves every PR working but silently unstacked on GitHub.
+	case submit.BranchWarningEvent:
+		h.progress.OnProgress(DrainWarningEvent{BranchName: ev.BranchName, Message: ev.Warning})
+	case submit.GitHubStackSkippedEvent:
+		h.progress.OnProgress(DrainWarningEvent{Message: "Skipped native GitHub Stack sync: " + ev.Reason})
+	case submit.GitHubStackSyncedEvent:
+		h.progress.OnProgress(DrainGitHubStackSyncedEvent{Number: ev.Number, PullRequests: ev.PullRequests, Action: ev.Action})
 	}
 }
 

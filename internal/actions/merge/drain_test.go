@@ -12,6 +12,7 @@ import (
 	gogithub "github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/require"
 
+	"github.com/getstackit/stackit/internal/actions/submit"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
@@ -169,4 +170,24 @@ func TestDrainPushesRestackedBranchesToRemote(t *testing.T) {
 	// that has to be visible on the remote, not just locally.
 	require.Equal(t, "main", remoteMetadataParent(t, repo, remoteDir, "b"),
 		"b's metadata ref on the remote must record its new parent after drain restacks it")
+}
+
+// Drain republishes branches through submit, which can dissolve, rebuild, or
+// fail to sync the native GitHub Stack. Each of those must reach the user: a
+// silently unstacked PR still merges, so nothing else reveals it.
+func TestDrainSubmitHandlerForwardsNativeStackEvents(t *testing.T) {
+	t.Parallel()
+
+	progress := &recordingProgress{}
+	handler := &drainSubmitHandler{progress: progress}
+
+	handler.OnEvent(submit.BranchWarningEvent{BranchName: "b", Warning: "dissolved the native GitHub Stack"})
+	handler.OnEvent(submit.GitHubStackSkippedEvent{Reason: "PRs [12] are merged"})
+	handler.OnEvent(submit.GitHubStackSyncedEvent{Number: 8, PullRequests: []git.PRNumber{34, 56}, Action: github.StackSyncRebuilt})
+
+	require.Equal(t, []ProgressEvent{
+		DrainWarningEvent{BranchName: "b", Message: "dissolved the native GitHub Stack"},
+		DrainWarningEvent{Message: "Skipped native GitHub Stack sync: PRs [12] are merged"},
+		DrainGitHubStackSyncedEvent{Number: 8, PullRequests: []git.PRNumber{34, 56}, Action: github.StackSyncRebuilt},
+	}, progress.events)
 }

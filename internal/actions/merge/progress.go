@@ -99,6 +99,22 @@ type DrainBranchPushedEvent struct {
 	Err        error
 }
 
+// DrainWarningEvent reports a non-fatal problem drain's republishing step hit,
+// such as a native GitHub Stack that could not be kept in sync. BranchName is
+// empty when the warning is not about a single branch.
+type DrainWarningEvent struct {
+	BranchName string
+	Message    string
+}
+
+// DrainGitHubStackSyncedEvent reports how drain's republishing step reconciled
+// the native GitHub Stack for the remaining PRs.
+type DrainGitHubStackSyncedEvent struct {
+	Number       github.StackNumber
+	PullRequests []git.PRNumber
+	Action       github.StackSyncAction
+}
+
 // DrainStoppedEvent reports that drain stopped early because re-planning
 // failed after at least one PR had merged (typically the stack is drained).
 type DrainStoppedEvent struct {
@@ -106,15 +122,17 @@ type DrainStoppedEvent struct {
 	Reason error
 }
 
-func (PRAlreadyMergedEvent) isProgressEvent()       {}
-func (PRMergingDirectlyEvent) isProgressEvent()     {}
-func (PRMergedEvent) isProgressEvent()              {}
-func (PREnablingAutomergeEvent) isProgressEvent()   {}
-func (PRAutomergeEnabledEvent) isProgressEvent()    {}
-func (PRWaitingForMergeEvent) isProgressEvent()     {}
-func (PRWaitingForMergeableEvent) isProgressEvent() {}
-func (PRCleanStatusRaceEvent) isProgressEvent()     {}
-func (DrainPRStartedEvent) isProgressEvent()        {}
-func (DrainSyncingEvent) isProgressEvent()          {}
-func (DrainBranchPushedEvent) isProgressEvent()     {}
-func (DrainStoppedEvent) isProgressEvent()          {}
+func (PRAlreadyMergedEvent) isProgressEvent()        {}
+func (PRMergingDirectlyEvent) isProgressEvent()      {}
+func (PRMergedEvent) isProgressEvent()               {}
+func (PREnablingAutomergeEvent) isProgressEvent()    {}
+func (PRAutomergeEnabledEvent) isProgressEvent()     {}
+func (PRWaitingForMergeEvent) isProgressEvent()      {}
+func (PRWaitingForMergeableEvent) isProgressEvent()  {}
+func (PRCleanStatusRaceEvent) isProgressEvent()      {}
+func (DrainPRStartedEvent) isProgressEvent()         {}
+func (DrainSyncingEvent) isProgressEvent()           {}
+func (DrainBranchPushedEvent) isProgressEvent()      {}
+func (DrainWarningEvent) isProgressEvent()           {}
+func (DrainGitHubStackSyncedEvent) isProgressEvent() {}
+func (DrainStoppedEvent) isProgressEvent()           {}

@@ -22,6 +22,9 @@ import (
 var (
 	// ErrAutoMergeNotEnabled is returned when auto-merge is not enabled for the repository.
 	ErrAutoMergeNotEnabled = errors.New("auto-merge is not enabled for this repository")
+	// ErrAutoMergeUnsupportedForStack is returned when the PR belongs to a
+	// native GitHub Stack, which GitHub does not allow auto-merge for.
+	ErrAutoMergeUnsupportedForStack = errors.New("auto-merge is not supported for PRs in a native GitHub Stack")
 	// ErrPRCleanStatus is returned when a PR is already in a clean/mergeable status.
 	ErrPRCleanStatus = errors.New("PR is already in clean status")
 	// ErrPRAlreadyMerged is returned when a PR was merged while waiting.
@@ -441,23 +444,29 @@ func EnableAutoMerge(ctx context.Context, runner GitCommandRunner, prNodeID stri
 		variables["commitBody"] = opts.CommitBody
 	}
 
-	_, err := executeGraphQLQuery(ctx, runner, mutation, variables)
-	if err != nil {
-		errMsg := err.Error()
-		// Check for common error cases and wrap with sentinel errors
-		if strings.Contains(errMsg, "auto-merge is not allowed") || strings.Contains(errMsg, "Pull request auto-merge is not enabled") {
-			return fmt.Errorf("enable it in repository settings under 'Pull Requests' → 'Allow auto-merge': %w", ErrAutoMergeNotEnabled)
-		}
-		if strings.Contains(errMsg, "clean status") {
-			return fmt.Errorf("PR is ready for direct merge: %w", ErrPRCleanStatus)
-		}
-		if strings.Contains(errMsg, "Pull request is not in a mergeable state") {
-			return errors.New("PR has merge conflicts. Please resolve conflicts before enabling auto-merge")
-		}
+	if _, err := executeGraphQLQuery(ctx, runner, mutation, variables); err != nil {
+		return classifyEnableAutoMergeError(err)
+	}
+	return nil
+}
+
+// classifyEnableAutoMergeError maps GitHub's enablePullRequestAutoMerge
+// failures onto sentinels callers branch on. GitHub reports these only as
+// GraphQL error text, so the matching here is the contract.
+func classifyEnableAutoMergeError(err error) error {
+	errMsg := err.Error()
+	switch {
+	case strings.Contains(errMsg, "auto-merge is not allowed") || strings.Contains(errMsg, "Pull request auto-merge is not enabled"):
+		return fmt.Errorf("enable it in repository settings under 'Pull Requests' → 'Allow auto-merge': %w", ErrAutoMergeNotEnabled)
+	case strings.Contains(strings.ToLower(errMsg), "auto-merge is not supported for stacked pull requests"):
+		return fmt.Errorf("%w: %w", ErrAutoMergeUnsupportedForStack, err)
+	case strings.Contains(errMsg, "clean status"):
+		return fmt.Errorf("PR is ready for direct merge: %w", ErrPRCleanStatus)
+	case strings.Contains(errMsg, "Pull request is not in a mergeable state"):
+		return errors.New("PR has merge conflicts. Please resolve conflicts before enabling auto-merge")
+	default:
 		return fmt.Errorf("failed to enable auto-merge: %w", err)
 	}
-
-	return nil
 }
 
 // GetAutoMergeStatus checks if auto-merge is enabled on a PR and returns its status.

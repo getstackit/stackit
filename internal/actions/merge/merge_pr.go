@@ -137,8 +137,9 @@ func EnableAutoMergeForPR(ctx context.Context, deps Deps, prNumber git.PRNumber)
 //  2. Otherwise, try EnableAutoMerge. On success, optionally wait for merge.
 //  3. If EnableAutoMerge fails:
 //     - "clean status" error → direct merge (race: became ready between check and automerge).
-//     - "not enabled on repo" + wait → poll until mergeable, then merge directly.
-//     - "not enabled on repo" + no wait → error with --wait suggestion.
+//     - auto-merge unavailable (disabled on the repo, or the PR is in a native
+//     GitHub Stack) + wait → poll until mergeable, then merge directly.
+//     - auto-merge unavailable + no wait → error with --wait suggestion.
 func orchestrateMerge(ctx context.Context, handler ProgressHandler, runner github.GitCommandRunner, api prMergeAPI, opts MergePROptions, prNodeID string) (MergePROutcome, error) {
 	// Step 1: Check current merge state
 	mergeableState, err := api.getMergeableState(ctx, runner, prNodeID)
@@ -194,13 +195,22 @@ func handleAutoMergeError(ctx context.Context, handler ProgressHandler, runner g
 		return mergeDirectly(ctx, handler, api, opts)
 	}
 
-	// "not enabled on repo" → fall back to polling + direct merge if --wait
-	if errors.Is(autoMergeErr, github.ErrAutoMergeNotEnabled) {
+	// Auto-merge unavailable (disabled on the repo, or the PR is in a native
+	// GitHub Stack) → fall back to polling + direct merge if --wait. The direct
+	// merge takes the merge-async path a stacked PR needs.
+	if errors.Is(autoMergeErr, github.ErrAutoMergeNotEnabled) || errors.Is(autoMergeErr, github.ErrAutoMergeUnsupportedForStack) {
 		if !opts.Wait {
+			if errors.Is(autoMergeErr, github.ErrAutoMergeUnsupportedForStack) {
+				return 0, fmt.Errorf("PR #%d is in a native GitHub Stack, which does not support auto-merge. Use --wait to poll and merge directly", opts.PRNumber)
+			}
 			return 0, errors.New("auto-merge is not enabled for this repository. Use --wait to poll and merge directly, or enable auto-merge in repository settings")
 		}
 
-		handler.OnProgress(PRWaitingForMergeableEvent{PRNumber: opts.PRNumber})
+		reason := AutoMergeDisabledForRepo
+		if errors.Is(autoMergeErr, github.ErrAutoMergeUnsupportedForStack) {
+			reason = AutoMergeUnsupportedForStack
+		}
+		handler.OnProgress(PRWaitingForMergeableEvent{PRNumber: opts.PRNumber, Reason: reason})
 		state, err := api.waitForMergeable(ctx, runner, prNodeID, DefaultMergeTimeout, DefaultMergePollInterval)
 		if errors.Is(err, github.ErrPRAlreadyMerged) {
 			handler.OnProgress(PRMergedEvent{PRNumber: opts.PRNumber, External: true})

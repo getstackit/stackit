@@ -234,13 +234,8 @@ func detectCycles(eng stackStateEngine) [][]string {
 // checkMissingParents checks for branches whose parent branches don't exist
 func checkMissingParents(eng stackStateEngine, allBranches []string) []string {
 	var missing []string
-	branchSet := make(map[string]bool)
-	trunk := eng.Trunk()
-	trunkName := trunk.Name()
-
-	for _, branch := range allBranches {
-		branchSet[branch] = true
-	}
+	branchSet := xslices.Set(allBranches)
+	trunkName := eng.Trunk().Name()
 
 	for _, branch := range allBranches {
 		if branch == trunkName {

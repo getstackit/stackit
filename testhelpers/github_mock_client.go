@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/getstackit/stackit/internal/workpool"
 
@@ -49,7 +50,7 @@ func (c *MockGitHubClient) CreateStack(_ context.Context, pullRequests []git.PRN
 	}
 	created := append([]git.PRNumber(nil), pullRequests...)
 	c.config.CreatedStacks = append(c.config.CreatedStacks, created)
-	return mockStackInfo(githubpkg.StackNumber(len(c.config.CreatedStacks)), created), nil
+	return mockStackInfo(githubpkg.StackNumber(len(c.config.CreatedStacks)), created, c.config.MergedStackPRs), nil
 }
 
 // FindStackByPullRequest returns the mock native Stack containing pullRequest.
@@ -62,7 +63,7 @@ func (c *MockGitHubClient) FindStackByPullRequest(_ context.Context, pullRequest
 	}
 	for i, stack := range c.config.CreatedStacks {
 		if slices.Contains(stack, pullRequest) {
-			return mockStackInfo(githubpkg.StackNumber(i+1), stack), nil
+			return mockStackInfo(githubpkg.StackNumber(i+1), stack, c.config.MergedStackPRs), nil
 		}
 	}
 	return nil, nil
@@ -77,18 +78,18 @@ func (c *MockGitHubClient) AddPullRequestsToStack(_ context.Context, stackNumber
 		return nil, fmt.Errorf("GitHub Stack #%d does not exist", stackNumber)
 	}
 	c.config.CreatedStacks[stackNumber-1] = append(c.config.CreatedStacks[stackNumber-1], pullRequests...)
-	return mockStackInfo(stackNumber, c.config.CreatedStacks[stackNumber-1]), nil
+	return mockStackInfo(stackNumber, c.config.CreatedStacks[stackNumber-1], c.config.MergedStackPRs), nil
 }
 
 // UnstackStack empties a mock native Stack, mirroring GitHub dissolving one
 // whose pull requests can all be unstacked. MergedStackPRs, if set, models the
 // pull requests GitHub refuses to remove.
-func (c *MockGitHubClient) UnstackStack(_ context.Context, stackNumber githubpkg.StackNumber) (bool, error) {
+func (c *MockGitHubClient) UnstackStack(_ context.Context, stackNumber githubpkg.StackNumber) ([]git.PRNumber, error) {
 	c.config.mu.Lock()
 	defer c.config.mu.Unlock()
 
 	if stackNumber < 1 || int(stackNumber) > len(c.config.CreatedStacks) {
-		return false, fmt.Errorf("GitHub Stack #%d does not exist", stackNumber)
+		return nil, fmt.Errorf("GitHub Stack #%d does not exist", stackNumber)
 	}
 
 	var pinned []git.PRNumber
@@ -98,13 +99,18 @@ func (c *MockGitHubClient) UnstackStack(_ context.Context, stackNumber githubpkg
 		}
 	}
 	c.config.CreatedStacks[stackNumber-1] = pinned
-	return len(pinned) == 0, nil
+	return pinned, nil
 }
 
-func mockStackInfo(number githubpkg.StackNumber, pullRequests []git.PRNumber) *githubpkg.StackInfo {
+// mockStackInfo builds the Stacks API view of a mock stack. PRs listed in
+// merged carry a merge time, as GitHub reports them.
+func mockStackInfo(number githubpkg.StackNumber, pullRequests, merged []git.PRNumber) *githubpkg.StackInfo {
 	stack := &githubpkg.StackInfo{Number: number, PullRequests: make([]githubpkg.StackPRInfo, len(pullRequests))}
 	for i, pullRequest := range pullRequests {
 		stack.PullRequests[i].Number = pullRequest
+		if slices.Contains(merged, pullRequest) {
+			stack.PullRequests[i].MergedAt = new(time.Unix(0, 0).UTC())
+		}
 	}
 	return stack
 }

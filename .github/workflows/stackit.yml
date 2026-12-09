@@ -42,7 +42,10 @@ jobs:
 
           # Check for lock status.
           # The 'lockReason' field in the metadata indicates if the branch is locked.
-          IS_LOCKED=$(echo "$METADATA" | jq -r 'if .lockReason then "true" else "false" end')
+          # A "draining" lock is held by `stackit merge drain` while it merges this
+          # very PR, so it must not block the merge: drain waits for the PR to be
+          # mergeable and would otherwise wait forever on its own lock.
+          IS_LOCKED=$(echo "$METADATA" | jq -r 'if .lockReason and .lockReason != "draining" then "true" else "false" end')
 
           if [ "$IS_LOCKED" = "true" ]; then
             echo "::error::This PR is locked by Stackit. Merging is blocked until it is unlocked with 'st unlock'."

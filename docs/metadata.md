@@ -293,6 +293,7 @@ The sanitized branch name:
 | `""` (empty) | Not locked |
 | `"user"` | Manually locked by user via `stackit lock` |
 | `"consolidating"` | Locked during merge consolidation operation |
+| `"draining"` | Locked by `stackit merge drain` while it merges the stack. The generated `stackit.yml` lock check does not block merging on this reason, since drain is the one merging |
 
 ### BranchType
 

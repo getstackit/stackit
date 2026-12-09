@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/xslices"
 )
 
 // TestNearestSurvivingParent covers the walk that resolves a surviving child to
@@ -62,10 +64,7 @@ func TestNearestSurvivingParent(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			toDelete := make(map[string]bool, len(tt.toDelete))
-			for _, name := range tt.toDelete {
-				toDelete[name] = true
-			}
+			toDelete := xslices.Set(tt.toDelete)
 			require.Equal(t, tt.expected, nearestSurvivingParent(tt.start, tt.parentOf, toDelete, "main"))
 		})
 	}

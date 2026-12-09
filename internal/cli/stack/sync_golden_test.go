@@ -12,6 +12,7 @@ import (
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
+	"github.com/getstackit/stackit/internal/xslices"
 	"github.com/getstackit/stackit/testhelpers/golden"
 )
 
@@ -59,7 +60,7 @@ func (h *transcriptSyncHandler) renderBranchDeletions(branches map[string]string
 		return
 	}
 	names, options, _ := buildDeletionOptions(branches, unpushed)
-	selected := toSet(selects)
+	selected := xslices.Set(selects)
 
 	// The deletion prompt belongs to the clean phase; emit that header first so
 	// the transcript matches the real ordering (header, then prompt, then items).
@@ -150,7 +151,7 @@ func restackBlocked(branch string, pr *git.PRNumber) step {
 // (not pre-selected by default); selects lists what the user finally chooses.
 func promptDeletions(branches map[string]string, unpushed, selects []string) step {
 	return func(h *transcriptSyncHandler) {
-		h.renderBranchDeletions(branches, toSet(unpushed), selects)
+		h.renderBranchDeletions(branches, xslices.Set(unpushed), selects)
 	}
 }
 
@@ -388,14 +389,6 @@ func yesNo(b bool) string {
 		return answerYes
 	}
 	return answerNo
-}
-
-func toSet(xs []string) map[string]bool {
-	m := make(map[string]bool, len(xs))
-	for _, x := range xs {
-		m[x] = true
-	}
-	return m
 }
 
 func sortedCopy(xs []string) []string {

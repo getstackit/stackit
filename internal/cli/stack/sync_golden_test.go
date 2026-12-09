@@ -317,7 +317,7 @@ func syncGoldenCases() []syncGoldenCase {
 				phaseStarted(syncAction.PhaseTrunk),
 				trunkFF("a1b2c3d"),
 				phaseStarted(syncAction.PhaseGitHub),
-				githubMessage("Updated PR info for 1 branches"),
+				githubMessage("Updated PR info for 1 branch"),
 				githubProgress("Updating PR metadata for 1 branch..."),
 				githubMessage("Updated PR metadata for 1 branch"),
 			},

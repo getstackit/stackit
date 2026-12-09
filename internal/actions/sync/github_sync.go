@@ -118,7 +118,7 @@ func processGitHubSyncResult(ctx context.Context, deps Deps, result *GitHubSyncR
 		handler.EmitEvent(Event{
 			Phase:   PhaseGitHub,
 			Type:    EventCompleted,
-			Message: fmt.Sprintf("Updated PR info for %d branches", prsUpdated),
+			Message: fmt.Sprintf("Updated PR info for %d %s", prsUpdated, actions.Pluralize("branch", prsUpdated)),
 		})
 	} else {
 		handler.EmitEvent(Event{

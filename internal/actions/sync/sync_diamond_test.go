@@ -355,3 +355,63 @@ func storeLocalPRInfo(t *testing.T, eng engine.Engine, branchName string, prNumb
 		WithURL("https://github.com/owner/repo/pull/"+string(rune('0'+prNumber))))
 	require.NoError(t, err)
 }
+
+// When a parent's PR merges, GitHub retargets the child PR to the parent's base
+// before sync has reparented the child locally. Pushing the stale local parent
+// at that point would point the child PR back at the merged branch (and GitHub
+// refuses outright while the child sits in a native Stack). Cleanup reparents
+// the child moments later; until then the base must be left alone. A parent
+// that was closed without merging is not landing, so its child's base is still
+// pushed.
+func TestPushParentsToGitHubSkipsChildrenOfMergedParents(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		parentState git.PRState
+		wantUpdated []string
+	}{
+		{name: "merged parent leaves child base alone", parentState: git.PRStateMerged},
+		{name: "closed unmerged parent still pushes child base", parentState: git.PRStateClosed, wantUpdated: []string{"branch-b"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+
+			s.CreateBranch("branch-a").
+				CommitChange("file-a", "branch-a commit").
+				TrackBranch("branch-a", "main")
+			s.CreateBranch("branch-b").
+				CommitChange("file-b", "branch-b commit").
+				TrackBranch("branch-b", "branch-a")
+
+			mockConfig := testhelpers.NewMockGitHubServerConfig()
+			mockConfig.Owner = testOwner
+			mockConfig.Repo = testRepo
+			mockConfig.PRs["branch-b"] = &github.PullRequest{
+				Number: new(2),
+				Head:   &github.PullRequestBranch{Ref: new("branch-b")},
+				Base:   &github.PullRequestBranch{Ref: new("main")},
+				State:  new("open"),
+			}
+			client, owner, repo := testhelpers.NewMockGitHubClient(t, mockConfig)
+			s.Context.GitHubClient = testhelpers.NewMockGitHubClientInterface(client, owner, repo, mockConfig)
+
+			githubResult := &GitHubSyncResult{
+				BranchNames: []string{"branch-a", "branch-b"},
+				RepoOwner:   testOwner,
+				RepoName:    testRepo,
+				PRInfos: map[string]*stackitgithub.PullRequestInfo{
+					"branch-a": {Number: 1, Base: "main", State: tt.parentState},
+					// GitHub already retargeted branch-b to main.
+					"branch-b": {Number: 2, Base: "main", State: git.PRStateOpen},
+				},
+			}
+
+			syncResult, err := PushParentsToGitHub(s.Context.Context, DepsFrom(s.Context), githubResult, nil)
+			require.NoError(t, err)
+			require.Equal(t, tt.wantUpdated, syncResult.BranchesUpdated)
+		})
+	}
+}

@@ -214,6 +214,15 @@ func PushParentsToGitHub(ctx context.Context, deps Deps, result *GitHubSyncResul
 			continue
 		}
 
+		// A parent whose PR just merged is about to be cleaned up, and branch
+		// cleanup reparents this branch past it. GitHub has usually already
+		// retargeted the PR to the merged branch's base; pointing it back at
+		// the merged branch would undo that (and GitHub refuses outright while
+		// the PR sits in a native Stack).
+		if parentPR, ok := result.PRInfos[localParentName]; ok && parentPR != nil && parentPR.State == git.PRStateMerged {
+			continue
+		}
+
 		pending = append(pending, baseUpdate{
 			branchName:      branch.Name(),
 			prNumber:        prInfo.Number,

@@ -26,6 +26,7 @@ type Engine interface {
 	MarkBranchesSubmitPending(ctx context.Context, branchNames []string) error
 	ClearBranchesSubmitPending(ctx context.Context, branchNames []string) error
 	PushBranches(ctx context.Context, remote string, specs []git.PushSpec, opts git.PushOptions) git.PushResults
+	RemoteTipsWithSameTree(ctx context.Context, remote string, branchNames []string) map[string]string
 	UpsertPrInfo(ctx context.Context, branch engine.Branch, prInfo *engine.PrInfo) error
 	BatchUpsertPrInfo(ctx context.Context, updates map[string]*engine.PrInfo) error
 	GetStackIDsForBranches(branches engine.Branches) []string

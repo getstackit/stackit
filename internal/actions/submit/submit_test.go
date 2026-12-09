@@ -1147,3 +1147,45 @@ func TestSubmitRetargetsBaseWhenStackKeepsMergedPullRequest(t *testing.T) {
 	require.Equal(t, mockConfig.MergedStackPRs, mockConfig.CreatedStacks[0],
 		"only the merged pull request should remain stacked")
 }
+
+// When a stacked PR's parent is rewritten, submit normally refreshes GitHub's
+// base.sha by retargeting the PR to trunk and back. GitHub refuses any base
+// change while the PR is in a native Stack, so the refresh can never succeed
+// there. Submit must not keep the old base.sha, which made every later submit
+// repeat a PATCH GitHub always rejects.
+func TestSubmitSkipsBaseSHARefreshForStackedPullRequest(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).
+		WithStack(map[string]string{"base": "main", "api": "base"})
+	_, err := s.Scene.Repo.CreateBareRemote("origin")
+	require.NoError(t, err)
+
+	mockConfig := testhelpers.NewMockGitHubServerConfig()
+	rawClient, owner, repo := testhelpers.NewMockGitHubClient(t, mockConfig)
+	s.Context.GitHubClient = testhelpers.NewMockGitHubClientInterface(rawClient, owner, repo, mockConfig)
+
+	cfg, err := stackitconfig.LoadConfig(s.Scene.Dir)
+	require.NoError(t, err)
+	require.NoError(t, cfg.SetStackShape(stackitconfig.StackShapeLinear))
+	s.Context.Config = cfg
+
+	s.Checkout("api")
+	err = submit.Action(s.Context.Context, submit.DepsFrom(s.Context), submit.Options{NoEdit: true, Draft: true, CreateGitHubStack: true}, &noopHandler{})
+	require.NoError(t, err)
+	require.Len(t, mockConfig.CreatedStacks, 1)
+
+	// Rewrite the parent (amend, so its old tip is no longer an ancestor), then
+	// restack and resubmit: api's stored base.sha is now stale.
+	s.Checkout("base")
+	require.NoError(t, s.Scene.Repo.RunGitCommand("commit", "--amend", "--allow-empty", "-m", "base: rewritten"))
+	s.Checkout("api")
+	err = submit.Action(s.Context.Context, submit.DepsFrom(s.Context), submit.Options{NoEdit: true, Restack: true, CreateGitHubStack: true}, &noopHandler{})
+	require.NoError(t, err)
+
+	require.NotEmpty(t, mockConfig.CreatedStacks[0], "a refused base.sha refresh must not dissolve the Stack")
+	apiPR, err := s.Engine.GetBranch("api").PrInfo()
+	require.NoError(t, err)
+	baseRev, err := s.Engine.GetBranch("base").Revision(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, baseRev, apiPR.BaseSHA(), "the stored base.sha should advance so the refresh is not retried forever")
+}

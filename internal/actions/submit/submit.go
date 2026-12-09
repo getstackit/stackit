@@ -705,11 +705,11 @@ func dissolveGitHubStack(ctx context.Context, deps Deps, pullRequest git.PRNumbe
 	if stack == nil {
 		return fmt.Errorf("pull request %d is not in a native GitHub Stack", pullRequest)
 	}
-	dissolved, err := stackClient.UnstackStack(remoteCtx, stack.Number)
+	remainingPRs, err := stackClient.UnstackStack(remoteCtx, stack.Number)
 	if err != nil {
 		return err
 	}
-	if dissolved {
+	if len(remainingPRs) == 0 {
 		return nil
 	}
 

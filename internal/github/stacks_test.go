@@ -223,3 +223,123 @@ func TestIsStackBaseConflict(t *testing.T) {
 		})
 	}
 }
+
+// stackAPIStub serves the Stacks API endpoints EnsureStack uses. existing is
+// the stack GitHub reports for any PR; unstackRemaining is what unstack leaves
+// pinned (nil answers 204). It records created and added PR lists.
+type stackAPIStub struct {
+	existing         string
+	unstackRemaining string
+	unstacked        int
+	created          [][]git.PRNumber
+	added            [][]git.PRNumber
+}
+
+func (s *stackAPIStub) client(t *testing.T) *StackitGitHubClient {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/widget/stacks":
+			_, _ = w.Write([]byte(s.existing))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/widget/stacks/7/unstack":
+			s.unstacked++
+			if s.unstackRemaining == "" {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			_, _ = w.Write([]byte(s.unstackRemaining))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/widget/stacks/7/add":
+			var body createStackRequest
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			s.added = append(s.added, body.PullRequests)
+			_, _ = w.Write([]byte(`{"number": 7}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/widget/stacks":
+			var body createStackRequest
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			s.created = append(s.created, body.PullRequests)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"number": 8}`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	baseURL := server.URL + "/"
+	client, err := github.NewClient(github.WithHTTPClient(server.Client()), github.WithURLs(&baseURL, &baseURL))
+	require.NoError(t, err)
+	return &StackitGitHubClient{client: client, repo: Repo{Owner: "acme", Name: "widget"}}
+}
+
+// After the bottom PR of a native Stack merges, GitHub keeps it listed in the
+// stack and the next submit's chain starts one PR higher. That is the stack
+// working as intended, not divergence: it must not be unstacked.
+func TestEnsureStackIgnoresMergedBottom(t *testing.T) {
+	t.Parallel()
+
+	const mergedBottom = `[{"number": 7, "pull_requests": [
+		{"number": 12, "merged_at": "2026-12-09T12:31:04Z"}, {"number": 34}, {"number": 56}]}]`
+
+	tests := []struct {
+		name       string
+		submitted  []git.PRNumber
+		wantAction StackSyncAction
+		wantAdded  [][]git.PRNumber
+	}{
+		{name: "remaining chain is unchanged", submitted: []git.PRNumber{34, 56}, wantAction: StackSyncUnchanged},
+		{name: "remaining chain is extended at the top", submitted: []git.PRNumber{34, 56, 78}, wantAction: StackSyncExtended, wantAdded: [][]git.PRNumber{{78}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stub := &stackAPIStub{existing: mergedBottom}
+
+			stack, action, err := EnsureStack(t.Context(), stub.client(t), tt.submitted)
+			require.NoError(t, err)
+			require.Equal(t, tt.wantAction, action)
+			require.Equal(t, StackNumber(7), stack.Number)
+			require.Zero(t, stub.unstacked, "a stack whose bottom merged must not be dissolved")
+			require.Empty(t, stub.created)
+			require.Equal(t, tt.wantAdded, stub.added)
+		})
+	}
+}
+
+// Unstack frees every open PR even when merged ones stay pinned. When none of
+// the pinned PRs belongs to the submitted chain, the chain must still get a
+// stack — giving up here left the open PRs with no stack at all.
+func TestEnsureStackRebuildsAroundPinnedMergedPRs(t *testing.T) {
+	t.Parallel()
+
+	stub := &stackAPIStub{
+		existing: `[{"number": 7, "pull_requests": [
+			{"number": 12, "merged_at": "2026-12-09T12:31:04Z"}, {"number": 34}, {"number": 56}]}]`,
+		unstackRemaining: `{"number": 7, "pull_requests": [{"number": 12, "merged_at": "2026-12-09T12:31:04Z"}]}`,
+	}
+
+	stack, action, err := EnsureStack(t.Context(), stub.client(t), []git.PRNumber{34, 78})
+	require.NoError(t, err)
+	require.Equal(t, StackSyncRebuilt, action)
+	require.Equal(t, StackNumber(8), stack.Number)
+	require.Equal(t, 1, stub.unstacked)
+	require.Equal(t, [][]git.PRNumber{{34, 78}}, stub.created)
+}
+
+// A stack whose every PR has merged has no open chain to compare against or
+// extend. A new chain that is found through it is rebuilt into a fresh stack
+// rather than appended to the finished one.
+func TestEnsureStackRebuildsFullyMergedStack(t *testing.T) {
+	t.Parallel()
+
+	stub := &stackAPIStub{
+		existing:         `[{"number": 7, "pull_requests": [{"number": 12, "merged_at": "2026-12-09T12:31:04Z"}]}]`,
+		unstackRemaining: `{"number": 7, "pull_requests": [{"number": 12, "merged_at": "2026-12-09T12:31:04Z"}]}`,
+	}
+
+	_, action, err := EnsureStack(t.Context(), stub.client(t), []git.PRNumber{34, 56})
+	require.NoError(t, err)
+	require.Equal(t, StackSyncRebuilt, action)
+	require.Empty(t, stub.added, "a fully merged stack must not be extended")
+	require.Equal(t, [][]git.PRNumber{{34, 56}}, stub.created)
+}

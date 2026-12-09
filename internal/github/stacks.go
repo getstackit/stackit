@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/google/go-github/v93/github"
@@ -28,7 +29,7 @@ type StackClient interface {
 	CreateStack(ctx context.Context, pullRequests []git.PRNumber) (*StackInfo, error)
 	FindStackByPullRequest(ctx context.Context, pullRequest git.PRNumber) (*StackInfo, error)
 	AddPullRequestsToStack(ctx context.Context, stackNumber StackNumber, pullRequests []git.PRNumber) (*StackInfo, error)
-	UnstackStack(ctx context.Context, stackNumber StackNumber) (bool, error)
+	UnstackStack(ctx context.Context, stackNumber StackNumber) ([]git.PRNumber, error)
 }
 
 // StackNumber is the number GitHub assigns a native Stack. It is distinct from
@@ -54,10 +55,18 @@ type StackBase struct {
 // Stacks API.
 type StackPRInfo struct {
 	Number git.PRNumber `json:"number"`
-	Head   struct {
+	// MergedAt is set once the pull request has merged. The Stacks API reports
+	// a merged PR's state as "closed", so this is the only merged signal.
+	MergedAt *time.Time `json:"merged_at"`
+	Head     struct {
 		Ref string `json:"ref"`
 		SHA string `json:"sha"`
 	} `json:"head"`
+}
+
+// Merged reports whether GitHub has merged this pull request.
+func (p StackPRInfo) Merged() bool {
+	return p.MergedAt != nil
 }
 
 type createStackRequest struct {
@@ -76,7 +85,8 @@ const (
 
 // EnsureStack creates, extends, or leaves unchanged the native GitHub Stack
 // containing the supplied bottom-to-top PR chain. Existing stacks may only be
-// extended at the top; a divergent chain needs explicit user resolution.
+// extended at the top; a chain that diverges from the stack's open PRs is
+// rebuilt (see rebuildStack).
 func EnsureStack(ctx context.Context, client StackClient, pullRequests []git.PRNumber) (*StackInfo, StackSyncAction, error) {
 	if err := ValidateStackPullRequestCount(len(pullRequests)); err != nil {
 		return nil, "", err
@@ -92,15 +102,31 @@ func EnsureStack(ctx context.Context, client StackClient, pullRequests []git.PRN
 	}
 
 	existingPRs := stackPullRequestNumbers(existing)
-	if slices.Equal(existingPRs, pullRequests) || hasPrefix(existingPRs, pullRequests) {
+	// Merged PRs stay at the bottom of a stack forever: GitHub refuses to
+	// unstack them. Once the bottom of a stack lands, the submitted chain no
+	// longer includes it, so compare against the PRs still open above it.
+	// Treating that as divergence would dissolve a perfectly healthy stack
+	// after every merge.
+	livePRs := existingPRs[mergedPrefixLen(existing):]
+	if hasPrefix(livePRs, pullRequests) {
 		return existing, StackSyncUnchanged, nil
 	}
-	if hasPrefix(pullRequests, existingPRs) {
-		stack, err := client.AddPullRequestsToStack(ctx, existing.Number, pullRequests[len(existingPRs):])
+	if len(livePRs) > 0 && hasPrefix(pullRequests, livePRs) {
+		stack, err := client.AddPullRequestsToStack(ctx, existing.Number, pullRequests[len(livePRs):])
 		return stack, StackSyncExtended, err
 	}
 
 	return rebuildStack(ctx, client, existing, existingPRs, pullRequests)
+}
+
+// mergedPrefixLen counts the merged pull requests at the bottom of stack.
+func mergedPrefixLen(stack *StackInfo) int {
+	for i, pullRequest := range stack.PullRequests {
+		if !pullRequest.Merged() {
+			return i
+		}
+	}
+	return len(stack.PullRequests)
 }
 
 // rebuildStack dissolves a stack whose contents no longer match the submitted
@@ -114,17 +140,24 @@ func EnsureStack(ctx context.Context, client StackClient, pullRequests []git.PRN
 // native Stack sync forever, with nothing the user could do from stackit.
 //
 // Unstack removes only the pull requests GitHub allows to leave a stack;
-// merged, merging, and queued ones stay. Rather than guess which those are —
-// the API reports a merged PR's state as "closed", indistinguishable from a
-// closed one — attempt the unstack and let GitHub answer: the stack dissolves
-// only when nothing was pinned in place.
+// merged, merging, and queued ones stay. Queued PRs are not visible in the
+// Stacks API, so rather than predict which PRs will be pinned, attempt the
+// unstack and let GitHub answer with what remains. The rebuild goes ahead
+// unless one of those pinned PRs is part of the submitted chain, since it
+// cannot join a new stack while it is held in the old one.
 func rebuildStack(ctx context.Context, client StackClient, existing *StackInfo, existingPRs, pullRequests []git.PRNumber) (*StackInfo, StackSyncAction, error) {
-	dissolved, err := client.UnstackStack(ctx, existing.Number)
+	remaining, err := client.UnstackStack(ctx, existing.Number)
 	if err != nil {
 		return nil, "", fmt.Errorf("GitHub Stack #%d has PRs %v, which do not match the submitted chain %v, and it could not be dissolved to rebuild: %w", existing.Number, existingPRs, pullRequests, err)
 	}
-	if !dissolved {
-		return nil, "", fmt.Errorf("GitHub Stack #%d has PRs %v, which do not match the submitted chain %v; the pull requests still in it are merged or queued to merge and cannot be unstacked", existing.Number, existingPRs, pullRequests)
+	// Unstack has already freed every PR it could. PRs left behind are merged
+	// or queued and stay pinned to the old stack; that only blocks the rebuild
+	// when one of them is part of the chain being submitted. Otherwise bailing
+	// out here would leave the chain with no stack at all.
+	if pinned := slices.DeleteFunc(slices.Clone(remaining), func(n git.PRNumber) bool {
+		return !slices.Contains(pullRequests, n)
+	}); len(pinned) > 0 {
+		return nil, "", fmt.Errorf("GitHub Stack #%d has PRs %v, which do not match the submitted chain %v; PRs %v are merged or queued to merge and cannot be unstacked", existing.Number, existingPRs, pullRequests, pinned)
 	}
 
 	stack, err := client.CreateStack(ctx, pullRequests)
@@ -134,26 +167,26 @@ func rebuildStack(ctx context.Context, client StackClient, existing *StackInfo, 
 	return stack, StackSyncRebuilt, nil
 }
 
-// UnstackStack removes every pull request GitHub permits from a native Stack.
-// Reports whether the stack was dissolved outright; false means merged or
-// queued pull requests remain in it.
-func (c *StackitGitHubClient) UnstackStack(ctx context.Context, stackNumber StackNumber) (bool, error) {
+// UnstackStack removes every pull request GitHub permits from a native Stack
+// and returns the ones that remain: merged or queued pull requests GitHub
+// keeps in place. An empty result means the stack was dissolved outright.
+func (c *StackitGitHubClient) UnstackStack(ctx context.Context, stackNumber StackNumber) ([]git.PRNumber, error) {
 	path := fmt.Sprintf("repos/%s/%s/stacks/%d/unstack", c.repo.Owner, c.repo.Name, stackNumber)
 	req, err := c.client.NewRequest(ctx, http.MethodPost, path, nil)
 	if err != nil {
-		return false, fmt.Errorf("build GitHub Stack unstack request: %w", err)
+		return nil, fmt.Errorf("build GitHub Stack unstack request: %w", err)
 	}
 
 	var remaining StackInfo
 	resp, err := c.client.Do(req, &remaining)
 	if err != nil {
-		return false, fmt.Errorf("unstack GitHub Stack #%d: %w", stackNumber, err)
+		return nil, fmt.Errorf("unstack GitHub Stack #%d: %w", stackNumber, err)
 	}
 	// 204 means the stack is gone; 200 returns whatever is still stacked.
 	if resp != nil && resp.StatusCode == http.StatusNoContent {
-		return true, nil
+		return nil, nil
 	}
-	return len(remaining.PullRequests) == 0, nil
+	return stackPullRequestNumbers(&remaining), nil
 }
 
 // IsStackBaseConflict reports whether err is GitHub refusing to retarget a pull

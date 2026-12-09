@@ -287,6 +287,54 @@ func TestOrchestrateMerge(t *testing.T) {
 		require.False(t, api.mergePRCalled)
 	})
 
+	// GitHub refuses auto-merge for any PR in a native Stack. Drain must still
+	// get the PR merged: wait for it to become mergeable and merge it directly.
+	t.Run("automerge unsupported for stacked PR with wait polls then merges", func(t *testing.T) {
+		t.Parallel()
+		api := &mockPRMergeAPI{
+			mergeableState: &github.PRMergeableState{
+				State:          "OPEN",
+				Mergeable:      true,
+				MergeStateText: "BLOCKED",
+			},
+			enableAutoMergeErr: github.ErrAutoMergeUnsupportedForStack,
+			waitForMergeableState: &github.PRMergeableState{
+				State:          "OPEN",
+				Mergeable:      true,
+				MergeStateText: "CLEAN",
+			},
+		}
+		events := &recordingProgress{}
+		opts := baseOpts
+		opts.Wait = true
+
+		outcome, err := orchestrateMerge(t.Context(), events, nil, api, opts, prNodeID)
+
+		require.NoError(t, err)
+		require.Equal(t, MergePRMerged, outcome)
+		require.True(t, api.waitForMergeableCalled)
+		require.True(t, api.mergePRCalled)
+		require.Contains(t, events.events, ProgressEvent(PRWaitingForMergeableEvent{PRNumber: 42, Reason: AutoMergeUnsupportedForStack}))
+	})
+
+	t.Run("automerge unsupported for stacked PR without wait explains why", func(t *testing.T) {
+		t.Parallel()
+		api := &mockPRMergeAPI{
+			mergeableState: &github.PRMergeableState{
+				State:          "OPEN",
+				Mergeable:      true,
+				MergeStateText: "BLOCKED",
+			},
+			enableAutoMergeErr: github.ErrAutoMergeUnsupportedForStack,
+		}
+
+		_, err := orchestrateMerge(t.Context(), &recordingProgress{}, nil, api, baseOpts, prNodeID)
+
+		require.ErrorContains(t, err, "native GitHub Stack")
+		require.ErrorContains(t, err, "--wait")
+		require.False(t, api.mergePRCalled)
+	})
+
 	t.Run("automerge not enabled PR merged externally", func(t *testing.T) {
 		t.Parallel()
 		api := &mockPRMergeAPI{

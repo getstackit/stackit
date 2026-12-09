@@ -63,10 +63,23 @@ type PRWaitingForMergeEvent struct {
 	PRNumber git.PRNumber
 }
 
-// PRWaitingForMergeableEvent reports that auto-merge is not enabled on the
-// repository, so stackit is polling until the PR becomes mergeable.
+// AutoMergeUnavailableReason says why auto-merge could not be enabled, so the
+// user is told the real cause of the wait.
+type AutoMergeUnavailableReason int
+
+const (
+	// AutoMergeDisabledForRepo means the repository does not allow auto-merge.
+	AutoMergeDisabledForRepo AutoMergeUnavailableReason = iota
+	// AutoMergeUnsupportedForStack means the PR is in a native GitHub Stack,
+	// which GitHub never allows auto-merge for.
+	AutoMergeUnsupportedForStack
+)
+
+// PRWaitingForMergeableEvent reports that auto-merge is unavailable for the
+// PR, so stackit is polling until the PR becomes mergeable.
 type PRWaitingForMergeableEvent struct {
 	PRNumber git.PRNumber
+	Reason   AutoMergeUnavailableReason
 }
 
 // PRCleanStatusRaceEvent reports that enabling auto-merge failed because the

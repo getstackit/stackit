@@ -49,7 +49,11 @@ func (r *progressRenderer) OnProgress(event mergeAction.ProgressEvent) {
 	case mergeAction.PRWaitingForMergeEvent:
 		out.Info("Waiting for PR #%d to be merged...", ev.PRNumber)
 	case mergeAction.PRWaitingForMergeableEvent:
-		out.Info("Auto-merge not enabled on this repo — waiting for PR #%d to become mergeable...", ev.PRNumber)
+		if ev.Reason == mergeAction.AutoMergeUnsupportedForStack {
+			out.Info("PR #%d is in a native GitHub Stack, which does not support auto-merge — waiting for it to become mergeable...", ev.PRNumber)
+		} else {
+			out.Info("Auto-merge not enabled on this repo — waiting for PR #%d to become mergeable...", ev.PRNumber)
+		}
 	case mergeAction.PRCleanStatusRaceEvent:
 		out.Debug("Automerge returned clean status — PR became ready, merging directly")
 	case mergeAction.DrainPRStartedEvent:

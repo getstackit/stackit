@@ -81,6 +81,14 @@ on unchanged instead of being dissolved. Sync likewise leaves a child PR's base
 alone while its parent's PR has just merged; branch cleanup reparents it.
 `drain` reports any native Stack rebuild, or failure to sync it, as it goes.
 
+GitHub does not allow auto-merge for PRs in a native Stack. When enabling it
+fails for that reason, `merge --wait` and `drain` fall back the same way they do
+for a repository with auto-merge disabled: poll until the PR is mergeable, then
+merge it directly. Without `--wait`, the merge fails with a message saying so.
+A PR above the bottom of its stack stays blocked until the PRs below it land,
+so `merge next --wait` on it waits out the full merge timeout; `drain` always
+works from the bottom and is unaffected.
+
 ## Merge Status View
 
 Use `stackit merge status` to see an overview of your mergeable work:

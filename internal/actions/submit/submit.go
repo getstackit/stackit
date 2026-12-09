@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -887,10 +888,44 @@ func pushSubmittedBranches(ctx context.Context, deps Deps, opts Options, infos [
 		return map[string]error{}
 	}
 
-	return deps.Engine.PushBranches(ctx, remote, specs, git.PushOptions{
-		Force:    opts.Force,
-		NoVerify: !deps.Verify,
-	})
+	pushOpts := git.PushOptions{Force: opts.Force, NoVerify: !deps.Verify}
+	results := deps.Engine.PushBranches(ctx, remote, specs, pushOpts)
+	retryRewrittenToSameContent(ctx, deps, remote, results, pushOpts)
+	return results
+}
+
+// retryRewrittenToSameContent re-pushes branches whose lease was lost to a
+// remote rewrite that left the content unchanged. When the bottom PR of a
+// native GitHub Stack merges, GitHub rebases the rest of the stack onto trunk
+// itself, racing the restack-and-push that merge drain runs for the same
+// branches. The lease then fails even though nothing anyone wrote would be
+// lost. Each retry is leased on the exact remote tip whose tree was compared,
+// so a branch that changes again in between is still refused.
+func retryRewrittenToSameContent(ctx context.Context, deps Deps, remote string, results git.PushResults, pushOpts git.PushOptions) {
+	var stale []string
+	for branchName, err := range results {
+		if errors.Is(err, git.ErrStaleRemoteInfo) {
+			stale = append(stale, branchName)
+		}
+	}
+	if len(stale) == 0 {
+		return
+	}
+
+	sameContent := deps.Engine.RemoteTipsWithSameTree(ctx, remote, stale)
+	if len(sameContent) == 0 {
+		return
+	}
+	retries := make([]git.PushSpec, 0, len(sameContent))
+	for branchName, remoteSHA := range sameContent {
+		deps.Out.Debug("Remote %s was rewritten to identical content; pushing over %s", branchName, remoteSHA)
+		retries = append(retries, git.PushSpec{
+			BranchName:        branchName,
+			LeaseMode:         git.PushLeaseExplicit,
+			ExpectedRemoteSHA: remoteSHA,
+		})
+	}
+	maps.Copy(results, deps.Engine.PushBranches(ctx, remote, retries, pushOpts))
 }
 
 // createPullRequestQuiet creates a new pull request without logging

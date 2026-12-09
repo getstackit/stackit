@@ -30,6 +30,11 @@ type PRManager interface {
 	// PushBranches pushes branches in one git invocation; the result maps each
 	// branch to its push error (nil on success). Use .One() for a single spec.
 	PushBranches(ctx context.Context, remote string, specs []git.PushSpec, opts git.PushOptions) git.PushResults
+	// RemoteTipsWithSameTree reads the current remote tip of each branch,
+	// fetches it, and returns the tips whose tree matches the local branch's,
+	// keyed by branch name. Branches that are missing on the remote or whose
+	// content differs are left out.
+	RemoteTipsWithSameTree(ctx context.Context, remote string, branchNames []string) map[string]string
 	// Navigation comment ID caching (stored in local metadata)
 	GetNavigationCommentID(branch Branch) (int64, error)
 	SetNavigationCommentID(ctx context.Context, branch Branch, commentID int64) error

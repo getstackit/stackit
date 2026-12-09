@@ -107,6 +107,52 @@ func (e *engineImpl) PushBranches(ctx context.Context, remote string, specs []gi
 	return e.git.PushBranches(ctx, remote, specs, opts)
 }
 
+// RemoteTipsWithSameTree finds remote tips that differ from the local branch
+// only in commit metadata. A remote that rewrote a branch to identical content
+// (GitHub rebasing a native Stack after its bottom PR merges, for instance)
+// can then be overwritten without losing anyone's work.
+func (e *engineImpl) RemoteTipsWithSameTree(ctx context.Context, remote string, branchNames []string) map[string]string {
+	result := map[string]string{}
+	if len(branchNames) == 0 {
+		return result
+	}
+
+	remoteShas, err := e.git.FetchRemoteShas(ctx, remote)
+	if err != nil {
+		return result
+	}
+	present := make([]string, 0, len(branchNames))
+	for _, name := range branchNames {
+		if remoteShas[name] != "" {
+			present = append(present, name)
+		}
+	}
+	if len(present) == 0 {
+		return result
+	}
+
+	refspecs := make([]string, len(present))
+	for i, name := range present {
+		refspecs[i] = git.BranchFetchRefspec(remote, name)
+	}
+	if err := e.git.FetchRefs(ctx, remote, refspecs...); err != nil {
+		return result
+	}
+
+	treeRefs := make([]string, 0, len(present)*2)
+	for _, name := range present {
+		treeRefs = append(treeRefs, name+"^{tree}", remoteShas[name]+"^{tree}")
+	}
+	trees, _ := e.git.ReadRevisions(ctx, treeRefs...).ValuesAndErrors()
+	for _, name := range present {
+		local, remoteTree := trees[name+"^{tree}"], trees[remoteShas[name]+"^{tree}"]
+		if local != "" && local == remoteTree {
+			result[name] = remoteShas[name]
+		}
+	}
+	return result
+}
+
 // DeleteBranch deletes a branch and its metadata
 func (e *engineImpl) DeleteBranch(ctx context.Context, branch Branch) error {
 	branchName := branch.Name()

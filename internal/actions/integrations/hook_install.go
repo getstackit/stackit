@@ -4,6 +4,7 @@ package integrations
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,31 +24,34 @@ func installHook(repoRoot, hookName, marker, template, displayName string, out o
 		return fmt.Errorf("failed to create hooks directory: %w", err)
 	}
 
-	if _, err := os.Stat(hookPath); err == nil {
-		content, err := os.ReadFile(hookPath)
-		if err == nil && strings.Contains(string(content), marker) {
-			out.Info("%s hook is already installed.", displayName)
-			return nil
-		}
-
-		// If it exists but doesn't have our command, append
-		f, err := os.OpenFile(hookPath, os.O_APPEND|os.O_WRONLY, 0600)
-		if err != nil {
-			return fmt.Errorf("failed to open existing %s hook: %w", hookName, err)
-		}
-		defer func() { _ = f.Close() }()
-
-		if _, err := fmt.Fprintf(f, "\n# Added by Stackit\n%s\n", marker); err != nil {
-			return fmt.Errorf("failed to append to %s hook: %w", hookName, err)
-		}
-		out.Info("Appended Stackit verification to existing %s hook.", strings.ToLower(displayName))
-	} else {
+	content, err := os.ReadFile(hookPath)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		// #nosec G306 - Git hooks need to be executable
 		if err := os.WriteFile(hookPath, []byte(template), 0750); err != nil {
 			return fmt.Errorf("failed to write %s hook: %w", hookName, err)
 		}
 		out.Info("Installed Stackit %s hook.", strings.ToLower(displayName))
+		return nil
+	case err != nil:
+		return fmt.Errorf("failed to read existing %s hook: %w", hookName, err)
+	case strings.Contains(string(content), marker):
+		out.Info("%s hook is already installed.", displayName)
+		return nil
 	}
+
+	// The hook exists but doesn't run our command yet, so append it.
+	f, err := os.OpenFile(hookPath, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return fmt.Errorf("failed to open existing %s hook: %w", hookName, err)
+	}
+	_, writeErr := fmt.Fprintf(f, "\n# Added by Stackit\n%s\n", marker)
+	// Close is part of the write: an error here can mean the append never
+	// reached disk, so it must not be reported as installed.
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		return fmt.Errorf("failed to append to %s hook: %w", hookName, err)
+	}
+	out.Info("Appended Stackit verification to existing %s hook.", strings.ToLower(displayName))
 
 	return nil
 }
@@ -59,13 +63,12 @@ func uninstallHook(out output.Output, repoRoot, hookName, marker, displayName st
 	hooksDir := git.GetHooksDir(repoRoot)
 	hookPath := filepath.Join(hooksDir, hookName)
 
-	if _, err := os.Stat(hookPath); errors.Is(err, os.ErrNotExist) {
+	content, err := os.ReadFile(hookPath)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		out.Info("%s hook is not installed.", displayName)
 		return nil
-	}
-
-	content, err := os.ReadFile(hookPath)
-	if err != nil {
+	case err != nil:
 		return fmt.Errorf("failed to read %s hook: %w", hookName, err)
 	}
 

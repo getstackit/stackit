@@ -918,7 +918,10 @@ func retryRewrittenToSameContent(ctx context.Context, deps Deps, remote string, 
 	}
 	retries := make([]git.PushSpec, 0, len(sameContent))
 	for branchName, remoteSHA := range sameContent {
-		deps.Out.Debug("Remote %s was rewritten to identical content; pushing over %s", branchName, remoteSHA)
+		// The files match, but commit metadata (message, sign-off, author) on
+		// the remote is replaced. Say so at normal verbosity so a teammate's
+		// commit-only rewrite is never overwritten silently.
+		deps.Out.Info("Remote %s was rewritten with identical content (%s); replacing it with your local commits.", branchName, git.ShortRevision(remoteSHA, 0))
 		retries = append(retries, git.PushSpec{
 			BranchName:        branchName,
 			LeaseMode:         git.PushLeaseExplicit,

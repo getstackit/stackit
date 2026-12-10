@@ -16,31 +16,50 @@ import (
 // Resolve returns the user's preferred editor command.
 //
 // It asks git (`git var GIT_EDITOR`) so stackit opens the same editor
-// `git commit` would: GIT_EDITOR > core.editor > VISUAL > EDITOR > vi. When no
-// editor is set in the environment, it first checks that interactive use is
-// allowed (so it doesn't hang in CI / non-interactive contexts).
+// `git commit` would: GIT_EDITOR > core.editor > VISUAL > EDITOR > vi. Unless
+// the resolved editor came from the environment, it checks that interactive use
+// is allowed (so it doesn't hang in CI / non-interactive contexts).
 func Resolve() (string, error) {
-	// An editor in the environment means the caller chose one deliberately
-	// (tests provide non-interactive editor scripts this way). Otherwise we
-	// would fall through to core.editor or vi, which can hang without a TTY.
-	if !editorInEnvironment() {
-		if err := term.CheckInteractiveAllowed(); err != nil {
+	return resolve(term.CheckInteractiveAllowed)
+}
+
+// resolve is Resolve with the interactive check injected, so tests can
+// exercise the guard without a TTY.
+func resolve(checkInteractiveAllowed func() error) (string, error) {
+	editor := gitEditor()
+
+	// An editor the caller put in the environment was chosen deliberately
+	// (tests and scripts provide non-interactive editor scripts this way).
+	// Check the editor git actually picked, not just whether one is set:
+	// core.editor outranks VISUAL and EDITOR, and it or the vi fallback can
+	// hang without a TTY.
+	if !fromEnvironment(editor) {
+		if err := checkInteractiveAllowed(); err != nil {
 			return "", err
 		}
 	}
-
-	// git var fails only when it cannot pick an editor (e.g. TERM=dumb with
-	// no editor configured); keep the historical vi default for that case.
-	if output, err := exec.Command("git", "var", "GIT_EDITOR").Output(); err == nil {
-		if editor := strings.TrimSpace(string(output)); editor != "" {
-			return editor, nil
-		}
-	}
-	return "vi", nil
+	return editor, nil
 }
 
-func editorInEnvironment() bool {
-	return os.Getenv("GIT_EDITOR") != "" || os.Getenv("VISUAL") != "" || os.Getenv("EDITOR") != ""
+// gitEditor returns the editor git would use. git var fails only when it
+// cannot pick one (e.g. TERM=dumb with no editor configured); keep the
+// historical vi default for that case.
+func gitEditor() string {
+	if output, err := exec.Command("git", "var", "GIT_EDITOR").Output(); err == nil {
+		if editor := strings.TrimSpace(string(output)); editor != "" {
+			return editor
+		}
+	}
+	return "vi"
+}
+
+func fromEnvironment(editor string) bool {
+	for _, key := range []string{"GIT_EDITOR", "VISUAL", "EDITOR"} {
+		if value := strings.TrimSpace(os.Getenv(key)); value != "" && value == editor {
+			return true
+		}
+	}
+	return false
 }
 
 // Open opens the user's preferred editor (see Resolve) with the given initial

@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/getstackit/stackit/internal/term"
 	"github.com/stretchr/testify/require"
 )
 
@@ -94,9 +95,68 @@ func TestResolve(t *testing.T) {
 				setCoreEditor(t, tt.coreEditor)
 			}
 
-			got, err := Resolve()
+			got, err := resolve(allowInteractive)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
 		})
 	}
 }
+
+// TestResolveGuardsNonEnvironmentEditor covers scripts that drive stackit with
+// a non-interactive EDITOR while a global core.editor is set. git picks
+// core.editor, which can hang without a TTY, so the interactive guard must
+// apply even though EDITOR is set.
+func TestResolveGuardsNonEnvironmentEditor(t *testing.T) {
+	tests := []struct {
+		name       string
+		gitEditor  string
+		coreEditor string
+		editor     string
+		wantErr    error
+		want       string
+	}{
+		{
+			name:       "core.editor outranking EDITOR is refused without a TTY",
+			coreEditor: "core-ed",
+			editor:     "script-ed",
+			wantErr:    term.ErrInteractiveDisabled,
+		},
+		{
+			name:    "vi fallback is refused without a TTY",
+			wantErr: term.ErrInteractiveDisabled,
+		},
+		{
+			name:   "EDITOR chosen by git is allowed without a TTY",
+			editor: "script-ed",
+			want:   "script-ed",
+		},
+		{
+			name:       "GIT_EDITOR outranking core.editor is allowed without a TTY",
+			gitEditor:  "script-ed",
+			coreEditor: "core-ed",
+			want:       "script-ed",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			isolateEditorEnv(t)
+			setEnvIfNonEmpty(t, "GIT_EDITOR", tt.gitEditor)
+			setEnvIfNonEmpty(t, "EDITOR", tt.editor)
+			if tt.coreEditor != "" {
+				setCoreEditor(t, tt.coreEditor)
+			}
+			got, err := resolve(denyInteractive)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func allowInteractive() error { return nil }
+
+func denyInteractive() error { return term.ErrInteractiveDisabled }

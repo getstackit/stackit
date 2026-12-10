@@ -289,6 +289,9 @@ func TestEnsureStackIgnoresMergedBottom(t *testing.T) {
 	}{
 		{name: "remaining chain is unchanged", submitted: []git.PRNumber{34, 56}, wantAction: StackSyncUnchanged},
 		{name: "remaining chain is extended at the top", submitted: []git.PRNumber{34, 56, 78}, wantAction: StackSyncExtended, wantAdded: [][]git.PRNumber{{78}}},
+		// submit before sync: the chain still lists the landed bottom PR.
+		{name: "chain still including merged bottom is unchanged", submitted: []git.PRNumber{12, 34, 56}, wantAction: StackSyncUnchanged},
+		{name: "chain still including merged bottom is extended at the top", submitted: []git.PRNumber{12, 34, 56, 78}, wantAction: StackSyncExtended, wantAdded: [][]git.PRNumber{{78}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -304,6 +307,23 @@ func TestEnsureStackIgnoresMergedBottom(t *testing.T) {
 			require.Equal(t, tt.wantAdded, stub.added)
 		})
 	}
+}
+
+// A diverged chain that includes a merged PR can never be rebuilt, because the
+// merged PR cannot leave the old stack. The refusal must come before unstack:
+// dissolving first would strip the open PRs from their stack and still fail.
+func TestEnsureStackRefusesWithoutUnstackingWhenChainIncludesMergedPR(t *testing.T) {
+	t.Parallel()
+
+	stub := &stackAPIStub{
+		existing: `[{"number": 7, "pull_requests": [
+			{"number": 12, "merged_at": "2026-12-09T12:31:04Z"}, {"number": 34}, {"number": 56}]}]`,
+	}
+
+	_, _, err := EnsureStack(t.Context(), stub.client(t), []git.PRNumber{12, 56})
+	require.ErrorContains(t, err, "PRs [12] have merged and cannot be restacked")
+	require.Zero(t, stub.unstacked, "the stack must not be dissolved when the rebuild cannot succeed")
+	require.Empty(t, stub.created)
 }
 
 // Unstack frees every open PR even when merged ones stay pinned. When none of

@@ -102,6 +102,18 @@ func EnsureStack(ctx context.Context, client StackClient, pullRequests []git.PRN
 	}
 
 	existingPRs := stackPullRequestNumbers(existing)
+	// A chain that still lists the stack's merged bottom (submit run before
+	// sync dropped the landed branch) matches the stack as GitHub records it.
+	// Comparing it only against the open PRs would read it as divergence and
+	// dissolve the stack.
+	if hasPrefix(existingPRs, pullRequests) {
+		return existing, StackSyncUnchanged, nil
+	}
+	if mergedPrefixLen(existing) < len(existingPRs) && hasPrefix(pullRequests, existingPRs) {
+		stack, err := client.AddPullRequestsToStack(ctx, existing.Number, pullRequests[len(existingPRs):])
+		return stack, StackSyncExtended, err
+	}
+
 	// Merged PRs stay at the bottom of a stack forever: GitHub refuses to
 	// unstack them. Once the bottom of a stack lands, the submitted chain no
 	// longer includes it, so compare against the PRs still open above it.
@@ -129,6 +141,17 @@ func mergedPrefixLen(stack *StackInfo) int {
 	return len(stack.PullRequests)
 }
 
+// mergedMembers returns the merged pull requests of stack that appear in chain.
+func mergedMembers(stack *StackInfo, chain []git.PRNumber) []git.PRNumber {
+	var merged []git.PRNumber
+	for _, pullRequest := range stack.PullRequests {
+		if pullRequest.Merged() && slices.Contains(chain, pullRequest.Number) {
+			merged = append(merged, pullRequest.Number)
+		}
+	}
+	return merged
+}
+
 // rebuildStack dissolves a stack whose contents no longer match the submitted
 // chain and recreates it from that chain.
 //
@@ -146,6 +169,13 @@ func mergedPrefixLen(stack *StackInfo) int {
 // unless one of those pinned PRs is part of the submitted chain, since it
 // cannot join a new stack while it is held in the old one.
 func rebuildStack(ctx context.Context, client StackClient, existing *StackInfo, existingPRs, pullRequests []git.PRNumber) (*StackInfo, StackSyncAction, error) {
+	// A merged PR can never leave the stack, so a chain that includes one can
+	// never be rebuilt. Refuse before unstacking: dissolving first would strip
+	// the open PRs from their stack and still fail.
+	if merged := mergedMembers(existing, pullRequests); len(merged) > 0 {
+		return nil, "", fmt.Errorf("GitHub Stack #%d has PRs %v, which do not match the submitted chain %v; PRs %v have merged and cannot be restacked (run `stackit sync` to drop landed branches)", existing.Number, existingPRs, pullRequests, merged)
+	}
+
 	remaining, err := client.UnstackStack(ctx, existing.Number)
 	if err != nil {
 		return nil, "", fmt.Errorf("GitHub Stack #%d has PRs %v, which do not match the submitted chain %v, and it could not be dissolved to rebuild: %w", existing.Number, existingPRs, pullRequests, err)

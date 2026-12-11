@@ -11,8 +11,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/getstackit/stackit/internal/git"
 	"github.com/google/go-github/v93/github"
+
+	"github.com/getstackit/stackit/internal/git"
 )
 
 // MockGitHubServerConfig configures the behavior of a mock GitHub server

@@ -9,8 +9,9 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/getstackit/stackit/internal/git"
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/git"
 )
 
 func TestFormatCompactRowOmitsInlineURL(t *testing.T) {

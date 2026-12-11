@@ -3,8 +3,9 @@ package github
 import (
 	"testing"
 
-	"github.com/getstackit/stackit/internal/git"
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/git"
 )
 
 func TestBuildPRStateBodyQuery(t *testing.T) {

@@ -1,8 +1,9 @@
 package branch
 
 import (
-	"github.com/getstackit/stackit/internal/actions/freeze"
 	"github.com/spf13/cobra"
+
+	"github.com/getstackit/stackit/internal/actions/freeze"
 
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"

@@ -3,9 +3,10 @@ package submit
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
-	"github.com/stretchr/testify/require"
 )
 
 func TestBaseSHAIsStale(t *testing.T) {

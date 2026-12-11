@@ -3,10 +3,11 @@ package provision_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/getstackit/stackit/internal/api/provision"
 	"github.com/getstackit/stackit/internal/api/registry"
 	"github.com/getstackit/stackit/testhelpers"
-	"github.com/stretchr/testify/require"
 )
 
 // TestBuildEntry verifies the shared build path produces a fully wired entry

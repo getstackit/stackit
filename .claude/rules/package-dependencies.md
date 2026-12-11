@@ -110,7 +110,7 @@ If an action needs config values, resolve them in bootstrap or the adapter layer
 ```go
 // BAD - creates an adapter/action dependency in the wrong direction
 // internal/tui/preview.go
-import "stackit.dev/stackit/internal/actions/move"
+import "github.com/getstackit/stackit/internal/actions/move"
 func RenderPreview(p move.Preview) string { ... }
 
 // GOOD - define local adapter data

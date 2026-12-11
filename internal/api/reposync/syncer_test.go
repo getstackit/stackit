@@ -7,8 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/getstackit/stackit/internal/api/registry"
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/api/registry"
 )
 
 type fakeProvider struct {

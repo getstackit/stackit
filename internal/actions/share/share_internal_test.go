@@ -3,8 +3,9 @@ package share
 import (
 	"testing"
 
-	"github.com/getstackit/stackit/internal/git"
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/git"
 )
 
 func TestShareLabel(t *testing.T) {

@@ -4,8 +4,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/getstackit/stackit/internal/term"
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/term"
 )
 
 // isolateEditorEnv clears every editor source git consults and points git at

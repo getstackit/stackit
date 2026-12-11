@@ -100,7 +100,7 @@ run = """
 
 [tasks.fmt]
 description = "Format code"
-run = "goimports -w ."
+run = "goimports -local github.com/getstackit/stackit -w ."
 
 [tasks."fmt:check"]
 description = "Check Go formatting without modifying files"

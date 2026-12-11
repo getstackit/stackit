@@ -15,7 +15,7 @@ formatters:
       simplify: true
     goimports:
       local-prefixes:
-        - stackit.dev/stackit
+        - github.com/getstackit/stackit
 
 linters:
   default: none

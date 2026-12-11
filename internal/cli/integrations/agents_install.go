@@ -10,8 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/getstackit/stackit/internal/xslices"
 	"gopkg.in/yaml.v3"
+
+	"github.com/getstackit/stackit/internal/xslices"
 )
 
 // fileGroup defines a set of files to install from templates.

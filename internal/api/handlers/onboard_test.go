@@ -11,12 +11,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/getstackit/stackit/internal/api/auth"
 	"github.com/getstackit/stackit/internal/api/registry"
 	"github.com/getstackit/stackit/internal/api/store"
 	"github.com/getstackit/stackit/internal/github"
 	"github.com/getstackit/stackit/testhelpers"
-	"github.com/stretchr/testify/require"
 )
 
 type fakeRepoStore struct {

@@ -7,8 +7,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/getstackit/stackit/internal/api/registry"
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/api/registry"
 )
 
 var testRepo = registry.RepoRef{Owner: "o", Name: "r"}

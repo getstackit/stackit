@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/getstackit/stackit/internal/git"
 	"github.com/google/go-github/v93/github"
+
+	"github.com/getstackit/stackit/internal/git"
 )
 
 // StackitGitHubClient implements Client using the real GitHub API

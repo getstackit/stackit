@@ -5,8 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/getstackit/stackit/internal/hooks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/hooks"
 )
 
 func TestRun_Success(t *testing.T) {

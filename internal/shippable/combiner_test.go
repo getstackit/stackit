@@ -3,9 +3,10 @@ package shippable
 import (
 	"testing"
 
-	"github.com/getstackit/stackit/internal/actions/stackview"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/actions/stackview"
 )
 
 func TestCombinationResult_IncludedCount(t *testing.T) {

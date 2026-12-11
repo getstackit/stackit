@@ -1,8 +1,9 @@
 package navigation
 
 import (
-	"github.com/getstackit/stackit/internal/term"
 	"github.com/spf13/cobra"
+
+	"github.com/getstackit/stackit/internal/term"
 
 	"github.com/getstackit/stackit/internal/actions/checkout"
 	"github.com/getstackit/stackit/internal/actions/navigation"

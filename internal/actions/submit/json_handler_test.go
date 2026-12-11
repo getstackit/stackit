@@ -4,8 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/getstackit/stackit/internal/git"
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/git"
 )
 
 func TestJSONHandlerCollectsPlanAndResults(t *testing.T) {

@@ -3,8 +3,9 @@ package pr
 import (
 	"testing"
 
-	"github.com/getstackit/stackit/internal/git"
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/git"
 )
 
 func TestStackMetadataToTrailers(t *testing.T) {

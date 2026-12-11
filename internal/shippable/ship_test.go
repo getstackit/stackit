@@ -3,9 +3,10 @@ package shippable
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/getstackit/stackit/internal/actions/stackview"
 	"github.com/getstackit/stackit/internal/git"
-	"github.com/stretchr/testify/require"
 )
 
 func TestShipResult_Fields(t *testing.T) {

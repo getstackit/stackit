@@ -78,7 +78,7 @@ run_phase() {
 fmt_check() {
   local log_file="$log_dir/fmt.log"
 
-  goimports -l . >"$log_file" 2>&1
+  goimports -local github.com/getstackit/stackit -l . >"$log_file" 2>&1
   if [ ! -s "$log_file" ]; then
     echo "ok fmt"
     return 0

@@ -1,8 +1,9 @@
 package cli
 
 import (
-	"github.com/getstackit/stackit/internal/term"
 	"github.com/spf13/cobra"
+
+	"github.com/getstackit/stackit/internal/term"
 
 	"github.com/getstackit/stackit/internal/actions/scope"
 	"github.com/getstackit/stackit/internal/app"

@@ -3,8 +3,9 @@ package shippable
 import (
 	"testing"
 
-	"github.com/getstackit/stackit/internal/actions/stackview"
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/actions/stackview"
 )
 
 func TestStatus_Constants(t *testing.T) {

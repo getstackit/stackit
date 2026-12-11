@@ -3,8 +3,9 @@ package github_test
 import (
 	"testing"
 
-	"github.com/getstackit/stackit/internal/github"
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/github"
 )
 
 func TestCheckStatus_IsApproved(t *testing.T) {

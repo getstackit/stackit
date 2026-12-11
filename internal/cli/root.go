@@ -3,8 +3,9 @@
 package cli
 
 import (
-	"github.com/getstackit/stackit/internal/term"
 	"github.com/spf13/cobra"
+
+	"github.com/getstackit/stackit/internal/term"
 
 	"github.com/getstackit/stackit/internal/cli/branch"
 	"github.com/getstackit/stackit/internal/cli/integrations"

@@ -4,9 +4,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/getstackit/stackit/internal/api/provision"
 	"github.com/getstackit/stackit/testhelpers"
-	"github.com/stretchr/testify/require"
 )
 
 func TestEnsureClone(t *testing.T) {

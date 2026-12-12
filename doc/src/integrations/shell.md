@@ -75,7 +75,7 @@ With shell integration, these commands change your working directory:
 
 ```bash
 # Create and open a new worktree
-stackit worktree create my-feature --open
+stackit worktree create my-feature
 
 # Open an existing worktree
 stackit worktree open my-feature

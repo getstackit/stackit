@@ -83,6 +83,7 @@ nav:
   - Worktrees:
     - Overview: worktrees/index.md
     - Create a worktree: worktrees/getting-started.md
+    - Parallel coding agents: worktrees/agents.md
     - Shell integration: worktrees/shell-integration.md
     - Manage and warm-start: worktrees/management.md
   - Integrations:
@@ -159,6 +160,7 @@ plugins:
           - worktrees/getting-started.md
           - worktrees/shell-integration.md
           - worktrees/management.md
+          - worktrees/agents.md
         Integrations:
           - integrations/index.md
           - integrations/claude.md

@@ -40,7 +40,7 @@ Then restart your shell or source the config.
 With shell integration, worktree commands change your working directory automatically:
 
 ```bash
-stackit worktree create my-feature --open  # Creates and cd's into worktree
+stackit worktree create my-feature  # Creates and cd's into worktree
 stackit worktree open my-feature           # Opens existing worktree
 ```
 

@@ -63,7 +63,7 @@ If the API needs another field, edit it and run $$stackit modify$$. Stackit reba
 
 Use Git worktrees to keep two stacks open in separate directories. Give Claude Code or Codex its own checkout while you work on yours.
 
-[Set up worktrees →](worktrees/index.md) · [Agent setup →](integrations/claude.md)
+[Parallel worktrees](worktrees/agents.md) · [Agent setup →](integrations/claude.md)
 
 </div>
 <div markdown>

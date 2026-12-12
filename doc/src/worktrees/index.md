@@ -19,11 +19,13 @@ Worktrees are ideal when you need to:
 
 For single-feature development, the standard single-directory workflow is simpler.
 
+[Run Claude Code and Codex in parallel worktrees](agents.md)
+
 ## Quick Start
 
 ```bash
 # Create a worktree and open it
-stackit worktree create my-feature --open
+stackit worktree create my-feature
 
 # You're now in ../your-repo-stacks/my-feature/
 # Create branches as usual

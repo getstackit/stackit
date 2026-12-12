@@ -1,0 +1,65 @@
+---
+title: Git worktrees for parallel AI coding agents
+description: Give Claude Code and Codex separate working directories, review their Git changes independently and clean up Stackit worktrees without losing local files.
+---
+
+# Run coding agents in parallel Git worktrees
+
+Use two worktrees when the tasks can start independently from trunk.
+For example, one agent can fix cart validation while another updates
+checkout copy. If the second task needs the first one's new API, use
+[a single dependent stack](../start/stack.md) instead.
+
+## Prepare the repository
+
+Start from an initialized checkout with a current trunk. Install the agent
+CLIs you plan to use and optionally [set up Stackit skills](../integrations/claude.md).
+Check `.worktreeinclude` and any `post-worktree-create` hooks first.
+Each worktree has its own files and index, but shares Git refs and local
+machine permissions. Worktrees don't isolate secrets, ports or databases.
+
+## Start one session per directory
+
+In one terminal at your repository root, run
+
+```bash
+stackit worktree run --name cart-validation -- claude
+```
+
+In a second terminal at the same root, run
+
+```bash
+stackit worktree run --name checkout-copy -- codex
+```
+
+Each session starts on a hidden anchor based on trunk. Give each agent a
+specific scope, such as this request for the validation session.
+
+> Add a test for a negative cart quantity and fix validation. Run the cart
+> tests. Use Stackit to create one branch for the test and one for the fix.
+> Show me the diff and submission preview before pushing.
+
+## Review each result
+
+From the original checkout, run `stackit worktree list` to locate both
+directories. With [shell integration](shell-integration.md), enter one
+with `stackit worktree open cart-validation`. Otherwise change to the path
+shown in the list.
+
+```bash
+git status --short
+stackit tree --stack
+git diff --stat main...HEAD
+stackit submit --stack --dry-run
+```
+
+Inspect uncommitted changes separately. Repeat for the other session, run
+the relevant tests, and [submit each stack](../start/submit.md) from the
+worktree that owns it.
+
+## Clean up
+
+Stop the sessions and save any local files you need, including ignored files.
+Preview `stackit worktree prune --dry-run` before pruning empty worktrees.
+To keep an active stack while removing its directory, read
+[the detach and removal rules](management.md#detaching-a-worktree).

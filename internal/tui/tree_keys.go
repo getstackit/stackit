@@ -8,6 +8,18 @@ import (
 	"github.com/sahilm/fuzzy"
 )
 
+// TreeAction is dispatched by the CLI after Bubble Tea restores the terminal.
+type TreeAction int
+
+const (
+	TreeBrowse TreeAction = iota
+	TreeCheckout
+	TreeOpenPR
+)
+
+// Action returns the explicit command and exact branch selected by the user.
+func (m *TreeModel) Action() (TreeAction, string) { return m.requestedAction, m.selectedBranch }
+
 func (m *TreeModel) handleTreeKey(msg tea.KeyPressMsg) tea.Cmd {
 	if msg.String() == KeyCtrlC {
 		m.canceled = true
@@ -17,6 +29,25 @@ func (m *TreeModel) handleTreeKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.searchKey(msg)
 	}
 	switch {
+	case msg.String() == "?" || (m.showHelp && msg.String() == KeyEsc):
+		m.showHelp = !m.showHelp
+		m.renderTree()
+	case m.mode == TreeModeView && (msg.String() == "c" || msg.String() == "o"):
+		if !m.hasSelection() {
+			return nil
+		}
+		m.requestedAction = TreeCheckout
+		if msg.String() == "o" {
+			m.requestedAction = TreeOpenPR
+		}
+		return tea.Quit
+	case msg.String() == "]":
+		for i := 1; i <= len(m.branches); i++ {
+			name := m.branches[(m.selectedIndex+i)%len(m.branches)].Name
+			if m.renderer.IsStackRoot(name) && m.selectable(name) {
+				return m.jump(name)
+			}
+		}
 	case msg.String() == ".":
 		return m.jump(m.currentBranch)
 	case msg.String() == "t":
@@ -27,13 +58,19 @@ func (m *TreeModel) handleTreeKey(msg tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(msg, m.treeKeys.Search):
 		m.inSearchMode = true
 		m.searchOrigin = m.selectedBranch
+		if len(m.collapsed) > 0 {
+			m.savedCollapsed = m.collapsed
+			m.collapsed = make(map[string]bool)
+			m.invalidateTreeCache()
+			m.renderTree()
+		}
 		return m.search("")
 	case key.Matches(msg, m.treeKeys.Up):
 		return m.moveCursor(-1)
 	case key.Matches(msg, m.treeKeys.Down):
 		return m.moveCursor(1)
 	case m.mode == TreeModeSelect && key.Matches(msg, m.selectKeys.Select):
-		if m.selectable(m.selectedBranch) {
+		if m.hasSelection() {
 			return tea.Quit
 		}
 	case key.Matches(msg, m.treeKeys.Expand):
@@ -59,7 +96,7 @@ func (m *TreeModel) searchKey(msg tea.KeyPressMsg) tea.Cmd {
 		_, n := utf8.DecodeLastRuneInString(m.searchQuery)
 		return m.search(m.searchQuery[:len(m.searchQuery)-n])
 	case KeyEnter:
-		if !m.selectable(m.selectedBranch) {
+		if !m.hasSelection() {
 			return nil
 		}
 		if m.mode == TreeModeSelect {
@@ -72,6 +109,11 @@ func (m *TreeModel) searchKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+func (m *TreeModel) hasSelection() bool {
+	return m.selectedIndex >= 0 && m.selectedIndex < len(m.branches) &&
+		m.branches[m.selectedIndex].Name == m.selectedBranch && m.selectable(m.selectedBranch)
 }
 
 func (m *TreeModel) selectable(name string) bool {
@@ -93,6 +135,11 @@ func (m *TreeModel) moveCursor(delta int) tea.Cmd {
 }
 
 func (m *TreeModel) endSearch() tea.Cmd {
+	if m.savedCollapsed != nil {
+		m.collapsed = m.savedCollapsed
+		m.savedCollapsed = nil
+		m.renderer.Reveal(m.selectedBranch, m.collapsed)
+	}
 	m.inSearchMode = false
 	m.searchMatches = nil
 	m.searchQuery = ""
@@ -138,6 +185,11 @@ func (m *TreeModel) search(query string) tea.Cmd {
 func (m *TreeModel) jump(name string) tea.Cmd {
 	if !m.selectable(name) {
 		return nil
+	}
+	if name == m.currentBranch && len(m.collapsed) > 0 {
+		m.renderer.Reveal(name, m.collapsed)
+		m.invalidateTreeCache()
+		m.renderTree()
 	}
 	for _, b := range m.branches {
 		if b.Name == name {

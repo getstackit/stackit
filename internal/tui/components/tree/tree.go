@@ -1443,3 +1443,16 @@ func (r *StackTreeRenderer) RenderBranchList(branches []string) []string {
 
 	return result
 }
+
+// Reveal expands the ancestors of a branch in the rendered graph.
+func (r *StackTreeRenderer) Reveal(name string, collapsed map[string]bool) {
+	for name != "" && name != r.trunk {
+		name = r.getParent(name)
+		delete(collapsed, name)
+	}
+}
+
+// IsStackRoot reports whether the displayed branch is a direct child of trunk.
+func (r *StackTreeRenderer) IsStackRoot(name string) bool {
+	return r.getParent(name) == r.trunk
+}

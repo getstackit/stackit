@@ -25,7 +25,7 @@ func NewCheckoutCmd() *cobra.Command {
 		Long: `Switch to a branch. If no branch is provided, opens an interactive selector.
 
 The interactive selector allows you to navigate branches using arrow keys and filter
-by typing. Use flags to customize which branches are shown.`,
+by pressing / and typing. Use flags to customize which branches are shown.`,
 		ValidArgsFunction: common.CompleteBranches,
 		SilenceUsage:      true,
 		RunE: func(cmd *cobra.Command, args []string) error {

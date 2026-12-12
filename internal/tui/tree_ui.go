@@ -13,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/getstackit/stackit/internal/actions/stackview"
 	"github.com/getstackit/stackit/internal/engine"
@@ -25,7 +26,8 @@ import (
 )
 
 const (
-	logStyleFull = "FULL"
+	logStyleFull  = "FULL"
+	logStyleShort = "SHORT"
 
 	// validationDebounceTime is the delay before triggering validation after selection changes
 	validationDebounceTime = 300 * time.Millisecond
@@ -59,6 +61,7 @@ type TreeModel struct {
 	renderer     *tree.StackTreeRenderer
 	allBranches  []engine.Branch
 	trunkName    string
+	focusBranch  string
 	viewport     viewport.Model
 	width        int
 	height       int
@@ -78,11 +81,14 @@ type TreeModel struct {
 	canceled       bool
 
 	// Search state
-	currentBranch string
-	searchOrigin  string
-	searchQuery   string
-	inSearchMode  bool
-	searchMatches map[string]bool // Branch name -> whether it matches search
+	currentBranch   string
+	showHelp        bool
+	requestedAction TreeAction
+	searchOrigin    string
+	searchQuery     string
+	inSearchMode    bool
+	savedCollapsed  map[string]bool
+	searchMatches   map[string]bool // Branch name -> whether it matches search
 
 	// Cached rendering - two-phase approach for fast navigation
 	cachedTreeData  *tree.CachedTreeData // Cached tree without selection (Phase 3)
@@ -179,6 +185,7 @@ func NewTreeModel(ctx context.Context, eng TreeEngine, ghClient github.Client, o
 		renderer:          renderer,
 		allBranches:       allBranches,
 		trunkName:         trunkName,
+		focusBranch:       opts.FocusBranch,
 		selectedBranch:    selectedBranch,
 		treeKeys:          keys.DefaultTree,
 		selectKeys:        keys.DefaultSelect,
@@ -226,7 +233,7 @@ func (m *TreeModel) Init() tea.Cmd {
 
 	// Renderer is already created with minimal data in NewTreeModel.
 	// Skip enrichment if requested (e.g., for checkout where GitHub data isn't needed).
-	if m.skipEnrichment {
+	if m.skipEnrichment || m.style == logStyleShort {
 		return nil
 	}
 	// Run enrichment in the background.
@@ -447,6 +454,7 @@ func (m *TreeModel) renderTree() {
 	}
 	opts := tree.RenderOptions{
 		Mode:           mode,
+		HideSummary:    m.style == logStyleShort,
 		SelectedBranch: m.selectedBranch,
 		Collapsed:      m.collapsed,
 		SearchQuery:    m.searchQuery,
@@ -460,7 +468,7 @@ func (m *TreeModel) renderTree() {
 		m.branches = m.cachedTreeData.ApplySelection(m.selectedBranch)
 	} else {
 		// Slow path: full render and cache
-		m.cachedTreeData = m.renderer.RenderStackCached(m.trunkName, opts)
+		m.cachedTreeData = m.renderer.RenderStackCached(m.startBranch(), opts)
 		m.cachedTreeValid = true
 		m.branches = m.cachedTreeData.ApplySelection(m.selectedBranch)
 	}
@@ -481,9 +489,14 @@ func (m *TreeModel) renderTree() {
 
 	// Keep the cursor in view across both inline and full-screen redraws.
 	if m.ready {
-		if m.inline {
-			m.viewport.SetHeight(max(1, min(len(m.cachedLines), m.height-3)))
+		height := m.height - 1 - lipgloss.Height(m.footer())
+		if m.validateSelection != nil {
+			height--
 		}
+		if m.inline {
+			height = min(len(m.cachedLines), height-1)
+		}
+		m.viewport.SetHeight(max(1, height))
 		m.viewport.SetContent(strings.Join(m.cachedLines, "\n"))
 		for i, b := range m.branches {
 			if b.Name == m.selectedBranch {
@@ -503,9 +516,8 @@ func (m *TreeModel) ensureVisible() {
 		return
 	}
 
-	lineOffset := m.branchLineStart[m.selectedIndex]
-
-	branchHeight := len(m.branches[m.selectedIndex].Lines)
+	lineOffset := m.branchLineStart[m.selectedIndex] + m.branches[m.selectedIndex].CursorLineIndex
+	branchHeight := min(max(1, len(m.branches[m.selectedIndex].Lines)-m.branches[m.selectedIndex].CursorLineIndex), m.viewport.Height())
 
 	// Simple viewport scrolling to keep selected branch visible
 	if lineOffset < m.viewport.YOffset() {
@@ -561,21 +573,27 @@ func (m *TreeModel) View() tea.View {
 	}
 
 	title := "Stackit Tree"
-	help := "'/' search, 'q' quit, 'enter' expand/collapse, '↑/k' '↓/j' navigate"
 	if m.mode == TreeModeSelect {
-		if m.header != "" {
-			title = m.header
-		} else {
-			title = "Select Branch"
+		title = m.header
+		if title == "" {
+			title = "Select branch"
 		}
-
-		help = "'/' search, 'esc' cancel, 'enter' select, 'space' expand, '↑/k' '↓/j' navigate"
 	}
+	unit := "branches"
+	if len(m.branches) == 1 {
+		unit = "branch"
+	}
+	header := fmt.Sprintf(" %s · %d %s", title, len(m.branches), unit)
 	if m.inSearchMode {
-		help = fmt.Sprintf("/%s  %d matches  ↑↓ move  enter choose  esc clear", m.searchQuery, len(m.searchMatches))
+		label := "matches"
+		if len(m.searchMatches) == 1 {
+			label = "match"
+		}
+		header = fmt.Sprintf(" %d %s · /%s", len(m.searchMatches), label, m.searchQuery)
 	}
-
-	header := style.ColorDim(fmt.Sprintf(" %s | %d branches | %s", title, len(m.branches), help))
+	if m.width > 0 {
+		header = ansi.Truncate(header, m.width, "…")
+	}
 
 	// Render inline directly until the terminal sends its first size.
 	var content string
@@ -593,13 +611,14 @@ func (m *TreeModel) View() tea.View {
 		}
 		opts := tree.RenderOptions{
 			Mode:           mode,
+			HideSummary:    m.style == logStyleShort,
 			SelectedBranch: m.selectedBranch,
 			Collapsed:      m.collapsed,
 			SearchQuery:    m.searchQuery,
 			SearchMatches:  m.searchMatches,
 			NonSelectable:  m.nonSelectable,
 		}
-		branches := m.renderer.RenderStackDetailed(m.trunkName, opts)
+		branches := m.renderer.RenderStackDetailed(m.startBranch(), opts)
 		var lines []string
 		for _, b := range branches {
 			lines = append(lines, b.Lines...)
@@ -608,16 +627,17 @@ func (m *TreeModel) View() tea.View {
 	}
 
 	// Build the output
-	parts := []string{header, "", content}
+	parts := []string{style.ColorDim(header), content}
 
 	// Add validation status footer if validation is enabled
 	if m.validateSelection != nil && m.mode == TreeModeSelect {
 		footer := m.renderValidationFooter()
 		if footer != "" {
-			parts = append(parts, "", footer)
+			parts = append(parts, ansi.Truncate(footer, max(1, m.width), "…"))
 		}
 	}
 
+	parts = append(parts, style.ColorDim(m.footer()))
 	v := tea.NewView(lipgloss.JoinVertical(lipgloss.Left, parts...))
 	if m.altScreen {
 		v.AltScreen = true
@@ -689,6 +709,7 @@ type SelectionValidation struct {
 // TreeOptions repeated here to avoid circular dependency if needed,
 // but we'll probably use actions.TreeOptions
 type TreeOptions struct {
+	FocusBranch         string // Render only ancestors and descendants of this branch.
 	Style               string
 	ShowUntracked       bool
 	Exclude             map[string]bool                  // Branches to exclude from selection
@@ -702,4 +723,41 @@ type TreeOptions struct {
 	// ValidateSelection is called (with debounce) when selection changes to validate the current selection.
 	// If provided, the result is displayed in the UI footer.
 	ValidateSelection func(branchName string) *SelectionValidation
+}
+
+func (m *TreeModel) startBranch() string {
+	if m.focusBranch != "" {
+		return m.focusBranch
+	}
+	return m.trunkName
+}
+
+func (m *TreeModel) footer() string {
+	help := " ↑↓ move   / search   c checkout   o PR   ? help   q quit"
+	if m.mode == TreeModeSelect {
+		help = " ↑↓ move   / search   enter select   ? help   esc cancel"
+	}
+	if m.width > 0 && m.width < 60 {
+		help = " / search  ? help  q quit"
+		if m.mode == TreeModeSelect {
+			help = " / search  ? help  enter select"
+		}
+	}
+	if m.showHelp {
+		if m.mode == TreeModeView && m.width < 60 {
+			help += "\n c checkout   o PR"
+		}
+		help += "\n j/k move   space collapse   . current   t trunk   ] next stack"
+	}
+	if m.inSearchMode {
+		help = " ↑↓ matches   enter jump   esc clear"
+		if m.mode == TreeModeSelect {
+			help = " ↑↓ matches   enter select   esc clear"
+		}
+	}
+	if m.width <= 0 {
+		return help
+	}
+	lines := strings.Split(ansi.Wrap(help, m.width, ""), "\n")
+	return strings.Join(lines[:min(len(lines), max(1, m.height-3))], "\n")
 }

@@ -38,15 +38,21 @@ func NewCheckoutUI(appCtx *app.Context) (*tui.Runner, checkout.Handler) {
 
 // InteractiveCheckoutHandler provides interactive TUI for TTY environments
 type InteractiveCheckoutHandler struct {
-	// app supplies the engine, logger and (lazily) the GitHub client the
-	// selector reads.
+	// The local branch picker needs only the engine and logger.
 	app *app.Context
 }
 
 // SelectBranch prompts the user to select a branch using the interactive log selector
 func (h *InteractiveCheckoutHandler) SelectBranch(ctx context.Context, opts checkout.Options) (string, error) {
-	branchName, err := tui.PromptTreeSelect(ctx, h.app.Engine, h.app.GitHub(), tui.TreeOptions{
-		ShowUntracked:  opts.ShowUntracked,
+	var focus string
+	if opts.StackOnly {
+		if current := h.app.Engine.CurrentBranch(ctx); current != nil {
+			focus = current.Name()
+		}
+	}
+	branchName, err := tui.PromptTreeSelect(ctx, h.app.Engine, nil, tui.TreeOptions{
+		ShowUntracked: opts.ShowUntracked,
+		Header:        "Check out branch", FocusBranch: focus,
 		SkipEnrichment: true, // Skip GitHub/git enrichment for faster startup
 		Inline:         true, // Run inline without taking over the terminal
 		Logger:         h.app.Logger,

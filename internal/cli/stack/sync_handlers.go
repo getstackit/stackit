@@ -25,16 +25,19 @@ import (
 // The runner manages terminal state; the handler processes events.
 // Caller must defer runner.Cleanup() to restore terminal on exit.
 func NewSyncUI(out output.Output, logger output.Logger) (*tui.Runner, syncAction.Handler) {
-	return newSyncUI(out, logger, nil)
+	return newSyncUI(out, logger, nil, false)
 }
 
-func newSyncUI(out output.Output, logger output.Logger, cancel func()) (*tui.Runner, syncAction.Handler) {
+func newSyncUI(out output.Output, logger output.Logger, cancel func(), verbose bool) (*tui.Runner, syncAction.Handler) {
 	if term.IsInteractive() {
 		model := syncComponent.NewModel()
 		model.OnCancel = cancel
+		model.Verbose = verbose
 		runner := tui.NewRunner(model, out, logger)
 		runner.Start()
-		return runner, NewInteractiveSyncHandler(runner, model, out, logger)
+		h := NewInteractiveSyncHandler(runner, model, out, logger)
+		h.verbose = verbose
+		return runner, h
 	}
 	return nil, NewSimpleSyncHandler(out)
 }
@@ -319,6 +322,7 @@ type InteractiveSyncHandler struct {
 	totalOps     int
 	completedOps int
 	currentPhase syncAction.Phase
+	verbose      bool
 
 	// restack-only: count of already-current branches whose rows were
 	// suppressed, reported as a summary count instead.
@@ -372,6 +376,9 @@ func (h *InteractiveSyncHandler) EmitEvent(event syncAction.Event) {
 	}
 
 	// Build detail message and determine status
+	if !h.verbose {
+		event.Branch = style.DisplayBranchName(event.Branch)
+	}
 	detail, mark := h.formatEventDetail(event)
 	if detail != "" {
 		h.runner.Send(syncComponent.PhaseDetailMsg{
@@ -511,15 +518,29 @@ func (h *InteractiveSyncHandler) OnRestackBranch(restack actions.RestackBranchEv
 		return
 	}
 
+	if !h.verbose {
+		restack.Branch = style.DisplayBranchName(restack.Branch)
+		restack.Parent = style.DisplayBranchName(restack.Parent)
+		restack.OldParent = style.DisplayBranchName(restack.OldParent)
+		restack.NewParent = style.DisplayBranchName(restack.NewParent)
+	}
 	if reparent := common.FormatRestackReparent(restack); reparent != "" {
-		h.sendRestackDetail(reparent, syncComponent.MarkDone)
+		h.sendRestackDetail(reparent, "", syncComponent.MarkDone)
 	}
 	row, status := common.FormatRestackRow(restack)
 	mark := syncComponent.MarkDone
 	if status == common.RestackRowWarning {
 		mark = syncComponent.MarkWarn
 	}
-	h.sendRestackDetail(row, mark)
+	short := ""
+	if restack.Result == actions.RestackDone && restack.RerereResolvedCount == 0 {
+		ref := ""
+		if restack.PRNumber != nil {
+			ref = fmt.Sprintf("#%d ", *restack.PRNumber)
+		}
+		short = "Restacked " + ref + style.ColorBranchNameIf(restack.Branch, restack.IsCurrent)
+	}
+	h.sendRestackDetail(row, short, mark)
 
 	// Update progress
 	h.completedOps++
@@ -529,10 +550,11 @@ func (h *InteractiveSyncHandler) OnRestackBranch(restack actions.RestackBranchEv
 	})
 }
 
-func (h *InteractiveSyncHandler) sendRestackDetail(message string, mark syncComponent.DetailMark) {
+func (h *InteractiveSyncHandler) sendRestackDetail(message, short string, mark syncComponent.DetailMark) {
 	h.runner.Send(syncComponent.PhaseDetailMsg{
 		Phase:   syncComponent.Phase(syncAction.PhaseRestack),
 		Message: message,
+		Short:   short,
 		Mark:    mark,
 	})
 }

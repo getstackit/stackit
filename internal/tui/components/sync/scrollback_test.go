@@ -268,3 +268,22 @@ func TestModel_ViewShowsCountOnlyWithTotal(t *testing.T) {
 	m.Update(ProgressTickMsg{Completed: 2, Total: 5})
 	require.Contains(t, ansi.Strip(m.View().Content), "2/5")
 }
+
+func TestResponsiveDetails(t *testing.T) {
+	t.Parallel()
+	msg := PhaseDetailMsg{Message: "Restacked " + strings.Repeat("界", 40) + " on base → 1234567", Short: "Restacked #42 " + strings.Repeat("界", 40)}
+	for _, width := range []int{30, 48, 80} {
+		row := ansi.Strip(msg.row(width, false))
+		require.LessOrEqual(t, ansi.StringWidth(row), width)
+		require.Contains(t, row, "#42")
+		require.NotContains(t, row, "\n")
+	}
+	require.Contains(t, msg.row(40, true), msg.Message)
+	msg.Mark = MarkWarn
+	msg.Message += " (conflict)"
+	row := msg.row(40, false)
+	require.Contains(t, row, "(conflict)")
+	for line := range strings.SplitSeq(row, "\n") {
+		require.LessOrEqual(t, ansi.StringWidth(line), 40)
+	}
+}

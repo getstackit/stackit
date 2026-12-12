@@ -74,6 +74,7 @@ type Model struct {
 	elapsed        time.Duration
 	spinner        spinner.Model
 	Summary        string
+	Verbose        bool
 
 	// Phase headers commit to scrollback lazily: only when a phase emits its
 	// first detail. Phases that do nothing (nothing to sync/clean/restack) never
@@ -111,7 +112,28 @@ type PhaseCompleteMsg struct {
 type PhaseDetailMsg struct {
 	Phase   Phase
 	Message string
+	Short   string     // Optional reduced row for narrow displays
 	Mark    DetailMark // Status glyph for the row (defaults to MarkDone)
+}
+
+func (msg PhaseDetailMsg) row(width int, verbose bool) string {
+	prefix := "  " + msg.Mark.glyph() + " "
+	if verbose || width <= 0 {
+		return prefix + msg.Message
+	}
+	if width < 20 {
+		prefix = msg.Mark.glyph() + " "
+	}
+	available := max(1, width-lipgloss.Width(prefix))
+	if lipgloss.Width(msg.Message) <= available {
+		return prefix + msg.Message
+	}
+	if msg.Short != "" && msg.Mark == MarkDone {
+		return prefix + ansi.Truncate(msg.Short, available, "…")
+	}
+	// Never hide conflict reasons, paths, or other details behind an ellipsis.
+	wrapped := ansi.Wrap(msg.Message, available, "")
+	return prefix + strings.ReplaceAll(wrapped, "\n", "\n"+strings.Repeat(" ", lipgloss.Width(prefix)))
 }
 
 // ProgressTickMsg updates the k/N counter shown beside the elapsed time when a
@@ -200,7 +222,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.pending = append(m.pending, m.phaseHeaders[msg.Phase])
 		}
-		m.pending = append(m.pending, fmt.Sprintf("  %s %s", msg.Mark.glyph(), msg.Message))
+		m.pending = append(m.pending, msg.row(m.Width, m.Verbose))
 		return m, m.flush()
 
 	case printedMsg:

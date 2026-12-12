@@ -31,6 +31,7 @@ func NewRestackCmd() *cobra.Command {
 		parallel           bool
 		jobs               int
 		jsonOutput         bool
+		verbose            bool
 	)
 
 	cmd := &cobra.Command{
@@ -159,7 +160,7 @@ If conflicts are encountered, you will be prompted to resolve them via an intera
 				// Create runner (manages terminal state) and handler (processes events)
 				runCtx, cancel := context.WithCancel(ctx.Context)
 				defer cancel()
-				runner, handler := newSyncUI(ctx.Output, ctx.Logger, cancel)
+				runner, handler := newSyncUI(ctx.Output, ctx.Logger, cancel, verbose)
 				defer runner.Cleanup()
 
 				runErr := actions.RestackAction(runCtx, deps, plan, handler)
@@ -177,6 +178,7 @@ If conflicts are encountered, you will be prompted to resolve them via an intera
 	cmd.Flags().BoolVar(&continueOnConflict, "continue-on-conflict", false, "Report restack conflicts without entering conflict resolution, continuing to independent stacks when possible.")
 	cmd.Flags().BoolVarP(&parallel, "parallel", "p", false, "Run independent stack groups in parallel worktrees (requires --all-stacks or --stacks).")
 	cmd.Flags().IntVarP(&jobs, "jobs", "j", 0, "Number of parallel jobs (default: number of CPUs). Implies --parallel.")
+	cmd.Flags().BoolVar(&verbose, "verbose", false, "Show full branch names and details in interactive progress.")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output results in JSON format.")
 
 	return cmd

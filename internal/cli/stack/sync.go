@@ -27,6 +27,7 @@ func NewSyncCmd() *cobra.Command {
 		noRestack  bool
 		dryRun     bool
 		jsonOutput bool
+		verbose    bool
 	)
 
 	cmd := &cobra.Command{
@@ -75,7 +76,7 @@ If trunk cannot be fast-forwarded to match remote, overwrites trunk with the rem
 				// Create runner (manages terminal state) and handler (processes events)
 				runCtx, cancel := context.WithCancel(ctx.Context)
 				defer cancel()
-				runner, handler := newSyncUI(ctx.Output, ctx.Logger, cancel)
+				runner, handler := newSyncUI(ctx.Output, ctx.Logger, cancel, verbose)
 				defer runner.Cleanup()
 
 				// Run sync action with handler
@@ -90,6 +91,7 @@ If trunk cannot be fast-forwarded to match remote, overwrites trunk with the rem
 	cmd.Flags().BoolVar(&restack, "restack", false, "Restack all branches in the current stack")
 	cmd.Flags().BoolVar(&noRestack, "no-restack", false, "Skip restacking branches entirely")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview what sync would do without making any changes")
+	cmd.Flags().BoolVar(&verbose, "verbose", false, "Show full branch names and details in interactive progress.")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output in JSON format (requires --dry-run)")
 
 	return cmd

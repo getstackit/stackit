@@ -92,6 +92,18 @@ nav:
     - Overview: cli/index.md
     - Command Reference: cli/reference.md
     - Configuration: cli/config.md
+    - Commands:
+      - create: cli/create.md
+      - modify: cli/modify.md
+      - tree: cli/tree.md
+      - submit: cli/submit.md
+      - restack: cli/restack.md
+      - sync: cli/sync.md
+      - absorb: cli/absorb.md
+      - split: cli/split.md
+      - merge: cli/merge.md
+      - worktree: cli/worktree.md
+      - worktree create: cli/worktree/create.md
   - Community: &community
     - Overview: community/index.md
     - FAQ: community/faq.md
@@ -144,9 +156,8 @@ plugins:
           - integrations/git-hooks.md
           - integrations/shell.md
         CLI:
-          - cli/index.md
-          - cli/reference.md
-          - cli/config.md
+          - cli/*.md
+          - cli/worktree/*.md
         Community:
           - community/index.md
           - community/faq.md

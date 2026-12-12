@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 from xml.etree import ElementTree
@@ -43,6 +44,12 @@ for url in urls:
             target = urljoin(url, href)
             if target.startswith(base):
                 links.append((url, target))
+
+reference = (site.parent / "includes/cli-reference.md").read_text()
+expected = set(re.findall(r"^## .+? \{#(stackit-[^}]+)\}", reference, re.M))
+missing = expected - anchors[base + "cli/reference/"]
+if not expected or missing:
+    errors.append(f"Missing CLI reference sections {sorted(missing)}")
 
 for url, target in links:
     parts = urlsplit(target)

@@ -58,6 +58,17 @@ def on_pre_build(config):
         raise ValueError("No CLI commands found in stackit --help")
     sections = ["```text\nstackit <command> [flags]\n```"]
     for name in names:
-        sections.extend([f"## {name} {{#stackit-{name}}}", format_help(help_text(binary, name))])
+        sections.append(f"## {name} {{#stackit-{name}}}")
+        if (doc / f"src/cli/{name}.md").exists():
+            sections.append(f"[stackit {name} examples and flags]({name}.md)")
+        else:
+            sections.append(format_help(help_text(binary, name)))
     sections.extend(["## Global Flags", flags(main.partition("\nFlags:\n")[2])])
     (doc / "includes/cli-reference.md").write_text("\n\n".join(sections) + "\n")
+
+
+def on_page_markdown(markdown, page, config, files):
+    if cmd := page.meta.get("command"):
+        binary = Path(config.docs_dir).parents[1] / "bin/stackit"
+        help_output = help_text(binary, *cmd.split())
+        return markdown + "\n## Usage and flags\n\n" + format_help(help_output)

@@ -103,7 +103,7 @@ The sync command:
 2. Pulls the trunk branch
 3. Identifies and deletes merged branches
 4. Removes associated worktrees for merged stacks
-5. Restacks remaining branches on the updated trunk
+5. Restacks reparented branches. Add `--restack` to rebase the entire current stack.
 
 ### How do I undo a command?
 

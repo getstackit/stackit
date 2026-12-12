@@ -4,9 +4,23 @@ title: Split and reorganize Git branches
 description: Power-user operations including splitting commits, reorganizing stacks, moving branches, and running commands across multiple branches.
 ---
 
-# Advanced Workflows
+# Split a large pull request into smaller PRs
 
-Power-user operations for reorganizing and managing complex stacks.
+Suppose `cart-ui` contains both the API and the interface. On that branch,
+extract the API into a parent so reviewers can check it first. Start with a
+clean working tree and coordinate with anyone sharing the branch before rewriting it.
+
+```bash
+stackit split --by-file api.txt --dry-run
+stackit split --by-file api.txt -n cart-api -m "Add cart API"
+stackit tree
+git diff cart-api...cart-ui
+```
+
+Check that only UI changes remain in the diff. If the tree shows `restack suggested`,
+run `stackit restack` and inspect the tree again. Test both branches, then
+preview `stackit submit --stack --dry-run`. When you [submit](../start/submit.md),
+verify that `cart-ui` targets `cart-api` on GitHub.
 
 ## Splitting Commits into Branches
 

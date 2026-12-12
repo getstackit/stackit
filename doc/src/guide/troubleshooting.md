@@ -60,7 +60,7 @@ If your local stack diverged from remote (e.g., after force-pushes by collaborat
 stackit sync
 ```
 
-This pulls the latest trunk, cleans up merged branches, and restacks.
+This updates trunk and restacks reparented branches. [Sync and rebase the whole stack](../workflows/restack.md) with `stackit sync --restack`.
 
 ## PR base branch is wrong on GitHub
 

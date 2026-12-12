@@ -152,7 +152,7 @@ Launches an interactive wizard to guide you through merging options.
 ### Merge bottom PR, then restack
 
 ```bash
-stackit merge next
+stackit merge next --wait
 ```
 
 Merges the bottom-most unmerged PR using GitHub automerge, then restacks remaining branches.
@@ -166,6 +166,8 @@ stackit merge ship
 Consolidates all branches into a single PR for atomic merging.
 
 ## Next steps
+
+- [Compare merge strategies and preview the plan](../workflows/merge.md)
 
 - [Workflows →](../workflows/index.md)
 - [Understand core concepts →](../guide/concepts.md)

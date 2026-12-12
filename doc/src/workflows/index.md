@@ -6,7 +6,12 @@ description: Practical guides for daily, advanced, and team collaboration workfl
 
 # Workflows
 
-Practical guides for using stackit effectively in your daily development.
+Choose a task based on where you are in review.
+
+- [Split a large PR into smaller changes](advanced.md)
+- [Respond to feedback on an earlier branch](daily.md)
+- [Sync with main and resolve conflicts](restack.md)
+- [Merge one change or ship a whole stack](merge.md)
 
 <div class="grid cards" markdown>
 

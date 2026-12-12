@@ -50,7 +50,6 @@ theme:
     - content.tabs.link
     - content.tooltips
     - header.autohide
-    - navigation.expand
     - navigation.indexes
     - search.suggest
     - toc.follow
@@ -63,32 +62,32 @@ extra_css:
 
 nav:
   - Home: index.md
-  - Get Started: &get-started
-    - Overview: start/index.md
-    - Installation: start/install.md
+  - Get started:
+    - First stacked PR: start/index.md
+    - Install Stackit: start/install.md
+    - How stacking works: guide/concepts.md
     - Create a stack: start/stack.md
-    - Submit PRs: start/submit.md
-  - User Guide: &user-guide
-    - Overview: guide/index.md
-    - Core Concepts: guide/concepts.md
-    - Troubleshooting: guide/troubleshooting.md
-  - Workflows: &workflows
+    - Submit to GitHub: start/submit.md
+  - Guides:
     - Overview: workflows/index.md
-    - Daily Workflows: workflows/daily.md
-    - Advanced Workflows: workflows/advanced.md
-    - Team Collaboration: workflows/collaboration.md
-  - Worktrees: &worktrees
+    - Address review feedback: workflows/daily.md
+    - Split a large PR: workflows/advanced.md
+    - Sync and resolve conflicts: workflows/restack.md
+    - Merge a stack: workflows/merge.md
+    - Collaborate on a stack: workflows/collaboration.md
+    - Recover from mistakes: guide/troubleshooting.md
+  - Worktrees:
     - Overview: worktrees/index.md
-    - Getting Started: worktrees/getting-started.md
-    - Shell Integration: worktrees/shell-integration.md
-    - Management: worktrees/management.md
-  - Integrations: &integrations
+    - Create a worktree: worktrees/getting-started.md
+    - Shell integration: worktrees/shell-integration.md
+    - Manage and warm-start: worktrees/management.md
+  - Integrations:
     - Overview: integrations/index.md
-    - AI Agents: integrations/claude.md
-    - GitHub: integrations/github.md
-    - Git Hooks: integrations/git-hooks.md
+    - Claude Code and Codex: integrations/claude.md
+    - GitHub Actions: integrations/github.md
+    - Git hooks: integrations/git-hooks.md
     - Shell: integrations/shell.md
-  - CLI: &cli
+  - Reference:
     - Overview: cli/index.md
     - Command Reference: cli/reference.md
     - Configuration: cli/config.md
@@ -104,7 +103,8 @@ nav:
       - merge: cli/merge.md
       - worktree: cli/worktree.md
       - worktree create: cli/worktree/create.md
-  - Community: &community
+    - User guide: guide/index.md
+  - Community:
     - Overview: community/index.md
     - FAQ: community/faq.md
     - Contributing: community/contributing.md
@@ -143,6 +143,8 @@ plugins:
           - workflows/index.md
           - workflows/daily.md
           - workflows/advanced.md
+          - workflows/restack.md
+          - workflows/merge.md
           - workflows/collaboration.md
         Worktrees:
           - worktrees/index.md

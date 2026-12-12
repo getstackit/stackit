@@ -4,7 +4,7 @@ title: Update stacked PRs after code review
 description: Common daily tasks with stackit including updating after code review, using absorb for multi-branch fixes, and syncing with main.
 ---
 
-# Daily Workflows
+# Update stacked PRs after code review
 
 Common tasks you'll perform regularly when working with stacked changes.
 
@@ -61,7 +61,7 @@ Stackit figures out which changes belong to which branch and amends them automat
 To keep your stack up-to-date with `main`:
 
 ```bash
-stackit sync
+stackit sync --restack
 ```
 
 This command:
@@ -71,7 +71,7 @@ This command:
 3. Restacks your remaining branches on top of the new `main`
 
 !!! tip
-    Run $$stackit sync$$ regularly to stay current with trunk.
+    [Preview cleanup and resolve conflicts](restack.md) before updating GitHub.
 
 ## Flattening a Stack
 

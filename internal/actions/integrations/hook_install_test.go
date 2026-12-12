@@ -98,6 +98,25 @@ func TestInstallHook(t *testing.T) {
 		require.Equal(t, first, readHook(t, hookPath), "second install must not duplicate the marker")
 		require.Contains(t, logged, "Pre-commit hook is already installed.")
 	})
+
+	t.Run("refuses to append to a hook it cannot read", func(t *testing.T) {
+		t.Parallel()
+		if os.Geteuid() == 0 {
+			t.Skip("root bypasses file permissions")
+		}
+		repoRoot, hookPath := hookRepo(t)
+		foreign := "#!/bin/bash\necho \"someone else's hook\"\n"
+		// Write-only: the marker check cannot read the file, but an append
+		// would still succeed and duplicate the marker on every install.
+		require.NoError(t, os.WriteFile(hookPath, []byte(foreign), 0o200))
+
+		out := output.NewTestOutput()
+		err := installHook(repoRoot, precommitHookName, precommitMarker, precommitHookTemplate, precommitDisplayName, out)
+
+		require.ErrorContains(t, err, "failed to read existing pre-commit hook")
+		require.NoError(t, os.Chmod(hookPath, 0o600))
+		require.Equal(t, foreign, readHook(t, hookPath), "an unreadable hook must be left untouched")
+	})
 }
 
 func TestUninstallHook(t *testing.T) {

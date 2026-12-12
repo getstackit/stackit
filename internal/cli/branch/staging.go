@@ -4,9 +4,12 @@ import (
 	"fmt"
 
 	"github.com/getstackit/stackit/internal/actions"
+	"github.com/getstackit/stackit/internal/app"
+	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/errors"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/tui"
+	"github.com/getstackit/stackit/internal/tui/style"
 )
 
 func stagingOptions(tracked, untracked int, allowEmpty bool) []tui.SelectOption {
@@ -25,7 +28,7 @@ func stagingOptions(tracked, untracked int, allowEmpty bool) []tui.SelectOption 
 }
 
 func promptStaging(tracked, untracked int, allowEmpty bool) (git.StagingOptions, error) {
-	title := fmt.Sprintf("Nothing staged · %d tracked changes · %d untracked", tracked, untracked)
+	title := fmt.Sprintf("Nothing staged · %d tracked %s · %d untracked", tracked, actions.Pluralize("change", tracked), untracked)
 	choice, err := tui.PromptSelect(title, stagingOptions(tracked, untracked, allowEmpty), 0)
 	if err != nil {
 		return git.StagingOptions{}, err
@@ -41,5 +44,17 @@ func promptStaging(tracked, untracked int, allowEmpty bool) (git.StagingOptions,
 		return git.StagingOptions{}, nil
 	default:
 		return git.StagingOptions{}, errors.ErrCanceled
+	}
+}
+
+// Report the whole branch diff, including earlier commits on an amended branch.
+func showBranchStats(ctx *app.Context, name string) {
+	branch := ctx.Engine.GetBranch(name)
+	if !branch.IsTracked() {
+		return
+	}
+	stat := ctx.Engine.BatchDiffStats(ctx.Context, engine.Branches{branch})[name]
+	if stat.FilesChanged > 0 {
+		ctx.Output.Info("  Branch diff · %d %s · %s %s", stat.FilesChanged, actions.Pluralize("file", stat.FilesChanged), style.ColorGreen(fmt.Sprintf("+%d", stat.Added)), style.ColorRed(fmt.Sprintf("−%d", stat.Deleted)))
 	}
 }

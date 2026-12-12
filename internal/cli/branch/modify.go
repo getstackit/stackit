@@ -2,15 +2,19 @@
 package branch
 
 import (
+	"strings"
+
 	"github.com/spf13/cobra"
 
-	"github.com/getstackit/stackit/internal/app/actiondeps"
-
 	"github.com/getstackit/stackit/internal/actions/modify"
+	"github.com/getstackit/stackit/internal/actions/restack"
 	"github.com/getstackit/stackit/internal/app"
+	"github.com/getstackit/stackit/internal/app/actiondeps"
 	"github.com/getstackit/stackit/internal/cli/common"
+	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/term"
+	"github.com/getstackit/stackit/internal/tui/style"
 )
 
 // NewModifyCmd creates the modify command
@@ -66,12 +70,29 @@ Examples:
 					RepoRoot:     ctx.RepoRoot,
 					Verify:       ctx.Verify,
 				}
+				var restacked []string
 				if term.IsInteractive() {
+					deps.OnCommit = func(branch string, created bool) {
+						verb := "Amended"
+						if created {
+							verb = "Created a commit on"
+						}
+						ctx.Output.Info("%s %s %s", style.MarkSuccess(), verb, style.ColorBranchName(style.DisplayBranchName(branch)))
+						showBranchStats(ctx, branch)
+					}
+					report := deps.Restack.Executor.Report
+					deps.Restack.Executor.Report = func(progress restack.Progress) {
+						if progress.Result == engine.RestackDone && !progress.Reparented && progress.RerereResolvedCount == 0 {
+							restacked = append(restacked, style.DisplayBranchName(progress.Branch))
+							return
+						}
+						report(progress)
+					}
 					deps.PromptStageChanges = func(tracked, untracked int) (git.StagingOptions, error) {
 						return promptStaging(tracked, untracked, false)
 					}
 				}
-				return modify.Action(ctx.Context, deps, modify.Options{
+				err = modify.Action(ctx.Context, deps, modify.Options{
 					All:               all,
 					Update:            update,
 					Patch:             patch,
@@ -84,6 +105,12 @@ Examples:
 					InteractiveRebase: interactiveRebase,
 					Into:              into,
 				})
+				if len(restacked) > 2 {
+					ctx.Output.Info("%s Restacked %d descendants", style.MarkSuccess(), len(restacked))
+				} else if len(restacked) > 0 {
+					ctx.Output.Info("%s Restacked %s", style.MarkSuccess(), strings.Join(restacked, ", "))
+				}
+				return err
 			})
 		},
 	}

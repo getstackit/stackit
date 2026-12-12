@@ -103,6 +103,9 @@ Examples:
 					return err
 				}
 
+				if handler.IsInteractive() && result.HasCommit {
+					showBranchStats(ctx, result.BranchName)
+				}
 				if result.WorktreePath != "" {
 					ctx.Output.DirectiveCD(result.WorktreePath.String())
 				}

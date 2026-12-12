@@ -110,6 +110,13 @@ func NewInteractiveCreateHandler(out output.Output) *InteractiveCreateHandler {
 // IsInteractive returns true for interactive handler
 func (h *InteractiveCreateHandler) IsInteractive() bool { return true }
 
+// Complete keeps the new branch and its base together even for generated names.
+func (h *InteractiveCreateHandler) Complete(result create.Result) {
+	h.Output.Info("%s Created %s → %s", style.MarkSuccess(),
+		style.ColorBranchName(style.DisplayBranchName(result.ParentBranch)),
+		style.ColorBranchName(style.DisplayBranchName(result.BranchName)))
+}
+
 // PromptStageChanges prompts user to stage unstaged changes
 func (h *InteractiveCreateHandler) PromptStageChanges(tracked, untracked int) (git.StagingOptions, error) {
 	return promptStaging(tracked, untracked, true)

@@ -68,6 +68,7 @@ type Deps struct {
 	// Verify runs commit hooks; false passes --no-verify.
 	Verify             bool
 	PromptStageChanges actions.StagingPrompt
+	OnCommit           func(branch string, created bool)
 }
 
 // Action performs the modify operation
@@ -248,10 +249,13 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 		return fmt.Errorf("failed to commit: %w", err)
 	}
 
-	// Log success
-	if opts.CreateCommit {
+	// Report the successful commit even if a later restack fails.
+	switch {
+	case deps.OnCommit != nil:
+		deps.OnCommit(targetBranchName, opts.CreateCommit)
+	case opts.CreateCommit:
 		out.Info("Created new commit in %s.", output.CurrentBranch(targetBranchName))
-	} else {
+	default:
 		out.Info("Amended commit in %s.", output.CurrentBranch(targetBranchName))
 	}
 
@@ -261,7 +265,7 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 	upstackBranches := graph.Range(targetBranchObj, engine.StackRange{RecursiveChildren: true})
 
 	if len(upstackBranches) > 0 {
-		out.Info("Restacking %d upstack branch(es)...", len(upstackBranches))
+		out.Info("Restacking %d upstack %s...", len(upstackBranches), actions.Pluralize("branch", len(upstackBranches)))
 		if err := deps.Restack.Restack(ctx, upstackBranches); err != nil {
 			return fmt.Errorf("failed to restack upstack branches: %w", err)
 		}
@@ -371,7 +375,7 @@ func interactiveRebaseAction(ctx context.Context, deps Deps) error {
 	upstackBranches := graph.Range(*currentBranch, engine.StackRange{RecursiveChildren: true})
 
 	if len(upstackBranches) > 0 {
-		out.Info("Restacking %d upstack branch(es)...", len(upstackBranches))
+		out.Info("Restacking %d upstack %s...", len(upstackBranches), actions.Pluralize("branch", len(upstackBranches)))
 		if err := deps.Restack.Restack(ctx, upstackBranches); err != nil {
 			return fmt.Errorf("failed to restack upstack branches: %w", err)
 		}

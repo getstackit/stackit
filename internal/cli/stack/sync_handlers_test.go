@@ -413,3 +413,10 @@ func TestSyncPRMetadataProgressIsLiveOnly(t *testing.T) {
 	NewSimpleSyncHandler(out).EmitEvent(progress)
 	require.Contains(t, out.String(), progress.Message)
 }
+
+func TestFormatSyncSummaryParts_Reparented(t *testing.T) {
+	t.Parallel()
+
+	parts := formatSyncSummaryParts(syncAction.Summary{BranchesRestacked: 1, BranchesReparented: 1})
+	require.Equal(t, []string{"restacked 1", "reparented 1"}, parts)
+}

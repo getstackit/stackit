@@ -462,3 +462,16 @@ func TestRegenerateNeedsConfirm(t *testing.T) {
 		})
 	}
 }
+
+func TestCompactSubmitExplainsUpdateOnlySkip(t *testing.T) {
+	t.Parallel()
+	out := output.NewTestOutput()
+	h := NewSimpleSubmitHandler(out, SubmitCompact)
+	h.OnEvent(submitAction.BranchPlanEvent{BranchName: "web", IsCurrent: true, Skipped: true, SkipReason: "no existing PR"})
+	h.OnEvent(submitAction.PlanningCompleteEvent{})
+	h.OnEvent(submitAction.CompletionEvent{Outcome: submitAction.OutcomeUpToDate})
+	require.Contains(t, out.String(), "web")
+	require.Contains(t, out.String(), "no existing PR")
+	require.NotContains(t, out.String(), "Nothing to submit")
+	require.Zero(t, h.plan.skippedCount())
+}

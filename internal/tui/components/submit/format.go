@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/tui/style"
@@ -25,70 +26,35 @@ func TruncateMiddle(s string, maxWidth int) string {
 		return s
 	}
 	if maxWidth <= 3 {
-		return truncateRunes(s, maxWidth)
+		return ansi.Truncate(s, maxWidth, "")
 	}
-
-	ellipsis := "..."
-	available := maxWidth - len(ellipsis)
-	leftWidth := (available + 1) / 2
-	rightWidth := available / 2
-
-	left := takeRunes(s, leftWidth)
-	right := takeLastRunes(s, rightWidth)
-	return left + ellipsis + right
+	available := maxWidth - 3
+	return ansi.Truncate(s, (available+1)/2, "") + "..." + ansi.TruncateLeft(s, lipgloss.Width(s)-available/2, "")
 }
 
-func truncateRunes(s string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	runes := []rune(s)
-	if len(runes) <= n {
-		return s
-	}
-	return string(runes[:n])
-}
-
-func takeRunes(s string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	runes := []rune(s)
-	if len(runes) <= n {
-		return s
-	}
-	return string(runes[:n])
-}
-
-func takeLastRunes(s string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	runes := []rune(s)
-	if len(runes) <= n {
-		return s
-	}
-	return string(runes[len(runes)-n:])
-}
-
-// FormatCompactRow renders a single submit progress row.
+// FormatCompactRow renders a single progress row within the terminal width.
 func FormatCompactRow(item Item, width int, spinnerView string, styles Styles) string {
 	if width <= 0 {
 		width = defaultSubmitWidth
 	}
 
 	icon, detail := rowParts(item, spinnerView, styles)
-	fixedWidth := lipgloss.Width("  "+icon+" ") + lipgloss.Width(detail) + 1
+	prefix := "  "
+	if item.IsCurrent {
+		prefix = "● "
+	}
+	detail = ansi.Truncate(detail, max(0, width-lipgloss.Width(prefix+icon)-4), "…")
+	fixedWidth := lipgloss.Width(prefix+icon+" ") + lipgloss.Width(detail) + 1
 	nameWidth := max(1, width-fixedWidth)
 	plainName := TruncateMiddle(style.DisplayBranchName(item.BranchName), nameWidth)
 	name := styles.BranchStyle.Render(plainName)
 
 	if detail == "" {
-		return fmt.Sprintf("  %s %s", icon, name)
+		return ansi.Truncate(prefix+icon+" "+name, width, "")
 	}
-	prefixWidth := lipgloss.Width("  "+icon+" ") + lipgloss.Width(plainName)
+	prefixWidth := lipgloss.Width(prefix+icon+" ") + lipgloss.Width(plainName)
 	gapWidth := max(1, width-prefixWidth-lipgloss.Width(detail))
-	return fmt.Sprintf("  %s %s%s%s", icon, name, strings.Repeat(" ", gapWidth), detail)
+	return ansi.Truncate(prefix+icon+" "+name+strings.Repeat(" ", gapWidth)+detail, width, "")
 }
 
 // FormatSoloRow renders the progress row for a single-branch submit. The branch
@@ -225,9 +191,13 @@ func FormatFinalList(items []Item) string {
 	rows := make([]string, 0, len(items))
 	for _, item := range items {
 		name := style.DisplayBranchName(item.BranchName)
+		marker := ""
+		if item.IsCurrent {
+			marker = "● "
+		}
 		switch item.Status {
 		case StatusError:
-			rows = append(rows, fmt.Sprintf("✗ %s — %s", name, errorText(item.Error)))
+			rows = append(rows, marker+fmt.Sprintf("✗ %s — %s", name, errorText(item.Error)))
 
 		case StatusDone:
 			detail := pastTense(item.Action)
@@ -241,7 +211,7 @@ func FormatFinalList(items []Item) string {
 			if item.Action == ActionCreate && item.URL != "" {
 				row += "\n     " + item.URL
 			}
-			rows = append(rows, row)
+			rows = append(rows, marker+row)
 
 		default:
 			// Not a terminal state: nothing was submitted for this branch, so
@@ -257,7 +227,7 @@ func FormatFinalList(items []Item) string {
 // the stack summary there is no "Pull requests" header — one PR needs no list.
 func FormatSoloSummary(items []Item) string {
 	for _, item := range items {
-		if item.URL == "" {
+		if item.URL == "" || item.Status != StatusDone {
 			continue
 		}
 		label := strings.TrimSpace(PRRef(item) + " " + pastTense(item.Action))

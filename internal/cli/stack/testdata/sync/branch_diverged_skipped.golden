@@ -4,4 +4,5 @@
 📥 Syncing stack branches...
   ⚠ feat-api diverged from remote (skipping)
 
-✅ Summary: pulled trunk
+⚠ Sync incomplete: pulled trunk, 1 remote update skipped
+  Compare feat-api with its remote before reconciling changes

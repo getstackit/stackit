@@ -148,15 +148,10 @@ func syncStackBranches(ctx context.Context, deps Deps, dirtyAnchors dirtyAnchorS
 func applyBranchSyncResult(ctx context.Context, branch engine.Branch, result engine.PullResult, err error, handler Handler, summary *Summary) (synced bool) {
 	branchName := branch.Name()
 
-	if err != nil {
-		// Treat errors as conflicts - warn and continue
-		summary.ConflictBranches = append(summary.ConflictBranches, branchName)
+	if err != nil || result == engine.PullConflict {
+		summary.RemoteIssues = append(summary.RemoteIssues, RemoteIssue{Branch: branchName, Err: err})
 		handler.EmitEvent(Event{
-			Phase:    PhaseBranches,
-			Type:     EventSkipped,
-			Branch:   branchName,
-			Conflict: true,
-			Message:  err.Error(),
+			Phase: PhaseBranches, Type: EventSkipped, Branch: branchName, Conflict: err == nil, Error: err,
 		})
 		return false
 	}
@@ -183,18 +178,6 @@ func applyBranchSyncResult(ctx context.Context, branch engine.Branch, result eng
 			Branch: branchName,
 		})
 		return false
-
-	case engine.PullConflict:
-		// Branches have diverged
-		summary.ConflictBranches = append(summary.ConflictBranches, branchName)
-		handler.EmitEvent(Event{
-			Phase:    PhaseBranches,
-			Type:     EventSkipped,
-			Branch:   branchName,
-			Conflict: true,
-		})
-		return false
 	}
-
 	return false
 }

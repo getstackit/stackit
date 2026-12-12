@@ -162,12 +162,36 @@ Stacks can also branch when you have parallel work:
 main
 ```
 
+In a terminal, `st tree -i` and `st co` share the same navigation keys. Press
+`/` and type part of a branch name to search, then use the arrow keys to
+move between matches. Enter jumps to the match in the tree and checks it
+out in the checkout picker. Esc clears the search.
+
+| Key | Action |
+|-----|--------|
+| `j` / `k` or ↓ / ↑ | Move between branches |
+| `Space` | Collapse or expand descendants |
+| `.` / `t` / `]` | Jump to the current branch, trunk, or next stack root |
+| `c` / `o` | From the tree, check out the selected branch or open its PR |
+| `?` | Toggle shortcut help |
+
+With an empty index and pending changes, interactive `st create` and plain
+`st modify` offer staging choices. You can stage everything, keep untracked
+files out of the commit, or select tracked hunks with Git. Only `create`
+offers an empty branch. Esc or Ctrl+C cancels the staging prompt.
+
 ### 5. Submit your PRs
 Submit the entire stack to GitHub:
 ```bash
 stackit submit
 ```
 This pushes both branches and creates two PRs on GitHub, with `add-logic` correctly pointing its base to `add-api`.
+
+Use `st submit --confirm` to review the branch plan before pushing. Interactive
+results include PR links and flag skipped branches that need attention.
+Use `--verbose` with `st sync` or `st restack` for full branch names and details.
+Interrupting progress requests cancellation. Changes already applied locally
+or on GitHub may remain, so check the result before retrying.
 
 ### 6. Merge your stack
 Once your PRs are approved, merge the entire stack:

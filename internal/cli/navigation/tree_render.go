@@ -13,8 +13,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/getstackit/stackit/internal/actions"
+	"github.com/getstackit/stackit/internal/actions/checkout"
+	"github.com/getstackit/stackit/internal/actions/openpr"
 	"github.com/getstackit/stackit/internal/actions/stackview"
 	"github.com/getstackit/stackit/internal/app"
+	"github.com/getstackit/stackit/internal/cli/common"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/github"
 	"github.com/getstackit/stackit/internal/output"
@@ -31,15 +34,30 @@ func RunTree(ctx *app.Context, opts actions.TreeOptions) error {
 	}
 
 	if opts.Interactive || (term.IsInteractive() && opts.Steps == nil) {
-		m := tui.NewTreeModel(ctx.Context, ctx.Engine, ctx.GitHub(), tui.TreeOptions{
+		var gh github.Client
+		if opts.Style == actions.TreeStyleFull {
+			gh = ctx.GitHub()
+		}
+		m := tui.NewTreeModel(ctx.Context, ctx.Engine, gh, tui.TreeOptions{
 			Style:         string(opts.Style),
+			FocusBranch:   opts.BranchName,
 			ShowUntracked: opts.ShowUntracked,
 			Logger:        ctx.Logger,
 		})
 		m.SetAltScreen(true)
 		p := tea.NewProgram(m)
-		_, err := p.Run()
-		return err
+		if _, err := p.Run(); err != nil {
+			return err
+		}
+		action, name := m.Action()
+		switch action {
+		case tui.TreeCheckout:
+			_, err := common.Checkout(ctx, checkout.Options{BranchName: name}, nil)
+			return err
+		case tui.TreeOpenPR:
+			return openpr.OpenBranch(openpr.Deps{Engine: ctx.Engine, Out: ctx.Output}, name)
+		}
+		return nil
 	}
 
 	return printTree(ctx, opts)

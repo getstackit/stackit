@@ -413,3 +413,16 @@ func TestSyncPRMetadataProgressIsLiveOnly(t *testing.T) {
 	NewSimpleSyncHandler(out).EmitEvent(progress)
 	require.Contains(t, out.String(), progress.Message)
 }
+
+func TestProgressShortensGeneratedNamesOnlyForDisplay(t *testing.T) {
+	t.Parallel()
+	branch := "user/20261210123456/change"
+	runner := tui.NewMockRunner()
+	h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+	h.OnRestackBranch(actions.RestackBranchEvent{Branch: branch, Result: actions.RestackConflict})
+	detail, ok := runner.Messages()[0].(syncComponent.PhaseDetailMsg)
+	require.True(t, ok)
+	require.Contains(t, detail.Message, "change")
+	require.NotContains(t, detail.Message, "user/")
+	require.Contains(t, h.formatRestackSummary(actions.RestackSummary{Conflicts: []string{branch}}), "--branch "+branch)
+}

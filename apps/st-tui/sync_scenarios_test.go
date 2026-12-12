@@ -35,3 +35,15 @@ func TestLookupSyncScenario(t *testing.T) {
 	_, found := LookupSyncScenario("missing")
 	require.False(t, found)
 }
+
+func TestMixedSyncRecovery(t *testing.T) {
+	t.Parallel()
+	scenario, found := LookupSyncScenario("diverged")
+	require.True(t, found)
+	out := output.NewTestOutput()
+	scenario.Replay(stack.NewSimpleSyncHandler(out), 0)
+	got := ansi.Strip(out.String())
+	require.Contains(t, got, "Compare feat/api")
+	require.NotContains(t, got, "restack --branch feat/api")
+	require.Contains(t, got, "restack --branch feat/web")
+}

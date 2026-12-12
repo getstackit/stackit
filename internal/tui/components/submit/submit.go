@@ -15,6 +15,7 @@ type Item struct {
 	Action     engine.SubmitAction
 	PRNumber   *git.PRNumber
 	Status     Status
+	IsCurrent  bool
 	IsSkipped  bool
 	SkipReason string
 	URL        string

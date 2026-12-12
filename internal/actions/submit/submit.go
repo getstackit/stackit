@@ -478,6 +478,9 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		workers = 1
 	}
 	submitErr := workpool.RunAll(submissionInfos, workers, func(info Info) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := submitBranch(ctx, deps, info, opts, handler, pushResults); err != nil {
 			return err
 		}

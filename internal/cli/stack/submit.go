@@ -2,6 +2,7 @@
 package stack
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -166,14 +167,16 @@ func executeSubmit(cmd *cobra.Command, f *submitFlags) error {
 		// starts lazily (when the submission phase begins), so calling Action
 		// unconditionally no longer flashes the TUI when there's nothing to do.
 		verbosity := SubmitCompact
-		// A dry run's plan is its whole output, and a regeneration being
-		// confirmed must show the replacement text it asks about.
-		if f.verbose || f.dryRun || (f.regenerate && opts.Confirm) {
+		// Show the affected branches before asking for confirmation.
+		if f.verbose || f.dryRun || opts.Confirm {
 			verbosity = SubmitVerbose
 		}
-		runner, handler := NewSubmitUI(ctx.Output, ctx.Logger, verbosity)
+		runCtx, cancel := context.WithCancel(ctx.Context)
+		defer cancel()
+		runner, handler := newSubmitUI(ctx.Output, ctx.Logger, verbosity, cancel)
 		defer runner.Cleanup()
-		return submit.Action(ctx.Context, common.SubmitDeps(ctx), opts, handler)
+		runErr := submit.Action(runCtx, common.SubmitDeps(ctx), opts, handler)
+		return progressResult(cmd, runCtx, runner, runErr, "Submit interrupted. Check PRs before retrying.")
 	})
 }
 

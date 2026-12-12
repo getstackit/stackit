@@ -10,6 +10,8 @@ import (
 
 	"github.com/getstackit/stackit/internal/actions/worktree"
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/errors"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
@@ -400,4 +402,62 @@ func TestCreateAction_Worktree(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "only valid when creating a new stack from trunk")
 	})
+}
+
+type cancelStageHandler struct{ NullHandler }
+
+func (*cancelStageHandler) IsInteractive() bool { return true }
+func (*cancelStageHandler) PromptStageChanges(_, _ int) (git.StagingOptions, error) {
+	return git.StagingOptions{}, errors.ErrCanceled
+}
+
+func TestCancelStagingLeavesRepositoryAlone(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+	s.WithInitialCommit()
+	require.NoError(t, s.Scene.Repo.CreateChangeAndCommit("before", "tracked"))
+	require.NoError(t, s.Scene.Repo.CreateChange("after", "tracked", true))
+	before, err := s.Context.Engine.Snapshots()
+	require.NoError(t, err)
+	_, err = Action(t.Context(), deps(s), Options{BranchName: "canceled", Message: "cancel"}, &cancelStageHandler{})
+	require.ErrorIs(t, err, errors.ErrCanceled)
+	require.Equal(t, "main", s.Context.Engine.CurrentBranch(t.Context()).Name())
+	after, err := s.Context.Engine.Snapshots()
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	status, err := s.Context.Engine.GetWorkingTreeStatus(t.Context())
+	require.NoError(t, err)
+	require.True(t, status.Unstaged)
+	require.False(t, status.Staged)
+}
+
+type chooseStageHandler struct {
+	NullHandler
+	prompt func(int, int) (git.StagingOptions, error)
+}
+
+func (*chooseStageHandler) IsInteractive() bool { return true }
+func (h *chooseStageHandler) PromptStageChanges(tracked, untracked int) (git.StagingOptions, error) {
+	return h.prompt(tracked, untracked)
+}
+
+func TestCreateStageTrackedOnly(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+	require.NoError(t, s.Scene.Repo.CreateChangeAndCommit("before", "tracked"))
+	require.NoError(t, s.Scene.Repo.CreateChange("after", "tracked", true))
+	require.NoError(t, s.Scene.Repo.CreateChange("a", "new/a", true))
+	require.NoError(t, s.Scene.Repo.CreateChange("b", "new/b", true))
+	h := &chooseStageHandler{prompt: func(tracked, untracked int) (git.StagingOptions, error) {
+		require.Equal(t, 1, tracked)
+		require.Equal(t, 2, untracked)
+		return git.StagingOptions{Update: true}, nil
+	}}
+	result, err := Action(t.Context(), deps(s), Options{BranchName: "feature", Message: "test"}, h)
+	require.NoError(t, err)
+	require.True(t, result.HasCommit)
+	status, err := s.Context.Engine.GetWorkingTreeStatus(t.Context())
+	require.NoError(t, err)
+	require.True(t, status.Untracked)
+	require.False(t, status.Unstaged)
 }

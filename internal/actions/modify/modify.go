@@ -52,6 +52,8 @@ type Engine interface {
 	CheckoutBranch(ctx context.Context, branch engine.Branch) error
 	IsBranchEmpty(ctx context.Context, branchName string) (bool, error)
 	StageChanges(ctx context.Context, opts git.StagingOptions) error
+	GetWorkingTreeStatus(ctx context.Context) (git.WorktreeStatus, error)
+	GetUntrackedFiles(ctx context.Context) ([]string, error)
 	Commit(ctx context.Context, opts git.CommitOptions) error
 	InteractiveRebase(ctx context.Context, onto string) error
 }
@@ -64,7 +66,9 @@ type Deps struct {
 	// RepoRoot locates the continuation state a restack conflict writes.
 	RepoRoot string
 	// Verify runs commit hooks; false passes --no-verify.
-	Verify bool
+	Verify             bool
+	PromptStageChanges actions.StagingPrompt
+	OnCommit           func(branch string, created bool)
 }
 
 // Action performs the modify operation
@@ -95,6 +99,27 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 	targetBranchObj := eng.GetBranch(targetBranchName)
 	if err := actions.EnsureCanModifyNames(ctx, eng, deps.Here, originalBranchName, targetBranchName); err != nil {
 		return err
+	}
+
+	if !opts.InteractiveRebase {
+		if err := validation.MustNotHaveRebaseInProgress(ctx, eng).Validate(); err != nil {
+			return err
+		}
+		// Preserve message-only and author-only amendments and explicit staging flags.
+		metadataOnly := !opts.CreateCommit && (opts.Message != "" || opts.Edit || opts.ResetAuthor)
+		if deps.PromptStageChanges != nil && !metadataOnly && !opts.All && !opts.Update && !opts.Patch {
+			status, err := eng.GetWorkingTreeStatus(ctx)
+			if err != nil {
+				return fmt.Errorf("read working tree: %w", err)
+			}
+			if !status.Staged && status.HasUnstagedChanges() {
+				choice, err := actions.ChooseStaging(ctx, status, eng.GetUntrackedFiles, deps.PromptStageChanges)
+				if err != nil {
+					return err
+				}
+				opts.All, opts.Update, opts.Patch = choice.All, choice.Update, choice.Patch
+			}
+		}
 	}
 
 	// Take snapshot before modifying the repository. modify was the only
@@ -131,11 +156,6 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 	// Handle interactive rebase separately
 	if opts.InteractiveRebase {
 		return interactiveRebaseAction(ctx, deps)
-	}
-
-	// Check if rebase is in progress (only for non-interactive mode)
-	if err := validation.MustNotHaveRebaseInProgress(ctx, eng).Validate(); err != nil {
-		return err
 	}
 
 	if targetBranchName != originalBranchName {
@@ -229,10 +249,13 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 		return fmt.Errorf("failed to commit: %w", err)
 	}
 
-	// Log success
-	if opts.CreateCommit {
+	// Report the successful commit even if a later restack fails.
+	switch {
+	case deps.OnCommit != nil:
+		deps.OnCommit(targetBranchName, opts.CreateCommit)
+	case opts.CreateCommit:
 		out.Info("Created new commit in %s.", output.CurrentBranch(targetBranchName))
-	} else {
+	default:
 		out.Info("Amended commit in %s.", output.CurrentBranch(targetBranchName))
 	}
 
@@ -242,7 +265,7 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 	upstackBranches := graph.Range(targetBranchObj, engine.StackRange{RecursiveChildren: true})
 
 	if len(upstackBranches) > 0 {
-		out.Info("Restacking %d upstack branch(es)...", len(upstackBranches))
+		out.Info("Restacking %d upstack %s...", len(upstackBranches), actions.Pluralize("branch", len(upstackBranches)))
 		if err := deps.Restack.Restack(ctx, upstackBranches); err != nil {
 			return fmt.Errorf("failed to restack upstack branches: %w", err)
 		}
@@ -352,7 +375,7 @@ func interactiveRebaseAction(ctx context.Context, deps Deps) error {
 	upstackBranches := graph.Range(*currentBranch, engine.StackRange{RecursiveChildren: true})
 
 	if len(upstackBranches) > 0 {
-		out.Info("Restacking %d upstack branch(es)...", len(upstackBranches))
+		out.Info("Restacking %d upstack %s...", len(upstackBranches), actions.Pluralize("branch", len(upstackBranches)))
 		if err := deps.Restack.Restack(ctx, upstackBranches); err != nil {
 			return fmt.Errorf("failed to restack upstack branches: %w", err)
 		}

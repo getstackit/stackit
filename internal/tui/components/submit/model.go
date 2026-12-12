@@ -42,6 +42,7 @@ type WarningMsg struct {
 
 // ProgressCompleteMsg is sent when all submissions are finished.
 type ProgressCompleteMsg struct {
+	Failed  bool
 	Skipped int           // branches skipped in the plan, shown as "unchanged"
 	Elapsed time.Duration // total run time; zero when unknown
 }
@@ -120,7 +121,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // finalSummary is the output retained after the live display closes.
 func (m *Model) finalSummary(msg ProgressCompleteMsg) string {
 	var summary string
-	if m.Verbose {
+	if m.Verbose && !msg.Failed && !m.Canceling {
 		summary = m.completionSummary()
 		// The solo summary already names the single result; a count line
 		// would just restate it.
@@ -131,17 +132,8 @@ func (m *Model) finalSummary(msg ProgressCompleteMsg) string {
 		}
 	} else {
 		summary = FormatOutcomeSummary(m.Items, msg.Elapsed)
-		if urls := FormatCreatedURLs(m.Items); urls != "" {
-			if summary != "" {
-				summary += "\n"
-			}
-			summary += urls
-		}
-		if failures := FormatFailureSummary(m.Items); failures != "" {
-			if summary != "" {
-				summary += "\n\n"
-			}
-			summary += failures
+		if rows := FormatFinalList(m.Items); rows != "" {
+			summary = strings.TrimSpace(summary + "\n" + rows)
 		}
 		if len(m.Warnings) > 0 {
 			if summary != "" {
@@ -150,7 +142,24 @@ func (m *Model) finalSummary(msg ProgressCompleteMsg) string {
 			summary += strings.Join(m.Warnings, "\n")
 		}
 	}
-	return summary
+	if msg.Failed || m.Canceling {
+		hasFailure := false
+		for _, item := range m.Items {
+			name := style.DisplayBranchName(item.BranchName)
+			switch item.Status {
+			case StatusError:
+				hasFailure = true
+			case StatusPending:
+				summary += "\n○ " + name + " — PR not attempted"
+			case StatusSubmitting, StatusSyncing:
+				summary += "\n? " + name + " — result unknown"
+			}
+		}
+		if msg.Failed && !hasFailure {
+			summary = "✗ Submit incomplete\n" + summary
+		}
+	}
+	return strings.TrimSpace(summary)
 }
 
 // View renders the model as a string.
@@ -236,10 +245,21 @@ func (m *Model) header() string {
 	if count == 0 {
 		return ""
 	}
+	noun := pluralPR(count)
 	if m.Verbose {
-		return fmt.Sprintf("Submitting %d %s", count, pluralBranch(count))
+		noun = pluralBranch(count)
 	}
-	return fmt.Sprintf("Submitting %d %s", count, pluralPR(count))
+	title := fmt.Sprintf("Submitting %d %s", count, noun)
+	if count > 1 {
+		finished := 0
+		for _, item := range m.Items {
+			if item.Status == StatusDone || item.Status == StatusSyncing || item.Status == StatusError {
+				finished++
+			}
+		}
+		title += fmt.Sprintf("  %d/%d", finished, count)
+	}
+	return title
 }
 
 func pluralBranch(count int) string {

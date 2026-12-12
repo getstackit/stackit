@@ -61,6 +61,12 @@ The filled circle marks your current branch. Each branch adds one line.
 ◯ main
 ```
 
+<figure>
+  <video controls muted playsinline preload="none" width="800" style="max-width:100%" aria-label="Create two branches from staged files and inspect the resulting stack."
+    poster="../assets/demos/create.png" src="../assets/demos/create.mp4"></video>
+  <figcaption>Create two branches from staged files and inspect the resulting stack.</figcaption>
+</figure>
+
 ## 4. Preview both PRs
 
 ```bash

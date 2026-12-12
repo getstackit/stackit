@@ -25,6 +25,12 @@ This command:
 3. Sets the correct base branch for each PR (child branches point to their parent)
 4. Generates PR descriptions with stack context
 
+<figure>
+  <video controls muted playsinline preload="none" width="800" style="max-width:100%" aria-label="Preview the two pull requests from the top of the cart stack."
+    poster="../../assets/demos/preview.png" src="../../assets/demos/preview.mp4"></video>
+  <figcaption>Preview the two pull requests from the top of the cart stack.</figcaption>
+</figure>
+
 ## Submit options
 
 ### Submit from a specific branch

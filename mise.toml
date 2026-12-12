@@ -182,13 +182,22 @@ run = """
   echo "Cleaned: binaries (bin/), shims (./stackit, ./st), test artifacts, and cached test binaries"
 """
 
+[tasks."docs:record"]
+description = "Regenerate the documentation videos and posters with VHS 2 and ffmpeg"
+run = "python3 doc/vhs/record.py"
+
+[tasks."check:vhs"]
+description = "Replay the CLI demos in disposable repositories and verify published assets"
+run = "python3 doc/vhs/record.py --check"
+
 [tasks.check]
+depends = ["check:vhs"]
 description = "Run all checks with compact, actionable output"
 run = "scripts/check-quiet.sh all"
 
 [tasks."check:verbose"]
 description = "Run all checks with full output"
-depends = ["fmt:check", "lint:verbose", "test:verbose", "check:web:verbose"]
+depends = ["fmt:check", "lint:verbose", "test:verbose", "check:web:verbose", "check:vhs"]
 
 [tasks."check:go"]
 description = "Run all Go checks with compact, actionable output"

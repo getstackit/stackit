@@ -18,6 +18,11 @@ for url in urls:
     anchors[url] = {node.get("id") for node in doc.iter() if "id" in node.attrib}
     if "__config" not in anchors[url] or len(list(doc.iter("h1"))) != 1:
         errors.append(f"{url} has malformed content or a missing page heading")
+    for video in doc.iter("video"):
+        for key in ("src", "poster"):
+            asset = urljoin(url, video.get(key, ""))
+            if not (site / asset.removeprefix(base)).is_file():
+                errors.append(f"{url} missing video {key} {asset}")
     for a in doc.iter("a"):
         if href := a.get("href"):
             target = urljoin(url, href)

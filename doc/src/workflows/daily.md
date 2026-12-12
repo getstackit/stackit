@@ -34,6 +34,12 @@ You're still on the API branch, so `--stack` includes the updated UI branch too.
 In a GitHub repository, [submit both PRs](../start/submit.md) with `stackit submit --stack`.
 The tutorial repository is local, so stop at the preview.
 
+<figure>
+  <video controls muted playsinline preload="none" width="800" style="max-width:100%" aria-label="Amend the API branch and watch Stackit restack the UI branch."
+    poster="../../assets/demos/review.png" src="../../assets/demos/review.mp4"></video>
+  <figcaption>Amend the API branch and watch Stackit restack the UI branch.</figcaption>
+</figure>
+
 ## Using Absorb for Multi-Branch Fixes
 
 $$stackit absorb$$ is like magic for stacked PRs. If you have small fixes for multiple branches in your stack, just stage them all and run absorb.

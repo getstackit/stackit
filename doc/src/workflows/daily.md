@@ -1,6 +1,6 @@
 ---
 icon: material/clock-outline
-title: Daily Stackit Workflows
+title: Update stacked PRs after code review
 description: Common daily tasks with stackit including updating after code review, using absorb for multi-branch fixes, and syncing with main.
 ---
 

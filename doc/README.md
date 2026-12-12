@@ -147,3 +147,15 @@ uv run mkdocs build
 - [MkDocs Documentation](https://www.mkdocs.org/)
 - [Material for MkDocs](https://squidfunk.github.io/mkdocs-material/)
 - [Markdown Extensions](https://squidfunk.github.io/mkdocs-material/reference/)
+
+## Search and usage measurement
+
+The Pages build reads the optional `GOOGLE_SITE_VERIFICATION` repository
+variable. Set it to the HTML verification token for the Search Console
+URL-prefix property `https://getstackit.github.io/stackit/`. After deployment
+verify ownership and submit [the sitemap](https://getstackit.github.io/stackit/sitemap.xml).
+The project path cannot serve the host's root robots file.
+
+Compare non-branded clicks, impressions and top landing pages in Search Console
+over equivalent 28-day periods. Use Umami for on-site actions and referrals.
+Search Console and Umami report aggregate activity separately.

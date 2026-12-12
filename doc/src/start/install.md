@@ -1,6 +1,6 @@
 ---
 icon: material/download
-title: Install Stackit
+title: Install Stackit Git CLI on macOS and Linux
 description: Install stackit via Homebrew on macOS or Linux. Set up shell integration, completions, and initialize your repository for stacked changes.
 ---
 

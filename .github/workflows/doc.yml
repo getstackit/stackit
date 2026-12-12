@@ -5,11 +5,23 @@ on:
     branches: [main]
     paths:
       - 'doc/**'
+      - 'CONTRIBUTING.md'
+      - 'apps/cli/**'
+      - 'internal/cli/**'
+      - 'internal/config/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/doc.yml'
   pull_request:
     branches: ['*']
     paths:
       - 'doc/**'
+      - 'CONTRIBUTING.md'
+      - 'apps/cli/**'
+      - 'internal/cli/**'
+      - 'internal/config/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/doc.yml'
   workflow_dispatch:
 
@@ -22,6 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -45,6 +59,8 @@ jobs:
         run: uv sync --frozen
 
       - name: Build docs
+        env:
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
         working-directory: doc
         run: uv run --frozen mkdocs build --strict
 

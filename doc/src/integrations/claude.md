@@ -1,6 +1,6 @@
 ---
 icon: material/robot
-title: AI Agent Integration
+title: Use Claude Code and Codex with stacked PRs
 description: AI-assisted stacking with Claude Code and Codex. Intelligent skills for creating branches, syncing stacks, absorbing changes, and fixing issues.
 ---
 

@@ -1,6 +1,6 @@
 ---
 icon: material/tools
-title: Advanced Stackit Workflows
+title: Split and reorganize Git branches
 description: Power-user operations including splitting commits, reorganizing stacks, moving branches, and running commands across multiple branches.
 ---
 

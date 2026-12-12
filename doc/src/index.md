@@ -1,5 +1,5 @@
 ---
-title: Stackit - Stacked Changes for Git
+title: Stackit – Stacked Pull Requests for GitHub
 description: Stackit is a CLI tool for managing stacked Git branches. Break large features into small, reviewable PRs with automatic rebasing and GitHub integration.
 ---
 

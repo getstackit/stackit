@@ -1,8 +1,7 @@
-site_name: stackit
-site_url: https://getstackit.github.io/stackit
-site_description: >-
-  stackit is a command-line tool that makes working with stacked changes fast and intuitive.
-  It helps you manage and navigate a stack of branches that build on top of each other.
+site_name: Stackit
+site_url: https://getstackit.github.io/stackit/
+site_description: Create stacked pull requests on GitHub, restack dependent Git branches and submit changes from your terminal.
+site_author: Stackit Contributors
 copyright: '&copy; 2026 Stackit Contributors'
 
 repo_url: https://github.com/getstackit/stackit
@@ -13,6 +12,8 @@ docs_dir: src
 site_dir: _site
 
 extra:
+  google_verification: !ENV [GOOGLE_SITE_VERIFICATION, ""]
+  production: !ENV [CI, false]
   social:
     - icon: fontawesome/brands/github-alt
       link: https://github.com/getstackit/stackit
@@ -23,7 +24,7 @@ validation:
   absolute_links: relative_to_docs
   unrecognized_links: warn
   anchors: warn
-strict: false  # Set to true once CLI reference is generated
+strict: true
 
 theme:
   name: material
@@ -98,6 +99,8 @@ plugins:
         'guide/worktrees.md': 'worktrees/index.md'
   - social:
       enabled: !ENV [CI, false]
+      cards_layout: stackit
+      concurrency: 3
   - llmstxt:
       full_output: llms-full.txt
       sections:
@@ -138,6 +141,7 @@ plugins:
           - community/contributing.md
 
 hooks:
+  - hooks/seo.py
   - hooks/replace.py
   - hooks/cliref.py
   - hooks/configref.py

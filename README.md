@@ -4,6 +4,8 @@
 
 **Stackit** is a command-line tool that makes working with stacked changes fast and intuitive.
 
+[Documentation](https://getstackit.github.io/stackit/) · [Quickstart](https://getstackit.github.io/stackit/start/) · [CLI reference](https://getstackit.github.io/stackit/cli/reference/) · [Workflows](https://getstackit.github.io/stackit/workflows/)
+
 ## Table of Contents
 
 - [What is Stacking?](#what-is-stacking)

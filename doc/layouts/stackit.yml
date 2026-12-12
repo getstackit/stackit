@@ -1,0 +1,37 @@
+tags:
+  og:type: website
+  og:site_name: Stackit
+  og:title: &title "{{ page.meta.search_title | e }}"
+  og:description: &description "{{ page.meta.description | e }}"
+  og:url: "{{ page.canonical_url }}"
+  og:image: &image "{{ image.url }}"
+  og:image:width: "1200"
+  og:image:height: "630"
+  twitter:card: summary_large_image
+  twitter:title: *title
+  twitter:description: *description
+  twitter:image: *image
+
+size: { width: 1200, height: 630 }
+layers:
+  - background: { color: "#101c2e" }
+  - size: { width: 1024, height: 48 }
+    offset: { x: 76, y: 68 }
+    typography:
+      content: Stackit  /  Git CLI
+      color: "#58edc8"
+      font: &font { family: Roboto, style: Bold }
+  - size: { width: 1040, height: 300 }
+    offset: { x: 72, y: 156 }
+    typography:
+      content: "{{ page.meta.title }}"
+      color: "#ffffff"
+      line: { amount: 3, height: 1.2 }
+      font: *font
+  - size: { width: 1040, height: 92 }
+    offset: { x: 76, y: 474 }
+    typography:
+      content: "{{ page.meta.description }}"
+      color: "#c5d6ee"
+      line: { amount: 3, height: 1.35 }
+      font: { family: Roboto, style: Regular }

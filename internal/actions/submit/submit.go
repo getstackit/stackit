@@ -469,7 +469,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	// The push runs before the create/update loop so every ref exists on the
 	// remote before its PR is created; the per-branch result is consumed by
 	// submitBranch below.
-	pushResults := pushSubmittedBranches(ctx, deps, opts, submissionInfos, remote, remoteStatuses)
+	pushResults := pushSubmittedBranches(ctx, deps, opts, submissionInfos, remote, remoteStatuses, handler)
 
 	// New stacks submit one at a time so PR numbers come out in stack order;
 	// updates to existing PRs run in parallel.
@@ -868,7 +868,7 @@ func (s *submittedBranches) names() []string {
 // from the map — callers treat a missing entry as success. remoteStatuses is the
 // batched snapshot read once in Action, so building the push specs hits no
 // network per branch.
-func pushSubmittedBranches(ctx context.Context, deps Deps, opts Options, infos []Info, remote string, remoteStatuses engine.BranchRemoteStatuses) map[string]error {
+func pushSubmittedBranches(ctx context.Context, deps Deps, opts Options, infos []Info, remote string, remoteStatuses engine.BranchRemoteStatuses, handler Handler) map[string]error {
 	forceWithLease := !opts.Force
 
 	specs := make([]git.PushSpec, 0, len(infos))
@@ -890,7 +890,7 @@ func pushSubmittedBranches(ctx context.Context, deps Deps, opts Options, infos [
 
 	pushOpts := git.PushOptions{Force: opts.Force, NoVerify: !deps.Verify}
 	results := deps.Engine.PushBranches(ctx, remote, specs, pushOpts)
-	retryRewrittenToSameContent(ctx, deps, remote, results, pushOpts)
+	retryRewrittenToSameContent(ctx, deps, remote, results, pushOpts, handler)
 	return results
 }
 
@@ -901,7 +901,12 @@ func pushSubmittedBranches(ctx context.Context, deps Deps, opts Options, infos [
 // branches. The lease then fails even though nothing anyone wrote would be
 // lost. Each retry is leased on the exact remote tip whose tree was compared,
 // so a branch that changes again in between is still refused.
-func retryRewrittenToSameContent(ctx context.Context, deps Deps, remote string, results git.PushResults, pushOpts git.PushOptions) {
+//
+// The files match, but commit metadata on the remote (message, sign-off,
+// author) is replaced, so each successful retry is reported as a branch
+// warning. It goes through the handler, not deps.Out: --json stdout must stay
+// one JSON document, and the TUI drops direct console writes while it runs.
+func retryRewrittenToSameContent(ctx context.Context, deps Deps, remote string, results git.PushResults, pushOpts git.PushOptions, handler Handler) {
 	var stale []string
 	for branchName, err := range results {
 		if errors.Is(err, git.ErrStaleRemoteInfo) {
@@ -918,17 +923,23 @@ func retryRewrittenToSameContent(ctx context.Context, deps Deps, remote string, 
 	}
 	retries := make([]git.PushSpec, 0, len(sameContent))
 	for branchName, remoteSHA := range sameContent {
-		// The files match, but commit metadata (message, sign-off, author) on
-		// the remote is replaced. Say so at normal verbosity so a teammate's
-		// commit-only rewrite is never overwritten silently.
-		deps.Out.Info("Remote %s was rewritten with identical content (%s); replacing it with your local commits.", branchName, git.ShortRevision(remoteSHA, 0))
 		retries = append(retries, git.PushSpec{
 			BranchName:        branchName,
 			LeaseMode:         git.PushLeaseExplicit,
 			ExpectedRemoteSHA: remoteSHA,
 		})
 	}
-	maps.Copy(results, deps.Engine.PushBranches(ctx, remote, retries, pushOpts))
+	retried := deps.Engine.PushBranches(ctx, remote, retries, pushOpts)
+	maps.Copy(results, retried)
+	for _, spec := range retries {
+		if retried[spec.BranchName] != nil {
+			continue
+		}
+		handler.OnEvent(BranchWarningEvent{
+			BranchName: spec.BranchName,
+			Warning:    fmt.Sprintf("remote was rewritten with identical content (%s); replaced it with your local commits", git.ShortRevision(spec.ExpectedRemoteSHA, 0)),
+		})
+	}
 }
 
 // createPullRequestQuiet creates a new pull request without logging

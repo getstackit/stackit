@@ -40,6 +40,22 @@ Branch naming pattern
 stackit config set branch.pattern "{username}/{date}/{message}"
 ```
 
+## Stack topology
+
+### stack.shape
+
+tree or linear (linear prevents forks below non-trunk branches)
+
+**Default**: `tree`
+
+**Options**: `tree`, `linear`
+
+**Example**:
+
+```bash
+stackit config set stack.shape tree
+```
+
 ## PR submission
 
 ### submit.footer
@@ -91,6 +107,20 @@ Default reviewers
 ### submit.assignees
 
 Default assignees
+
+## GitHub integration
+
+### github.stack
+
+Sync native Stack metadata for eligible linear PR chains
+
+**Default**: `false`
+
+**Example**:
+
+```bash
+stackit config set github.stack true
+```
 
 ## Merge settings
 
@@ -146,6 +176,18 @@ Max snapshots
 
 ```bash
 stackit config set undo.depth 10
+```
+
+### undo.enabled
+
+Take snapshots before mutations (set false to skip undo overhead)
+
+**Default**: `true`
+
+**Example**:
+
+```bash
+stackit config set undo.enabled false
 ```
 
 ### maxConcurrency
@@ -267,6 +309,10 @@ trunks:
 branch:
   pattern: "{username}/{date}/{message}"
 
+# Stack topology
+stack:
+  shape: tree
+
 # PR submission settings
 submit:
   footer: true
@@ -277,6 +323,10 @@ submit:
   reviewers:
     - teammate1
   assignees: []
+
+# GitHub integration
+github:
+  stack: false
 
 # Merge method: squash, merge, rebase
 merge:
@@ -290,6 +340,7 @@ ci:
 # Undo history
 undo:
   depth: 10
+  enabled: true
 
 # Worktree settings
 worktree:

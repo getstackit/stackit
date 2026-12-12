@@ -1,21 +1,35 @@
 ---
 icon: material/tools
-title: Advanced Stackit Workflows
+title: Split and reorganize Git branches
 description: Power-user operations including splitting commits, reorganizing stacks, moving branches, and running commands across multiple branches.
 ---
 
-# Advanced Workflows
+# Split a large pull request into smaller PRs
 
-Power-user operations for reorganizing and managing complex stacks.
+Suppose `cart-ui` contains both the API and the interface. On that branch,
+extract the API into a parent so reviewers can check it first. Start with a
+clean working tree and coordinate with anyone sharing the branch before rewriting it.
+
+```bash
+stackit split --by-file api.txt --dry-run
+stackit split --by-file api.txt -n cart-api -m "Add cart API"
+stackit tree
+git diff cart-api...cart-ui
+```
+
+Check that only UI changes remain in the diff. If the tree shows `restack suggested`,
+run `stackit restack` and inspect the tree again. Test both branches, then
+preview `stackit submit --stack --dry-run`. When you [submit](../start/submit.md),
+verify that `cart-ui` targets `cart-api` on GitHub.
 
 ## Splitting Commits into Branches
 
 Split commits from the current branch into separate branches using different modes:
 
-### By Commit (default)
+### By Commit
 
 ```bash
-stackit split
+stackit split --by-commit
 ```
 
 Launches an interactive UI to select which commits to extract into a new branch.
@@ -31,7 +45,7 @@ Interactively select individual hunks (portions of files) to extract.
 ### By File
 
 ```bash
-stackit split --by-file
+stackit split --by-file-interactive
 ```
 
 Select entire files to extract into the new branch.
@@ -41,7 +55,7 @@ Select entire files to extract into the new branch.
 By default, split creates a new branch **below** (as a parent). Use `--above` to create the branch **above** (as a child):
 
 ```bash
-stackit split --above -m "extract feature"
+stackit split --by-hunk --above -m "extract feature"
 ```
 
 ### Preview Changes
@@ -49,7 +63,7 @@ stackit split --above -m "extract feature"
 Use `--dry-run` to see what would happen without making changes:
 
 ```bash
-stackit split --dry-run
+stackit split --by-file path/to/file.go --dry-run
 ```
 
 ## Reorganizing a Stack
@@ -67,13 +81,13 @@ This shows an interactive editor where you can reorder branches. Stackit handles
 To move a branch (and its children) onto a different parent:
 
 ```bash
-stackit move <source-branch> <new-parent>
+stackit move --source <source-branch> --onto <new-parent>
 ```
 
 Example: Move `feature-ui` from building on `feature-api` to building on `main`:
 
 ```bash
-stackit move feature-ui main
+stackit move --source feature-ui --onto main
 ```
 
 ## Extracting a Branch from a Stack
@@ -81,7 +95,7 @@ stackit move feature-ui main
 To remove a branch from the middle of a stack without affecting its children:
 
 ```bash
-stackit pluck <branch>
+stackit pluck --source <branch> --onto main
 ```
 
 This reparents the children to the branch's grandparent, effectively removing it from the stack.
@@ -91,13 +105,13 @@ This reparents the children to the branch's grandparent, effectively removing it
 Execute a shell command on each branch in the stack:
 
 ```bash
-stackit foreach <command>
+stackit foreach --stack <command>
 ```
 
 Example: Run tests on all branches:
 
 ```bash
-stackit foreach "go test ./..."
+stackit foreach --stack "go test ./..."
 ```
 
 By default, this runs on all upstack branches (from current to top). Use `--downstack` to run from current to trunk.

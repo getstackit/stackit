@@ -4,6 +4,10 @@
 
 **Stackit** is a command-line tool that makes working with stacked changes fast and intuitive.
 
+[Documentation](https://getstackit.github.io/stackit/) · [Quickstart](https://getstackit.github.io/stackit/start/) · [CLI reference](https://getstackit.github.io/stackit/cli/reference/) · [Workflows](https://getstackit.github.io/stackit/workflows/)
+
+[![Stackit shows a two-branch stack, amends the API branch, automatically restacks the UI and previews both pull requests.](doc/src/assets/demos/readme.gif)](https://getstackit.github.io/stackit/start/)
+
 ## Table of Contents
 
 - [What is Stacking?](#what-is-stacking)
@@ -115,6 +119,8 @@ eval "$(stackit shell zsh)"
 
 ## Getting Started
 
+[Try the complete local walkthrough](https://getstackit.github.io/stackit/start/) without pushing to GitHub.
+
 ### 1. Initialize Stackit
 In your repository, run:
 ```bash
@@ -197,11 +203,11 @@ or on GitHub may remain, so check the result before retrying.
 Once your PRs are approved, merge the entire stack:
 ```bash
 stackit merge          # Interactive wizard
-stackit merge next     # Merge bottom PR, then restack
+stackit merge next --wait  # Merge bottom PR, then restack
 stackit merge ship     # Consolidate into single PR and merge
 ```
 - `stackit merge` launches an interactive wizard to guide you through merging
-- `stackit merge next` merges the bottom-most unmerged PR using GitHub automerge, then restacks remaining branches
+- `stackit merge next --wait` merges the bottom-most unmerged PR using GitHub automerge, then restacks remaining branches
 - `stackit merge ship` consolidates all branches into a single PR for atomic merging
 
 ### GitHub authentication
@@ -281,6 +287,8 @@ stack-submit --stack         # Creates/updates all PRs in the stack
 
 ## Command Reference
 
+[Browse commands, flags and examples](https://getstackit.github.io/stackit/cli/reference/).
+
 ### Navigation
 | Command | Description |
 |:---|:---|
@@ -291,7 +299,8 @@ stack-submit --stack         # Creates/updates all PRs in the stack
 | `stackit checkout` | Interactive branch switcher |
 | `stackit up` / `down` | Move to the child or parent branch |
 | `stackit top` / `bottom` | Move to the top or bottom of the stack |
-| `stackit trunk` | Return to the main/trunk branch |
+| `stackit main` | Return to the main/trunk branch |
+| `stackit trunk` | Show the trunk name |
 | `stackit children` | Show the children of the current branch |
 | `stackit parent` | Show the parent of the current branch |
 | `stackit share` | Print the current stack as Slack-ready markdown for copy-paste |
@@ -385,9 +394,10 @@ These flags are available on all `stackit` commands:
 ### Updating after Code Review
 If you receive feedback on a branch in the middle of your stack:
 1. `stackit checkout <branch>` to move to that branch.
-2. Make your changes and run `stackit modify`.
-3. Run `stackit restack --upstack` to update child branches (or `--all-stacks` to cover every independent stack).
-4. Run `stackit submit` to update the PRs on GitHub.
+2. Stage your edits and run `stackit modify`. It automatically restacks descendants.
+3. Run `stackit submit --stack` to update the PRs, including the rebased descendants.
+
+[See the complete review workflow](https://getstackit.github.io/stackit/workflows/daily/).
 
 ### Regenerating PR Text
 Existing PR titles and descriptions are preserved on resubmit. After rewording
@@ -409,7 +419,7 @@ This analyzes each branch and tests whether it can be rebased directly onto trun
 ### Syncing with the Main Branch
 To keep your stack up-to-date with `main`:
 ```bash
-stackit sync
+stackit sync --restack
 ```
 This pulls the latest changes from `main`, deletes branches that have already been merged, and restacks your remaining branches on top of the new `main`.
 

@@ -1,88 +1,93 @@
 ---
-title: Stackit - Stacked Changes for Git
-description: Stackit is a CLI tool for managing stacked Git branches. Break large features into small, reviewable PRs with automatic rebasing and GitHub integration.
+title: Stackit – Stacked Pull Requests for GitHub
+description: Create stacked pull requests on GitHub from your terminal. Stackit tracks Git branch dependencies, rebases child branches and submits a whole stack in one command.
+hide: [navigation, toc]
 ---
 
-# stackit
+<div class="landing" markdown>
+<div class="lead" markdown>
+<div markdown>
 
-**stackit** is a command-line tool that makes working with stacked changes fast and intuitive.
+<span class="eyebrow">Open source Git CLI</span>
 
-<div class="grid cards" markdown>
+# Stacked pull requests for GitHub
 
--   :octicons-stack-24:{ .lg .middle } **Visual branch tree**
+Break a big change into small PRs. Stackit tracks how your Git branches fit together, rebases them after edits, and submits the whole stack from your terminal.
 
-    ---
+[Get started :octicons-arrow-right-16:](start/index.md){ .md-button .md-button--primary data-umami-event="quickstart" }
+[:simple-github: View on GitHub](https://github.com/getstackit/stackit){ .md-button }
 
-    See your entire stack at a glance with $$stackit tree$$
+```bash
+brew install getstackit/tap/stackit
+```
 
--   :material-refresh-auto:{ .lg .middle } **Automatic restacking**
+[Installation and shell setup](start/install.md) · [CLI reference](cli/index.md)
 
-    ---
-
-    Keep all branches up to date when you rebase or modify a parent
-
--   :material-upload-multiple:{ .lg .middle } **Submit entire stacks**
-
-    ---
-
-    Push all branches and create/update PRs in one command
-
--   :material-merge:{ .lg .middle } **Smart merging**
-
-    ---
-
-    Merge stacks bottom-up or squash top-down with intelligent workflows
-
--   :material-robot:{ .lg .middle } **AI agent integration**
-
-    ---
-
-    Generate Claude Code and Codex skills with context-aware commands
-
--   :simple-github:{ .lg .middle } **GitHub integration**
-
-    ---
-
-    Install CI checks to prevent merging locked PRs
-
+</div>
+<div class="cinema">
+  <div class="chooser" role="group" aria-label="Terminal examples" hidden>
+    <button type="button" data-scene="create" aria-pressed="false">Create</button>
+    <button type="button" data-scene="review" aria-pressed="false">Modify</button>
+    <button type="button" data-scene="preview" aria-pressed="true">Submit</button>
+  </div>
+  <video controls muted playsinline preload="none" width="800" height="600" aria-label="Preview two stacked pull requests"
+    poster="assets/demos/preview.png" src="assets/demos/preview.mp4"></video>
+</div>
 </div>
 
 ## What is stacking?
 
-Stacked changes (or "stacked diffs") is a development workflow where you break a large feature into small, focused branches that build on top of each other. Instead of one massive Pull Request, you have a "stack" of smaller PRs.
+A stack is a set of branches that build on each other. Instead of reviewing one checkout feature in a single diff, a teammate can review each change against the branch just below it.
 
-!!! tip "Why use stacking?"
+<ol class="pr-chain" aria-label="Three pull requests in a checkout stack">
+  <li><code>cart-model</code><span>Define a cart and its items</span><small>Base · main</small></li>
+  <li><code>cart-api</code><span>Expose the cart through an API</span><small>Base · cart-model</small></li>
+  <li><code>cart-ui</code><span>Show the cart at checkout</span><small>Base · cart-api</small></li>
+</ol>
 
-    - **Faster Reviews**: Reviewers can process small, 50-line PRs much faster than a single 500-line PR
-    - **Parallel Work**: Don't wait for a PR to merge before starting the next part of your feature
-    - **Incremental Shipping**: Parts of a feature can be merged and deployed as they are approved
-    - **Cleaner History**: Each PR represents a logical step in your feature's development
+[Explore stacks and parent branches →](guide/concepts.md)
 
-### The Stacked Workflow
+<div class="paths" markdown>
+<div markdown>
 
-```mermaid
-graph BT
-    main[main branch] --- B1[PR 1: API Changes]
-    B1 --- B2[PR 2: Implementation]
-    B2 --- B3[PR 3: UI Components]
-    B2 --- B4[PR 4: CLI Support]
-    B3 --- B5[PR 5: Integration Tests]
+## Change a parent PR
 
-    style main stroke-dasharray: 5 5
-```
+If the API needs another field, edit it and run $$stackit modify$$. Stackit rebases the UI on the updated API. Use `stackit absorb` to distribute fixes across several branches.
 
-Stacks naturally form a tree structure—a single branch can have multiple children when you need to work on parallel features. Stackit manages the complexity of this workflow—automatically handling rebases, keeping track of parent-child relationships, and submitting the entire stack to GitHub with a single command.
+[Address review feedback →](workflows/daily.md)
+
+</div>
+<div markdown>
+
+## Work in parallel
+
+Use Git worktrees to keep two stacks open in separate directories. Give Claude Code or Codex its own checkout while you work on yours.
+
+[Parallel worktrees](worktrees/agents.md) · [Agent setup →](integrations/claude.md)
+
+</div>
+<div markdown>
+
+## Review on GitHub
+
+Your teammates can review regular GitHub PRs without installing Stackit. Each PR targets its parent, so reviewers see the changes that belong to that layer.
+
+[GitHub stacks](integrations/github-stacks.md) · [Team workflows](workflows/collaboration.md)
+
+</div>
+</div>
+
+Already have a stack? [Track your branches](start/migrate.md) or compare Stackit with [Graphite](guide/graphite.md) and [GitHub CLI stacks](guide/github-cli.md).
 
 ## Quick start
 
-Get started with stackit in minutes:
+Try two branches and a submission preview in a disposable repository. You can finish the tutorial without pushing a commit.
 
-[Get started](start/index.md){ .md-button .md-button--primary }
-[Installation](start/install.md){ .md-button }
+```bash
+brew install getstackit/tap/stackit
+```
 
-## Need help?
+[Create your first stack :octicons-arrow-right-16:](start/index.md){ .md-button .md-button--primary data-umami-event="quickstart" }
+[Troubleshooting](guide/troubleshooting.md){ .md-button }
 
-- Read the [User Guide](guide/index.md) to learn core concepts
-- Check [Workflows](workflows/index.md) for examples
-- Explore the [CLI Reference](cli/reference.md) for all commands
-- Visit [FAQ](community/faq.md) for frequently asked questions
+</div>

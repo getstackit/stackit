@@ -1,12 +1,15 @@
 ---
 icon: material/graph
-title: Core Concepts - Stacks, Parents, Children
+title: What are stacked pull requests?
 description: Understand stackit fundamentals including stacks, parent-child relationships, trunk branches, restacking, metadata, and worktrees.
 ---
 
-# Core Concepts
+# What are stacked pull requests?
 
-Understanding these concepts will help you work effectively with stackit.
+Stacked pull requests divide one feature into a sequence of reviewable diffs.
+Each PR targets the branch immediately below it. For example, a UI PR can
+target a pending API PR so the UI reviewer sees only the interface changes.
+[Try a two-branch example](../start/index.md).
 
 ## Stacks
 
@@ -72,14 +75,14 @@ The **trunk** is your main development branch (usually `main` or `master`). All 
 Return to trunk with:
 
 ```bash
-stackit trunk
+stackit main
 ```
 
 ## Tracked vs untracked branches
 
 Stackit only manages branches that are **tracked**. Branches created with $$stackit create$$ are automatically tracked.
 
-To track an existing branch:
+To [track an existing branch](../start/migrate.md), run
 
 ```bash
 stackit track

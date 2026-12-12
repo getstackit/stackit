@@ -6,7 +6,12 @@ description: Practical guides for daily, advanced, and team collaboration workfl
 
 # Workflows
 
-Practical guides for using stackit effectively in your daily development.
+Choose a task based on where you are in review.
+
+- [Split a large PR into smaller changes](advanced.md)
+- [Respond to feedback on an earlier branch](daily.md)
+- [Sync with main and resolve conflicts](restack.md)
+- [Merge one change or ship a whole stack](merge.md)
 
 <div class="grid cards" markdown>
 
@@ -40,11 +45,11 @@ Practical guides for using stackit effectively in your daily development.
 
 | Task | Command |
 |------|---------|
-| Update after code review | `stackit modify` then `stackit restack --upstack` |
+| Update after code review | `stackit modify` then `stackit submit --stack` |
 | Absorb fixes into correct branches | `stackit absorb` |
 | Sync with main | `stackit sync` |
 | Split commits into branches | `stackit split` |
-| Move branch to new parent | `stackit move <branch> <new-parent>` |
+| Move branch to new parent | `stackit move --source <branch> --onto <new-parent>` |
 | Fetch teammate's stack | `stackit get <pr-number>` |
 
 ## Related

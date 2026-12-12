@@ -42,7 +42,8 @@ Move around your stack efficiently.
 - $$stackit checkout$$ - Interactive branch switcher
 - $$stackit up$$ / $$stackit down$$ - Move between parent/child branches
 - $$stackit top$$ / $$stackit bottom$$ - Jump to extremes
-- $$stackit trunk$$ - Return to main branch
+- $$stackit main$$ - Return to the trunk branch
+- $$stackit trunk$$ - Show the trunk name
 
 ### Branch management
 
@@ -66,10 +67,12 @@ Manage your entire stack.
 
 ### Worktrees
 
+See $$stackit worktree$$ for cleanup and management.
+
 Work on multiple stacks simultaneously.
 
 - `stackit create -w` - Create branch with worktree
-- `stackit worktree create` - Create a standalone worktree
+- $$stackit worktree create$$ - Create a standalone worktree
 - `stackit worktree list` - List all worktrees
 - `stackit worktree open` - Open worktree (auto-cd with shell integration)
 

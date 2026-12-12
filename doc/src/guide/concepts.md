@@ -82,7 +82,7 @@ stackit main
 
 Stackit only manages branches that are **tracked**. Branches created with $$stackit create$$ are automatically tracked.
 
-To track an existing branch:
+To [track an existing branch](../start/migrate.md), run
 
 ```bash
 stackit track

@@ -26,7 +26,7 @@ Stackit integrates with your development tools to provide a seamless stacking wo
 
     GitHub Actions for CI checks on locked branches and stack order enforcement.
 
-    [Setup GitHub →](github.md)
+    [GitHub Actions](github.md) · [Native stacks](github-stacks.md)
 
 -   :material-hook:{ .lg .middle } **Git Hooks**
 

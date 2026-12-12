@@ -31,6 +31,8 @@ This command:
   <figcaption>Preview the two pull requests from the top of the cart stack.</figcaption>
 </figure>
 
+For the stack panel on GitHub, [configure native stack synchronization](../integrations/github-stacks.md).
+
 ## Submit options
 
 ### Submit from a specific branch

@@ -68,6 +68,10 @@ nav:
     - How stacking works: guide/concepts.md
     - Create a stack: start/stack.md
     - Submit to GitHub: start/submit.md
+    - Track existing branches: start/migrate.md
+    - Compare tools:
+      - Graphite CLI: guide/graphite.md
+      - GitHub CLI stacks: guide/github-cli.md
   - Guides:
     - Overview: workflows/index.md
     - Address review feedback: workflows/daily.md
@@ -84,6 +88,7 @@ nav:
   - Integrations:
     - Overview: integrations/index.md
     - Claude Code and Codex: integrations/claude.md
+    - GitHub stacked PRs: integrations/github-stacks.md
     - GitHub Actions: integrations/github.md
     - Git hooks: integrations/git-hooks.md
     - Shell: integrations/shell.md
@@ -135,9 +140,12 @@ plugins:
           - start/install.md
           - start/stack.md
           - start/submit.md
+          - start/migrate.md
         User Guide:
           - guide/index.md
           - guide/concepts.md
+          - guide/graphite.md
+          - guide/github-cli.md
           - guide/troubleshooting.md
         Workflows:
           - workflows/index.md
@@ -155,6 +163,7 @@ plugins:
           - integrations/index.md
           - integrations/claude.md
           - integrations/github.md
+          - integrations/github-stacks.md
           - integrations/git-hooks.md
           - integrations/shell.md
         CLI:

@@ -4,7 +4,9 @@ title: GitHub Actions Integration
 description: Automated CI checks for stackit branches. Prevent merging locked PRs and enforce correct merge order with GitHub Actions.
 ---
 
-# GitHub Integration
+# GitHub Actions checks
+
+Looking for the GitHub stack panel? [Enable native stacked PRs](github-stacks.md).
 
 Stackit provides GitHub Actions integration to enforce stack discipline in CI/CD pipelines.
 

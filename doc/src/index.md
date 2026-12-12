@@ -72,10 +72,12 @@ Use Git worktrees to keep two stacks open in separate directories. Give Claude C
 
 Your teammates can review regular GitHub PRs without installing Stackit. Each PR targets its parent, so reviewers see the changes that belong to that layer.
 
-[Collaborate on a stack →](workflows/collaboration.md)
+[GitHub stacks](integrations/github-stacks.md) · [Team workflows](workflows/collaboration.md)
 
 </div>
 </div>
+
+Already have a stack? [Track your branches](start/migrate.md) or compare Stackit with [Graphite](guide/graphite.md) and [GitHub CLI stacks](guide/github-cli.md).
 
 ## Quick start
 

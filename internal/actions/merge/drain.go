@@ -130,6 +130,10 @@ func syncAfterDrainMerge(ctx context.Context, deps Deps, mergedPR git.PRNumber, 
 		return fmt.Errorf("post-merge sync failed after PR #%d: %w", mergedPR, err)
 	}
 
+	if issues := syncResult.Summary.RemoteIssues; len(issues) > 0 {
+		return fmt.Errorf("could not sync %s with remote — resolve before continuing drain", issues[0].Branch)
+	}
+
 	// Check for conflicts in drain branches — hard error
 	if len(syncResult.Summary.ConflictBranches) > 0 {
 		return fmt.Errorf("restack conflict in %s — resolve before continuing drain", syncResult.Summary.ConflictBranches[0])

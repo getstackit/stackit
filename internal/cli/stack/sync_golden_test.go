@@ -230,7 +230,7 @@ func syncGoldenCases() []syncGoldenCase {
 				phaseStarted(syncAction.PhaseBranches),
 				branchDiverged("feat-api"),
 			},
-			summary: syncAction.Summary{TrunkUpdated: true},
+			summary: syncAction.Summary{TrunkUpdated: true, RemoteIssues: []syncAction.RemoteIssue{{Branch: "feat-api"}}},
 		},
 		{
 			name: "clean_with_prompt_confirm",

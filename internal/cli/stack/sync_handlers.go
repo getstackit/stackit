@@ -225,7 +225,9 @@ func (h *SimpleSyncHandler) printBranchSyncEvent(event syncAction.Event) {
 				style.ColorDim(event.NewRevision))
 		}
 	case syncAction.EventSkipped:
-		if event.Conflict {
+		if event.Error != nil {
+			h.item(event.Phase, "  %s Could not update %s: %v", style.MarkWarning(), style.ColorBranchName(event.Branch), event.Error)
+		} else if event.Conflict {
 			h.item(event.Phase, "  %s %s diverged from remote (skipping)",
 				style.MarkWarning(),
 				style.ColorBranchName(event.Branch))
@@ -403,6 +405,9 @@ func (h *InteractiveSyncHandler) formatEventDetail(event syncAction.Event) (deta
 				return fmt.Sprintf("%s fast-forwarded to %s", event.Branch, event.NewRevision), syncComponent.MarkDone
 			}
 		case syncAction.EventSkipped:
+			if event.Error != nil {
+				return fmt.Sprintf("Could not update %s: %v", event.Branch, event.Error), syncComponent.MarkWarn
+			}
 			if event.Conflict {
 				return fmt.Sprintf("%s diverged from remote (skipping)", event.Branch), syncComponent.MarkWarn
 			}
@@ -465,7 +470,15 @@ func formatSyncSummary(summary syncAction.Summary, indent string) string {
 	if incomplete {
 		prefix = "⚠ Sync incomplete: "
 	}
-	return common.WithResolveHints(prefix+strings.Join(parts, ", "), summary.ConflictBranches, indent)
+	lines := []string{prefix + strings.Join(parts, ", ")}
+	for _, issue := range summary.RemoteIssues {
+		if issue.Err != nil {
+			lines = append(lines, indent+"Check the update error for "+issue.Branch+" and retry st sync")
+		} else {
+			lines = append(lines, indent+"Compare "+issue.Branch+" with its remote before reconciling changes")
+		}
+	}
+	return common.WithResolveHints(strings.Join(lines, "\n"), summary.ConflictBranches, indent)
 }
 
 // OnRestackStart implements RestackHandler for standalone restack operations
@@ -710,6 +723,9 @@ func formatSyncSummaryParts(summary syncAction.Summary) []string {
 	}
 	if summary.WorktreesCleaned > 0 {
 		parts = append(parts, fmt.Sprintf("cleaned %d %s", summary.WorktreesCleaned, actions.Pluralize("worktree", summary.WorktreesCleaned)))
+	}
+	if n := len(summary.RemoteIssues); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d remote %s skipped", n, actions.Pluralize("update", n)))
 	}
 	if summary.BranchesSkipped > 0 {
 		parts = append(parts, fmt.Sprintf("skipped %d (conflict)", summary.BranchesSkipped))

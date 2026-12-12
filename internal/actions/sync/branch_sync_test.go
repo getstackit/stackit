@@ -1,7 +1,10 @@
 package sync
 
 import (
+	"errors"
 	"testing"
+
+	"github.com/getstackit/stackit/internal/engine"
 
 	"github.com/stretchr/testify/require"
 
@@ -117,5 +120,18 @@ func TestSyncActionFastForwardsBehindBranches(t *testing.T) {
 		got, err := s.Scene.Repo.GetRevision(branch)
 		require.NoError(t, err)
 		require.Equal(t, wantSha, got, "branch %s should be fast-forwarded by sync.Action", branch)
+	}
+}
+
+func TestRemoteFailureIsNotARestackConflict(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewRemoteScenario(t)
+	for _, err := range []error{nil, errors.New("network failure")} {
+		var summary Summary
+		require.False(t, applyBranchSyncResult(t.Context(), s.Context.Engine.Trunk(), engine.PullConflict, err, &NullHandler{}, &summary))
+		require.True(t, summary.HasChanges())
+		require.True(t, summary.Incomplete())
+		require.Empty(t, summary.ConflictBranches)
+		require.Equal(t, []RemoteIssue{{Branch: "main", Err: err}}, summary.RemoteIssues)
 	}
 }

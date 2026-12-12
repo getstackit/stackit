@@ -892,9 +892,7 @@ func (r *StackTreeRenderer) getInfoLines(args treeRenderArgs) []string {
 	// Check if branch matches search (if search is active)
 	matchesSearch := true
 	if args.searchMatches != nil {
-		if match, ok := args.searchMatches[args.branchName]; ok {
-			matchesSearch = match
-		}
+		matchesSearch = args.searchMatches[args.branchName]
 	}
 	// Note: We don't set isDim for non-matching search results because we want
 	// them to render in single-line mode, not the merged/closed 2-line format

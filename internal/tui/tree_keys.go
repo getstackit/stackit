@@ -1,0 +1,150 @@
+package tui
+
+import (
+	"unicode/utf8"
+
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"github.com/sahilm/fuzzy"
+)
+
+func (m *TreeModel) handleTreeKey(msg tea.KeyPressMsg) tea.Cmd {
+	if msg.String() == KeyCtrlC {
+		m.canceled = true
+		return tea.Quit
+	}
+	if m.inSearchMode {
+		return m.searchKey(msg)
+	}
+	switch {
+	case msg.String() == ".":
+		return m.jump(m.currentBranch)
+	case msg.String() == "t":
+		return m.jump(m.trunkName)
+	case key.Matches(msg, m.treeKeys.Cancel):
+		m.canceled = true
+		return tea.Quit
+	case key.Matches(msg, m.treeKeys.Search):
+		m.inSearchMode = true
+		m.searchOrigin = m.selectedBranch
+		return m.search("")
+	case key.Matches(msg, m.treeKeys.Up):
+		return m.moveCursor(-1)
+	case key.Matches(msg, m.treeKeys.Down):
+		return m.moveCursor(1)
+	case m.mode == TreeModeSelect && key.Matches(msg, m.selectKeys.Select):
+		if m.selectable(m.selectedBranch) {
+			return tea.Quit
+		}
+	case key.Matches(msg, m.treeKeys.Expand):
+		if m.selectedBranch != "" {
+			m.collapsed[m.selectedBranch] = !m.collapsed[m.selectedBranch]
+			m.invalidateTreeCache()
+			m.renderTree()
+		}
+	}
+	return nil
+}
+
+func (m *TreeModel) searchKey(msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case KeyEsc:
+		m.selectedBranch = m.searchOrigin
+		return m.endSearch()
+	case KeyUp:
+		return m.moveCursor(-1)
+	case KeyDown:
+		return m.moveCursor(1)
+	case "backspace":
+		_, n := utf8.DecodeLastRuneInString(m.searchQuery)
+		return m.search(m.searchQuery[:len(m.searchQuery)-n])
+	case KeyEnter:
+		if !m.selectable(m.selectedBranch) {
+			return nil
+		}
+		if m.mode == TreeModeSelect {
+			return tea.Quit
+		}
+		return m.endSearch()
+	default:
+		if text := msg.Key().Text; text != "" {
+			return m.search(m.searchQuery + text)
+		}
+	}
+	return nil
+}
+
+func (m *TreeModel) selectable(name string) bool {
+	return name != "" && !m.nonSelectable[name] && (!m.inSearchMode || m.searchMatches[name])
+}
+
+func (m *TreeModel) moveCursor(delta int) tea.Cmd {
+	n := len(m.branches)
+	for step := 1; step <= n; step++ {
+		i := (m.selectedIndex + step*delta + n) % n
+		if name := m.branches[i].Name; m.selectable(name) {
+			m.selectedBranch = name
+			m.selectedIndex = i
+			m.renderTree()
+			return m.scheduleValidation(name)
+		}
+	}
+	return nil
+}
+
+func (m *TreeModel) endSearch() tea.Cmd {
+	m.inSearchMode = false
+	m.searchMatches = nil
+	m.searchQuery = ""
+	m.invalidateTreeCache()
+	m.renderTree()
+	return m.scheduleValidation(m.selectedBranch)
+}
+
+// Rank the initial selection by relevance, then use tree order for arrows.
+// A failed search clears the cursor so Enter cannot choose the old result.
+func (m *TreeModel) search(query string) tea.Cmd {
+	m.searchQuery = query
+	names := make([]string, 0, len(m.branches))
+	m.searchMatches = make(map[string]bool, len(m.branches))
+	for _, b := range m.branches {
+		if !m.nonSelectable[b.Name] {
+			names = append(names, b.Name)
+		}
+	}
+	m.selectedBranch = ""
+	if query == "" {
+		for _, name := range names {
+			m.searchMatches[name] = true
+		}
+		m.selectedBranch = m.searchOrigin
+	} else {
+		for _, match := range fuzzy.Find(query, names) {
+			m.searchMatches[match.Str] = true
+			if m.selectedBranch == "" {
+				m.selectedBranch = match.Str
+			}
+		}
+	}
+	m.invalidateTreeCache()
+	m.renderTree()
+	if m.selectedBranch == "" {
+		m.validationPending = false
+		return nil
+	}
+	return m.scheduleValidation(m.selectedBranch)
+}
+
+func (m *TreeModel) jump(name string) tea.Cmd {
+	if !m.selectable(name) {
+		return nil
+	}
+	for _, b := range m.branches {
+		if b.Name == name {
+			m.selectedBranch = name
+			m.renderTree()
+			return m.scheduleValidation(name)
+		}
+	}
+	return nil
+}

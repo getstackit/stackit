@@ -30,8 +30,7 @@ jobs:
 
       - name: Build stackit binary
         run: |
-          go build -o stackit ./apps/cli
-          chmod +x stackit
+          go build -o bin/stackit ./apps/cli
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -43,19 +42,15 @@ jobs:
 
       - name: Install dependencies
         working-directory: doc
-        run: uv sync
+        run: uv sync --frozen
 
       - name: Build docs
         working-directory: doc
-        run: uv run mkdocs build --verbose
+        run: uv run --frozen mkdocs build --strict
 
       - name: Verify build
-        run: |
-          test -f doc/_site/index.html
-          test -f doc/_site/cli/reference/index.html
-          test -f doc/_site/guide/index.html
-          test -f doc/_site/start/index.html
-          echo "Build verification passed"
+        working-directory: doc
+        run: uv run --frozen python check.py
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

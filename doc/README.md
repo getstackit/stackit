@@ -12,7 +12,10 @@ This directory contains the source for the stackit documentation site, built wit
 ### Install Dependencies
 
 ```bash
-uv sync
+cd ..
+go build -o bin/stackit ./apps/cli
+cd doc
+uv sync --frozen
 ```
 
 ### Local Development
@@ -28,7 +31,8 @@ The site will be available at http://localhost:8000
 ### Build for Production
 
 ```bash
-uv run mkdocs build
+uv run mkdocs build --strict
+uv run python check.py
 ```
 
 The static site will be generated in the `_site/` directory.
@@ -71,7 +75,7 @@ The CLI reference is auto-generated from `stackit --help` during the build proce
 
 1. Build the stackit binary:
    ```bash
-   cd .. && just build
+   (cd .. && go build -o bin/stackit ./apps/cli)
    ```
 
 2. Rebuild the docs:
@@ -127,7 +131,7 @@ Check that all icon references in frontmatter use valid Material icons.
 
 ### CLI reference not generated
 
-Ensure the stackit binary exists in the repository root. Build it with `just build`.
+Ensure the stackit binary exists in `bin/`. From the repository root run `go build -o bin/stackit ./apps/cli`.
 
 ### Changes not showing up
 

@@ -1,10 +1,3 @@
-/* Custom styles for stackit documentation */
-
-:root {
-  --md-primary-fg-color: #4051b5;
-  --md-accent-fg-color: #526cfe;
-}
-
 /* Improve code block styling */
 .highlight pre {
   border-radius: 0.2rem;
@@ -57,4 +50,117 @@
 /* Improve mermaid diagram appearance in dark mode */
 .mermaid {
   background-color: transparent;
+}
+
+:root, [data-md-color-scheme="default"] {
+  --md-primary-fg-color: #101c2e;
+  --md-accent-fg-color: #008064;
+  --md-typeset-a-color: #006e59;
+  --landing-ink: #101c2e;
+  --landing-tint: #e1faf1;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #101c2e;
+  --md-accent-fg-color: #80f5d5;
+  --md-typeset-a-color: #58edc8;
+  --landing-ink: #edf5ff;
+  --landing-tint: #173d3e;
+}
+
+.md-header__title { font-weight: 700; }
+.md-typeset .landing { padding-bottom: 2rem; }
+.md-content__inner:has(.landing) > .md-content__button { display: none; }
+.landing .lead {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 6%;
+  padding: clamp(1rem, 5vw, 4rem) 0;
+  border-bottom: 1px solid var(--md-default-fg-color--lightest);
+}
+.landing .lead > div { min-width: 0; }
+.landing .lead p { font-size: .94rem; }
+.landing .lead p:last-child { font-size: .75rem; }
+.landing .eyebrow {
+  font: 600 .65rem var(--md-code-font-family);
+  color: var(--md-typeset-a-color);
+  text-transform: uppercase;
+  letter-spacing: .12em;
+}
+.md-typeset .landing h1 {
+  font-size: clamp(2.1rem, 4.7vw, 3.35rem);
+  line-height: 1.05;
+  letter-spacing: -.05em;
+  font-weight: 750;
+  color: var(--landing-ink);
+  margin: .7rem 0 1rem;
+}
+.md-typeset .landing h2 { font-weight: 650; color: var(--landing-ink); letter-spacing: -.025em; }
+.md-typeset .landing .md-button {
+  border-radius: .35rem;
+  border: 1px solid var(--md-default-fg-color--lighter);
+  padding: .56rem .95rem;
+  font-size: .8rem;
+  color: var(--landing-ink);
+  margin: .25rem .25rem 0 0;
+}
+.md-typeset .landing .md-button--primary,
+.md-typeset .landing .md-button:is(:hover,:focus) {
+  color: #101c2e;
+  background: #53edbe;
+  border-color: #53edbe;
+}
+.md-typeset .landing .md-button--primary:is(:hover,:focus) { background: #8ff6d7; }
+.landing .highlight { max-width: 25rem; }
+.landing .highlight pre > code { padding: .8rem; border-radius: .4rem; }
+.cinema {
+  background: #101c2e;
+  border-radius: .8rem;
+  box-shadow: 0 1rem 2.4rem -1.2rem #0b3d5099;
+  overflow: hidden;
+  border: 1px solid #344660;
+}
+.cinema video { width: 100%; height: auto; display: block; }
+.chooser:not([hidden]) { display: flex; gap: .5rem; padding: .6rem .8rem; border-bottom: 1px solid #344660; }
+.chooser button {
+  color: #c5d6ee;
+  border-radius: .3rem;
+  padding: .37rem .6rem;
+  cursor: pointer;
+  font: 500 .75rem var(--md-code-font-family);
+}
+.chooser button:hover { color: white; }
+.chooser button[aria-pressed="true"] { background: #1d4149; color: #73f7d3; }
+.md-typeset .landing .pr-chain { margin: 1.4rem 0; padding: .6rem 1rem; border-radius: .6rem; background: var(--landing-tint); }
+.md-typeset .landing .pr-chain li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 6.5rem 1fr auto;
+  position: relative;
+  margin: 0 0 0 1.5rem;
+  padding: .7rem 0;
+}
+.pr-chain li::before, .pr-chain li:not(:last-child)::after {
+  content: ""; position: absolute; left: -1.1rem; background: var(--md-typeset-a-color);
+}
+.pr-chain li::before { height: .5rem; width: .5rem; border-radius: 50%; }
+.pr-chain li::after { width: 2px; transform: translateX(calc(.25rem - 1px)); top: 50%; height: 100%; }
+.md-typeset .pr-chain code { background: transparent; font-weight: bold; padding: 0; }
+.landing .paths { display: grid; grid-template-columns: repeat(3,1fr); gap: 1.5rem; margin: 2rem 0; }
+.landing .paths > div { border-top: 2px solid var(--md-default-fg-color--lightest); }
+.md-typeset .landing .paths h2 { font-size: 1.1rem; }
+@media (max-width: 850px) {
+  .landing .lead, .landing .paths { grid-template-columns: 1fr; gap: 1rem; }
+  .landing .lead { padding-top: 0; }
+  .landing .lead p { font-size: .84rem; }
+  .md-typeset .landing .pr-chain li { grid-template-columns: 1fr; }
+  .md-typeset .landing .md-button { padding: .55rem .65rem; font-size: .73rem; }
+}
+
+.landing .headerlink { display: none; }
+.landing .lead > div > p:first-child { margin-top: 0; }
+.landing .lead [data-md-type=copy] { opacity: .8; }
+@media (min-width: 851px) {
+  .landing .lead { padding-top: 1.4rem; }
 }

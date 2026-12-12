@@ -211,7 +211,7 @@ You can create new worktrees from inside an existing worktree:
 
 ```bash
 # Inside ../repo-stacks/feature-a/
-stackit worktree create feature-b --open
+stackit worktree create feature-b
 ```
 
 Stackit detects the context and creates the new worktree from the main repository. The new worktree is a sibling, not nested.

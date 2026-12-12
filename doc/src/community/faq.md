@@ -103,7 +103,7 @@ The sync command:
 2. Pulls the trunk branch
 3. Identifies and deletes merged branches
 4. Removes associated worktrees for merged stacks
-5. Restacks remaining branches on the updated trunk
+5. Restacks reparented branches. Add `--restack` to rebase the entire current stack.
 
 ### How do I undo a command?
 
@@ -116,7 +116,7 @@ stackit undo
 This restores branches and metadata to the state before the last command.
 
 !!! warning
-    Undo only works for the most recent command. It's not a full history of operations.
+    Commit or stash your current edits first. Choose a saved snapshot carefully. Undo resets your working tree and cannot reverse a remote push.
 
 ### Can multiple people work on the same stack?
 

@@ -1,52 +1,45 @@
 {% extends "base.html" %}
 
+{% block htmltitle %}
+  {% if page %}<title>{{ page.meta.search_title | e }}</title>{% else %}{{ super() }}{% endif %}
+{% endblock %}
+
 {% block extrahead %}
-<!-- Umami Analytics -->
-<script defer src="https://umami-production-85f2.up.railway.app/script.js" data-website-id="db914a4c-c204-474a-b11c-1670d4555300"></script>
-
-{% if page %}
-<!-- Open Graph / Facebook -->
-<meta property="og:type" content="website">
-<meta property="og:url" content="{{ page.canonical_url }}">
-<meta property="og:title" content="{{ page.title }} - stackit">
-<meta property="og:description" content="{% if page.meta and page.meta.description %}{{ page.meta.description }}{% else %}{{ config.site_description }}{% endif %}">
-<meta property="og:image" content="{{ config.site_url }}assets/images/social.png">
-<meta property="og:site_name" content="stackit">
-
-<!-- Twitter -->
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:url" content="{{ page.canonical_url }}">
-<meta name="twitter:title" content="{{ page.title }} - stackit">
-<meta name="twitter:description" content="{% if page.meta and page.meta.description %}{{ page.meta.description }}{% else %}{{ config.site_description }}{% endif %}">
-<meta name="twitter:image" content="{{ config.site_url }}assets/images/social.png">
-
-<!-- Additional SEO -->
-<meta name="author" content="Stackit Contributors">
-<link rel="canonical" href="{{ page.canonical_url }}">
+{% if config.extra.google_verification %}
+<meta name="google-site-verification" content="{{ config.extra.google_verification | e }}">
 {% endif %}
-
-<!-- Structured Data -->
+{% if config.extra.production %}
+<script defer src="https://umami-production-85f2.up.railway.app/script.js" data-website-id="db914a4c-c204-474a-b11c-1670d4555300"></script>
+{% endif %}
+{% if page and page.is_homepage %}
 <script type="application/ld+json">
-{
+{{ {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
-  "name": "stackit",
+  "name": "Stackit",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS, Linux",
-  "description": "{{ config.site_description }}",
-  "url": "{{ config.site_url }}",
-  "author": {
-    "@type": "Organization",
-    "name": "Stackit Contributors"
-  },
-  "offers": {
-    "@type": "Offer",
-    "price": "0",
-    "priceCurrency": "USD"
-  },
-  "softwareVersion": "latest",
-  "downloadUrl": "https://github.com/getstackit/stackit/releases",
-  "installUrl": "https://github.com/getstackit/stackit#installation"
-}
+  "description": page.meta.description,
+  "url": config.site_url,
+  "author": {"@type": "Organization", "name": "Stackit Contributors"},
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+  "downloadUrl": config.repo_url ~ "/releases",
+  "installUrl": config.site_url ~ "start/install/"
+} | tojson }}
 </script>
+{% elif page %}
+{% set crumbs = [{"@type": "ListItem", "position": 1, "name": "Stackit", "item": config.site_url}] %}
+{% for parent in page.ancestors | reverse %}
+  {% set index = parent.children | first %}
+  {% if index.is_page and index.file.name == "index" and index != page %}
+    {% set _ = crumbs.append({"@type": "ListItem", "position": crumbs|length + 1,
+      "name": parent.title, "item": index.canonical_url}) %}
+  {% endif %}
+{% endfor %}
+{% set _ = crumbs.append({"@type": "ListItem", "position": crumbs|length + 1,
+  "name": page.meta.title, "item": page.canonical_url}) %}
+<script type="application/ld+json">
+{{ {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": crumbs} | tojson }}
+</script>
+{% endif %}
 {% endblock %}

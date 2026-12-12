@@ -23,14 +23,14 @@ This creates:
 
 ## Opening After Creation
 
-Use `--open` to automatically change to the new worktree directory:
+With shell integration you enter the new directory automatically. To stay in the current directory, use
 
 ```bash
-stackit worktree create my-feature --open
+stackit worktree create another-feature --no-open
 ```
 
 !!! note "Shell Integration Required"
-    The `--open` flag requires [shell integration](shell-integration.md) to change your working directory. Without it, stackit prints the path instead.
+    Automatic directory changes require [shell integration](shell-integration.md) to change your working directory. Without it, stackit prints the path instead.
 
 ## Setting a Scope
 
@@ -80,7 +80,7 @@ You can create new worktrees from inside an existing worktree:
 
 ```bash
 # Inside ../repo-stacks/feature-a/
-stackit worktree create feature-b --open
+stackit worktree create feature-b
 ```
 
 Stackit detects the context and creates the new worktree from the main repository. The new worktree is a sibling, not nested.

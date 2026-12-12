@@ -6,7 +6,7 @@ description: Complete reference for all stackit CLI commands. Browse commands fo
 
 # Command Reference
 
-Complete reference for all stackit commands.
+Choose a command below to see its syntax or open its dedicated guide. For subcommand flags, run `stackit <command> <subcommand> --help`.
 
 !!! note "Auto-generated content"
     This page includes auto-generated command documentation from `stackit --help`.

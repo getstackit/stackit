@@ -1,17 +1,21 @@
 ---
 icon: material/upload
-title: Submit PRs for Your Stack
+title: Create stacked pull requests on GitHub
 description: Push your entire stack to GitHub and create PRs with one command. Learn about PR descriptions, updating PRs, and merging strategies.
 ---
 
 # Submit your PRs
 
-Once you have a stack of branches, it's time to create Pull Requests on GitHub.
+Use a repository with a GitHub remote and check authentication with `gh auth status`.
+If you're in the local tutorial, switch to your own repository and [create a stack](stack.md) first.
 
 ## Submit the entire stack
 
+Check the planned branches and bases before publishing. Run the second command when you're ready to push.
+
 ```bash
-stackit submit
+stackit submit --stack --dry-run
+stackit submit --stack
 ```
 
 This command:
@@ -20,6 +24,14 @@ This command:
 2. Creates PRs for each branch
 3. Sets the correct base branch for each PR (child branches point to their parent)
 4. Generates PR descriptions with stack context
+
+<figure>
+  <video controls muted playsinline preload="none" width="800" style="max-width:100%" aria-label="Preview the two pull requests from the top of the cart stack."
+    poster="../../assets/demos/preview.png" src="../../assets/demos/preview.mp4"></video>
+  <figcaption>Preview the two pull requests from the top of the cart stack.</figcaption>
+</figure>
+
+For the stack panel on GitHub, [configure native stack synchronization](../integrations/github-stacks.md).
 
 ## Submit options
 
@@ -37,13 +49,16 @@ This selects that branch and its ancestors. Add `--stack` to include its descend
 stackit submit --draft
 ```
 
-### Submit the current stack
+### Submit up to the current branch
+
+Plain `submit` includes the current branch and its ancestors. From `add-api`
+it skips `add-logic`. From the tip of this two-branch stack it includes both.
 
 ```bash
-stackit submit --stack
+stackit submit
 ```
 
-Or use the shorthand alias:
+For the full stack, use `--stack` or its shorthand alias.
 
 ```bash
 stackit ss  # Equivalent to: stackit submit --stack
@@ -80,7 +95,8 @@ After making changes to your stack:
 
 1. Make your changes and commit:
    ```bash
-   stackit modify  # Amend the current commit
+   git add internal/api.go  # Replace with the files you changed
+   stackit modify
    ```
 
    `modify` automatically restacks descendants; follow any reported recovery
@@ -88,7 +104,7 @@ After making changes to your stack:
 
 2. Update the PRs:
    ```bash
-   stackit submit
+   stackit submit --stack
    ```
 
 Stackit will update existing PRs instead of creating duplicates.
@@ -138,7 +154,7 @@ Launches an interactive wizard to guide you through merging options.
 ### Merge bottom PR, then restack
 
 ```bash
-stackit merge next
+stackit merge next --wait
 ```
 
 Merges the bottom-most unmerged PR using GitHub automerge, then restacks remaining branches.
@@ -152,6 +168,8 @@ stackit merge ship
 Consolidates all branches into a single PR for atomic merging.
 
 ## Next steps
+
+- [Compare merge strategies and preview the plan](../workflows/merge.md)
 
 - [Workflows →](../workflows/index.md)
 - [Understand core concepts →](../guide/concepts.md)

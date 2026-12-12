@@ -41,6 +41,9 @@ def on_page_markdown(
 
         if title.startswith("stackit ") or title.startswith("st "):
             icon = ":material-console:"
+            command = "/".join(title.split()[1:])
+            if files.get_file_from_path(f"cli/{command}.md"):
+                return f'[{icon}{{ .middle }} {text}](/cli/{command}.md)'
             anchor = title.replace(" ", "-")
             target_page = _CLI_PAGE
         elif title.startswith("stackit."):

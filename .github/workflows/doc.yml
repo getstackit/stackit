@@ -5,11 +5,23 @@ on:
     branches: [main]
     paths:
       - 'doc/**'
+      - 'CONTRIBUTING.md'
+      - 'apps/cli/**'
+      - 'internal/cli/**'
+      - 'internal/config/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/doc.yml'
   pull_request:
     branches: ['*']
     paths:
       - 'doc/**'
+      - 'CONTRIBUTING.md'
+      - 'apps/cli/**'
+      - 'internal/cli/**'
+      - 'internal/config/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/doc.yml'
   workflow_dispatch:
 
@@ -22,6 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -30,8 +44,7 @@ jobs:
 
       - name: Build stackit binary
         run: |
-          go build -o stackit ./apps/cli
-          chmod +x stackit
+          go build -o bin/stackit ./apps/cli
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -43,19 +56,17 @@ jobs:
 
       - name: Install dependencies
         working-directory: doc
-        run: uv sync
+        run: uv sync --frozen
 
       - name: Build docs
+        env:
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
         working-directory: doc
-        run: uv run mkdocs build --verbose
+        run: uv run --frozen mkdocs build --strict
 
       - name: Verify build
-        run: |
-          test -f doc/_site/index.html
-          test -f doc/_site/cli/reference/index.html
-          test -f doc/_site/guide/index.html
-          test -f doc/_site/start/index.html
-          echo "Build verification passed"
+        working-directory: doc
+        run: uv run --frozen python check.py
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

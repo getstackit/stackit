@@ -40,8 +40,8 @@ var defaultAsyncMergePolling = asyncMergePolling{
 // the pull request belongs to a native GitHub Stack. GitHub answers those with
 // a 403 that points at the asynchronous merge endpoint.
 func requiresAsyncMerge(err error) bool {
-	var errResp *github.ErrorResponse
-	if !errors.As(err, &errResp) || errResp.Response == nil {
+	errResp, ok := errors.AsType[*github.ErrorResponse](err)
+	if !ok || errResp.Response == nil {
 		return false
 	}
 	return errResp.Response.StatusCode == http.StatusForbidden &&
@@ -122,8 +122,7 @@ func mergePullRequestAsync(ctx context.Context, client *github.Client, repo Repo
 // 202 is the normal "running in the background" answer, so its body is the
 // result.
 func asyncMergeResult(result *github.PullRequestMergeAsyncResult, _ *github.Response, err error) (*github.PullRequestMergeAsyncResult, error) {
-	var accepted *github.AcceptedError
-	if errors.As(err, &accepted) {
+	if accepted, ok := errors.AsType[*github.AcceptedError](err); ok {
 		var parsed github.PullRequestMergeAsyncResult
 		if jsonErr := json.Unmarshal(accepted.Raw, &parsed); jsonErr != nil {
 			return nil, fmt.Errorf("failed to parse accepted merge response: %w", jsonErr)

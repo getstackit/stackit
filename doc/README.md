@@ -159,3 +159,7 @@ The project path cannot serve the host's root robots file.
 Compare non-branded clicks, impressions and top landing pages in Search Console
 over equivalent 28-day periods. Use Umami for on-site actions and referrals.
 Search Console and Umami report aggregate activity separately.
+
+The homepage emits `quickstart` for tutorial clicks and `copy-install` for
+copies of the install command. `tutorial-next` measures clicks through to the
+next exercise. This is a proxy for completion, not evidence of a successful install.

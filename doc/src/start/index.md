@@ -78,4 +78,4 @@ The second would target `cart-api`, so its diff would contain only `ui.txt`.
 Nothing has left your machine.
 
 [Try a review change](../workflows/daily.md#updating-after-code-review){ .md-button }
-[Create a stack in your own repo](stack.md){ .md-button .md-button--primary }
+[Create a stack in your own repo](stack.md){ .md-button .md-button--primary data-umami-event="tutorial-next" }

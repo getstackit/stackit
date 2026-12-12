@@ -83,6 +83,10 @@ linters:
             Actions must not load config from disk. Resolve it in bootstrap
             (internal/app) or the adapter (internal/cli, internal/api) and pass
             the values in the request/options.
+        - pattern: '^errors\.As$'
+          msg: >-
+            Use errors.AsType[*T](err), which returns the typed value and an
+            ok flag instead of filling a pre-declared target.
     misspell:
       locale: US
     gosec:

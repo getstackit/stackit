@@ -9,9 +9,10 @@ import (
 // WorktreeStatus is a point-in-time snapshot. Read it again after staging,
 // committing, stashing, or any other index/worktree mutation.
 type WorktreeStatus struct {
-	Staged    bool
-	Unstaged  bool
-	Untracked bool
+	Staged        bool
+	Unstaged      bool
+	Untracked     bool
+	UnstagedCount int // Tracked paths changed outside the index.
 }
 
 // Clean reports whether the index and worktree have no pending changes.
@@ -46,7 +47,10 @@ func parseWorktreeStatus(out string) (WorktreeStatus, error) {
 			continue
 		default:
 			status.Staged = status.Staged || x != ' '
-			status.Unstaged = status.Unstaged || y != ' '
+			if y != ' ' {
+				status.Unstaged = true
+				status.UnstagedCount++
+			}
 		}
 		// Renames/copies have a second NUL-delimited path, not another XY record.
 		if x == 'R' || x == 'C' || y == 'R' || y == 'C' {

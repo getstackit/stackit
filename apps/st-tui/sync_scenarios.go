@@ -111,7 +111,8 @@ var SyncScenarios = []SyncScenario{
 			restackEvent(actions.RestackBranchEvent{Result: actions.RestackConflict, Branch: "feat/web", PRNumber: new(git.PRNumber(43))}),
 		},
 		Summary: syncAction.Summary{
-			BranchesSkipped:  2,
+			BranchesSkipped:  1,
+			RemoteIssues:     []syncAction.RemoteIssue{{Branch: "feat/api"}},
 			ConflictBranches: []string{"feat/web"},
 		},
 	},

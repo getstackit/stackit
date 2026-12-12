@@ -49,9 +49,14 @@ const skipReasonNoChanges = "no changes"
 // The runner manages terminal state; the handler processes events.
 // Caller must defer runner.Cleanup() to restore terminal on exit.
 func NewSubmitUI(out output.Output, logger output.Logger, verbosity SubmitVerbosity) (*tui.Runner, submit.Handler) {
+	return newSubmitUI(out, logger, verbosity, nil)
+}
+
+func newSubmitUI(out output.Output, logger output.Logger, verbosity SubmitVerbosity, cancel func()) (*tui.Runner, submit.Handler) {
 	if term.IsInteractive() {
 		model := submitComponent.NewModel(nil)
 		model.Verbose = verbosity.verbose()
+		model.OnCancel = cancel
 		runner := tui.NewRunner(model, out, logger)
 		// Start lazily when the submission phase begins rather than here: the
 		// stack and plan print as plain lines, so a submit that turns out to
@@ -71,16 +76,18 @@ const maxNamedSkipGroup = 3
 // work: a lone branch off trunk reads as a single PR, while a real stack keeps
 // the stack header and aligned columns.
 type planPrinter struct {
-	out       output.Output
-	verbose   bool
-	scopes    map[string]string
-	worktrees map[string]engine.WorktreePath
-	parents   map[string]string
-	trunk     string
-	solo      bool // exactly one submittable branch — drop the stack framing
-	nameWidth int  // widest decorated branch name, for column alignment
-	events    []submit.BranchPlanEvent
-	printed   bool
+	out           output.Output
+	verbose       bool
+	scopes        map[string]string
+	worktrees     map[string]engine.WorktreePath
+	parents       map[string]string
+	current       string
+	trunk         string
+	solo          bool // exactly one submittable branch — drop the stack framing
+	nameWidth     int  // widest decorated branch name, for column alignment
+	events        []submit.BranchPlanEvent
+	printed       bool
+	explainedSkip bool
 }
 
 // SetStack stashes the stack annotations so plan lines can include them, and
@@ -90,10 +97,12 @@ func (p *planPrinter) SetStack(stack submit.StackSnapshot) {
 	p.scopes = stack.ScopeMap
 	p.worktrees = stack.WorktreeMap
 	p.parents = stack.ParentMap
+	p.current = stack.CurrentBranch
 	p.trunk = stack.TrunkBranch
 	p.solo = len(stack.Branches) == 1
 	p.events = p.events[:0]
 	p.printed = false
+	p.explainedSkip = false
 	p.nameWidth = 0
 
 	for _, name := range stack.Branches {
@@ -119,6 +128,9 @@ func (p *planPrinter) decoratedName(branchName string) string {
 // known so skipped branches can be grouped instead of repeating the same reason
 // on every line.
 func (p *planPrinter) AddLine(ev submit.BranchPlanEvent) {
+	if ev.IsCurrent {
+		p.current = ev.BranchName
+	}
 	p.events = append(p.events, ev)
 }
 
@@ -129,6 +141,12 @@ func (p *planPrinter) Flush() {
 	}
 	p.printed = true
 	if !p.verbose {
+		for _, ev := range p.events {
+			if ev.Skipped && ev.SkipReason != "" && ev.SkipReason != skipReasonNoChanges {
+				p.explainedSkip = true
+				p.out.Info("↷ Skipped %s — %s", style.ColorBranchNameIf(style.DisplayBranchName(ev.BranchName), ev.IsCurrent), ev.SkipReason)
+			}
+		}
 		if summary := p.compactSummary(); summary != "" {
 			p.out.Info("● %s", summary)
 		}
@@ -273,11 +291,11 @@ func (p *planPrinter) pad(name string, ns nameStyle, current bool) string {
 	return style.ColorBranchNamePlain(padded, style.BranchStyleOpts{IsCurrent: current})
 }
 
-// skippedCount is the number of plan rows that were skipped.
+// Only unchanged PRs count toward the "unchanged" total.
 func (p *planPrinter) skippedCount() int {
 	n := 0
 	for _, ev := range p.events {
-		if ev.Skipped {
+		if ev.Skipped && ev.SkipReason == skipReasonNoChanges {
 			n++
 		}
 	}
@@ -524,6 +542,9 @@ func (h *SimpleSubmitHandler) OnEvent(e submit.Event) {
 		default:
 			// Dry run, all up to date, canceled, nothing to submit: print the
 			// outcome so the run doesn't end silently.
+			if ev.Outcome == submit.OutcomeUpToDate && h.plan.explainedSkip {
+				return
+			}
 			if ev.Outcome == submit.OutcomeUpToDate && !h.plan.verbose {
 				h.Output.Info("✓ Nothing to submit")
 			} else if ev.Message != "" {
@@ -640,6 +661,7 @@ func (h *InteractiveSubmitHandler) OnEvent(e submit.Event) {
 		for i, branch := range ev.Branches {
 			items[i] = submitComponent.Item{
 				BranchName: branch.Name,
+				IsCurrent:  branch.Name == h.plan.current,
 				Action:     branch.Action,
 				PRNumber:   branch.PRNumber,
 				Status:     submitComponent.StatusPending,
@@ -701,6 +723,9 @@ func (h *InteractiveSubmitHandler) OnEvent(e submit.Event) {
 				printOnTrunkGuidance(h.out, ev.Message)
 				return
 			}
+			if ev.Outcome == submit.OutcomeUpToDate && h.plan.explainedSkip {
+				return
+			}
 			if ev.Outcome == submit.OutcomeUpToDate && !h.plan.verbose {
 				h.out.Info("✓ Nothing to submit")
 			} else if ev.Outcome != submit.OutcomeFailed && ev.Message != "" {
@@ -709,6 +734,7 @@ func (h *InteractiveSubmitHandler) OnEvent(e submit.Event) {
 			return
 		}
 		h.runner.Send(submitComponent.ProgressCompleteMsg{
+			Failed:  ev.Outcome == submit.OutcomeFailed,
 			Skipped: h.plan.skippedCount(),
 			Elapsed: ev.Duration,
 		})

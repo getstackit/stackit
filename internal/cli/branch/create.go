@@ -37,8 +37,8 @@ func NewCreateCmd() *cobra.Command {
 
 If no branch name is specified, generate a branch name from the commit message.
 If your working directory is clean, an empty branch will be created.
-If you have any unstaged changes, you will be asked whether you'd like to stage them
-(interactive). In non-interactive mode, having changes that aren't staged is treated
+When nothing is staged, choose what to stage or create an empty branch
+in the interactive prompt. In non-interactive mode, having changes that aren't staged is treated
 as a "forgot to stage" mistake and rejected — stage them, pass --all, or pass
 --allow-empty to create an empty branch anyway.
 
@@ -103,6 +103,9 @@ Examples:
 					return err
 				}
 
+				if handler.IsInteractive() && result.HasCommit {
+					showBranchStats(ctx, result.BranchName)
+				}
 				if result.WorktreePath != "" {
 					ctx.Output.DirectiveCD(result.WorktreePath.String())
 				}

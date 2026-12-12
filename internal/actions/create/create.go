@@ -58,10 +58,11 @@ type Engine interface {
 	GetScope(branch engine.Branch) engine.Scope
 	SetScope(ctx context.Context, branch engine.Branch, scope engine.Scope) error
 	GetUserName(ctx context.Context) (string, error)
+	GetUntrackedFiles(ctx context.Context) ([]string, error)
+	HasStagedChanges(ctx context.Context) (bool, error)
 	GetWorkingTreeStatus(ctx context.Context) (git.WorktreeStatus, error)
 	GetCommitTemplate(ctx context.Context) (string, error)
 	StageChanges(ctx context.Context, opts git.StagingOptions) error
-	StageAll(ctx context.Context) error
 	Commit(ctx context.Context, opts git.CommitOptions) error
 	CreateBranch(ctx context.Context, branchName string, startPoint string) error
 	CreateAndCheckoutBranch(ctx context.Context, branch engine.Branch) error
@@ -157,17 +158,21 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 	if err != nil {
 		return Result{}, fmt.Errorf("failed to read working tree status: %w", err)
 	}
-	stagingFlags := opts.All || opts.Update || opts.Patch
-	// Offered when nothing is staged but tracked files changed; accepting it
-	// runs `git add -A`, which sweeps in untracked files too.
-	offersStageAll := !stagingFlags && !status.Staged && status.Unstaged && h.IsInteractive()
+	if !opts.All && !opts.Update && !opts.Patch && !opts.AllowEmpty && !status.Staged && status.HasUnstagedChanges() && h.IsInteractive() {
+		// A canceled prompt must leave the branch, index and undo history alone.
+		choice, err := actions.ChooseStaging(ctx, status, eng.GetUntrackedFiles, h.PromptStageChanges)
+		if err != nil {
+			return Result{}, err
+		}
+		opts.All, opts.Update, opts.Patch = choice.All, choice.Update, choice.Patch
+	}
 
 	// create commits the staged working tree onto a new branch, so a rollback
 	// must hand those changes back rather than delete them with the branch.
 	// Untracked files only become part of that commit when create itself runs
 	// `git add -A` — anything the user staged is already in the tracked capture.
 	capture := engine.WorktreeCaptureTracked
-	if opts.All || offersStageAll {
+	if opts.All {
 		capture = engine.WorktreeCaptureUntracked
 	}
 
@@ -190,7 +195,7 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 	// Handle staging first if we might need the message to name the branch
 	hasStaged := status.Staged
 	// Stage changes based on flags or prompt
-	if stagingFlags {
+	if opts.All || opts.Update || opts.Patch {
 		h.OnStep(StepStaging, handler.StatusStarted, "Staging changes")
 		stagingOpts := git.StagingOptions{
 			All:    opts.All,
@@ -201,19 +206,14 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 			h.OnStep(StepStaging, handler.StatusFailed, err.Error())
 			return Result{}, err
 		}
-		hasStaged = true
-		h.OnStep(StepStaging, handler.StatusCompleted, "Changes staged")
-	} else if offersStageAll {
-		confirmed, err := h.PromptStageChanges()
-		if err == nil && confirmed {
-			h.OnStep(StepStaging, handler.StatusStarted, "Staging changes")
-			if err := eng.StageAll(ctx); err != nil {
-				h.OnStep(StepStaging, handler.StatusFailed, err.Error())
-				return Result{}, fmt.Errorf("failed to stage changes: %w", err)
-			}
-			hasStaged = true
-			h.OnStep(StepStaging, handler.StatusCompleted, "Changes staged")
+		hasStaged, err = eng.HasStagedChanges(ctx)
+		if err != nil {
+			return Result{}, fmt.Errorf("check staged changes: %w", err)
 		}
+		if !hasStaged && !opts.AllowEmpty {
+			return Result{}, errors.New("nothing staged, no branch created")
+		}
+		h.OnStep(StepStaging, handler.StatusCompleted, "Changes staged")
 	}
 
 	// Guard against the common non-interactive footgun: the working tree has

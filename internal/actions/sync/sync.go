@@ -154,6 +154,11 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	parallelErr := g.Wait()
 	deps.Log.Info("parallel phase completed durationMs=%v", time.Since(parallelStart).Milliseconds())
 
+	// A canceled fetch can surface as a killed Git process. Stop here even
+	// if the fetch won the race, before moving trunk or cleaning branches.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if trunkFetchErr != nil {
 		return fmt.Errorf("failed to fetch trunk from %s: %w", eng.GetRemote(ctx), trunkFetchErr)
 	}
@@ -339,6 +344,13 @@ type Event struct {
 	Error       error         // If non-nil, this step had an error
 }
 
+// RemoteIssue is a branch that could not be fast-forwarded. A nil error
+// means the local and remote histories diverged.
+type RemoteIssue struct {
+	Branch string
+	Err    error
+}
+
 // Summary holds aggregate results from a sync operation
 type Summary struct {
 	TrunkUpdated      bool     // Was trunk updated?
@@ -347,7 +359,8 @@ type Summary struct {
 	BranchesRestacked int      // Number of branches restacked
 	BranchesDeleted   int      // Number of branches deleted
 	BranchesSkipped   int      // Number of branches skipped (due to conflicts)
-	ConflictBranches  []string // Names of branches that conflicted
+	ConflictBranches  []string // Restack conflicts only
+	RemoteIssues      []RemoteIssue
 	BranchesBlocked   int      // Number of branches left untouched because their stack conflicted
 	UpToDate          bool     // Everything was already current
 	WorktreesCleaned  int      // Number of orphaned worktrees cleaned up
@@ -359,14 +372,13 @@ type Summary struct {
 // held back. A hold is not "up to date": the work is still outstanding.
 func (s *Summary) HasChanges() bool {
 	return s.TrunkUpdated || s.BranchesSynced > 0 || s.BranchesRestacked > 0 ||
-		s.BranchesDeleted > 0 || s.BranchesSkipped > 0 || s.BranchesBlocked > 0 ||
-		s.WorktreesCleaned > 0 || len(s.SkippedStacks) > 0 || len(s.HeldBranches) > 0
+		s.BranchesDeleted > 0 || s.WorktreesCleaned > 0 || s.Incomplete()
 }
 
 // Incomplete reports whether sync left work outstanding: conflicts, blocked or
 // skipped stacks, or branches a worktree held back.
 func (s *Summary) Incomplete() bool {
-	return s.BranchesSkipped > 0 || len(s.ConflictBranches) > 0 || s.BranchesBlocked > 0 ||
+	return len(s.RemoteIssues) > 0 || s.BranchesSkipped > 0 || len(s.ConflictBranches) > 0 || s.BranchesBlocked > 0 ||
 		len(s.SkippedStacks) > 0 || len(s.HeldBranches) > 0
 }
 

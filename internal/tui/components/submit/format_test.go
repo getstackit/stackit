@@ -309,3 +309,27 @@ func TestCompactCompletionWarningsOnlyHasNoLeadingBlank(t *testing.T) {
 	summary := m.finalSummary(ProgressCompleteMsg{Elapsed: time.Second})
 	require.Equal(t, "⚠️  could not apply reviewer @octo", summary)
 }
+
+func TestCompactResultsRetainBranchOutcomes(t *testing.T) {
+	t.Parallel()
+	m := NewModel([]Item{
+		{BranchName: "api", Status: StatusDone, Action: ActionUpdate, URL: "https://github.com/org/repo/pull/50"},
+		{BranchName: "web", IsCurrent: true, Status: StatusError, Error: errors.New("rejected")},
+		{BranchName: "docs", Status: StatusPending},
+	})
+	m.Verbose = false
+	require.Contains(t, m.View().Content, "2/3")
+	require.Contains(t, m.View().Content, "●")
+	summary := m.finalSummary(ProgressCompleteMsg{Failed: true})
+	require.Contains(t, summary, "api #50 updated")
+	require.Contains(t, summary, "\x1b]8;;https://github.com/org/repo/pull/50")
+	require.Contains(t, summary, "● ✗ web — rejected")
+	require.Contains(t, summary, "docs — PR not attempted")
+	require.LessOrEqual(t, lipgloss.Width(FormatCompactRow(Item{BranchName: strings.Repeat("界", 40), Status: StatusDone, Action: ActionCreate}, 32, "", DefaultStyles())), 32)
+}
+
+func TestSubmitFailureAfterPRWrite(t *testing.T) {
+	t.Parallel()
+	m := NewModel([]Item{{BranchName: "api", Status: StatusDone, Action: ActionUpdate}})
+	require.Contains(t, m.finalSummary(ProgressCompleteMsg{Failed: true}), "Submit incomplete")
+}

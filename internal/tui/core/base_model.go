@@ -50,6 +50,10 @@ type ReadySignaler interface {
 //	    // ... handle other messages
 //	}
 type BaseModel struct {
+	// OnCancel requests cancellation of an active operation. Keep rendering
+	// until the action finishes so partial results survive an interrupt.
+	OnCancel  func()
+	Canceling bool
 	readyChan chan struct{}
 	Spinner   spinner.Model
 	Done      bool
@@ -78,13 +82,20 @@ func (b *BaseModel) SignalReady() {
 // should return the cmd and not process the message further.
 //
 // Handles:
-// - tea.KeyPressMsg: "ctrl+c" and "q" quit the program
+// - tea.KeyPressMsg: "ctrl+c" and "q" request cancellation or quit
 // - tea.WindowSizeMsg: updates Width and Height (returns handled=false so model can also handle)
 // - spinner.TickMsg: updates the spinner
 func (b *BaseModel) HandleCommonMsg(msg tea.Msg) (bool, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
 		if msg.String() == KeyCtrlC || msg.String() == KeyQuit {
+			if b.OnCancel != nil {
+				if !b.Canceling && !b.Done {
+					b.Canceling = true
+					b.OnCancel()
+				}
+				return true, nil
+			}
 			return true, tea.Quit
 		}
 	case tea.WindowSizeMsg:

@@ -892,9 +892,7 @@ func (r *StackTreeRenderer) getInfoLines(args treeRenderArgs) []string {
 	// Check if branch matches search (if search is active)
 	matchesSearch := true
 	if args.searchMatches != nil {
-		if match, ok := args.searchMatches[args.branchName]; ok {
-			matchesSearch = match
-		}
+		matchesSearch = args.searchMatches[args.branchName]
 	}
 	// Note: We don't set isDim for non-matching search results because we want
 	// them to render in single-line mode, not the merged/closed 2-line format
@@ -1444,4 +1442,17 @@ func (r *StackTreeRenderer) RenderBranchList(branches []string) []string {
 	}
 
 	return result
+}
+
+// Reveal expands the ancestors of a branch in the rendered graph.
+func (r *StackTreeRenderer) Reveal(name string, collapsed map[string]bool) {
+	for name != "" && name != r.trunk {
+		name = r.getParent(name)
+		delete(collapsed, name)
+	}
+}
+
+// IsStackRoot reports whether the displayed branch is a direct child of trunk.
+func (r *StackTreeRenderer) IsStackRoot(name string) bool {
+	return r.getParent(name) == r.trunk
 }

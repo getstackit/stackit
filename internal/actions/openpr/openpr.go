@@ -71,7 +71,12 @@ func Action(ctx context.Context, deps Deps, opts Options) error {
 		}
 	}
 
-	prInfo, err := eng.GetBranch(branchName).PrInfo()
+	return OpenBranch(deps, branchName)
+}
+
+// OpenBranch opens an exact branch selected in the tree, including numeric names.
+func OpenBranch(deps Deps, branchName string) error {
+	prInfo, err := deps.Engine.GetBranch(branchName).PrInfo()
 	if err != nil {
 		return fmt.Errorf("reading pull request info for %q: %w", branchName, err)
 	}

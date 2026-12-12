@@ -158,6 +158,9 @@ func (m *Model) View() tea.View {
 	if m.Done {
 		return tea.NewView("")
 	}
+	if m.Canceling {
+		return tea.NewView("Canceling…")
+	}
 	return tea.NewView(m.content() + "\n")
 }
 

@@ -2,6 +2,7 @@
 package stack
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -171,9 +172,12 @@ func executeSubmit(cmd *cobra.Command, f *submitFlags) error {
 		if f.verbose || f.dryRun || (f.regenerate && opts.Confirm) {
 			verbosity = SubmitVerbose
 		}
-		runner, handler := NewSubmitUI(ctx.Output, ctx.Logger, verbosity)
+		runCtx, cancel := context.WithCancel(ctx.Context)
+		defer cancel()
+		runner, handler := newSubmitUI(ctx.Output, ctx.Logger, verbosity, cancel)
 		defer runner.Cleanup()
-		return submit.Action(ctx.Context, common.SubmitDeps(ctx), opts, handler)
+		runErr := submit.Action(runCtx, common.SubmitDeps(ctx), opts, handler)
+		return progressResult(cmd, runCtx, runner, runErr, "Submit interrupted. Check PRs before retrying.")
 	})
 }
 

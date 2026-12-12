@@ -13,6 +13,24 @@ import (
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
 
+type cancelAtStart struct {
+	NullHandler
+	cancel context.CancelFunc
+}
+
+func (h cancelAtStart) Start() { h.cancel() }
+
+func TestSyncCanceledDuringFetch(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewRemoteScenario(t)
+	ctx, cancel := context.WithCancel(s.Context.Context)
+	defer cancel()
+
+	err := Action(ctx, DepsFrom(s.Context), Options{}, &cancelAtStart{cancel: cancel})
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotContains(t, err.Error(), "failed to fetch trunk")
+}
+
 func TestSyncAction(t *testing.T) {
 	t.Parallel()
 	t.Run("syncs when trunk is up to date", func(t *testing.T) {

@@ -193,3 +193,15 @@ func TestBaseModel_SetReadyChan(t *testing.T) {
 		t.Error("SetReadyChan did not store the channel correctly")
 	}
 }
+
+func TestProgressCancellationWaitsForAction(t *testing.T) {
+	t.Parallel()
+	calls := 0
+	b := BaseModel{OnCancel: func() { calls++ }}
+	for _, key := range []tea.KeyPressMsg{{Code: 'c', Mod: tea.ModCtrl}, {Code: 'q', Text: "q"}} {
+		handled, cmd := b.HandleCommonMsg(key)
+		if !handled || cmd != nil || !b.Canceling || calls != 1 {
+			t.Fatal("interrupt should request cancellation once without quitting the renderer")
+		}
+	}
+}

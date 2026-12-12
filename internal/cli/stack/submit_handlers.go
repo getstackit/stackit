@@ -49,9 +49,14 @@ const skipReasonNoChanges = "no changes"
 // The runner manages terminal state; the handler processes events.
 // Caller must defer runner.Cleanup() to restore terminal on exit.
 func NewSubmitUI(out output.Output, logger output.Logger, verbosity SubmitVerbosity) (*tui.Runner, submit.Handler) {
+	return newSubmitUI(out, logger, verbosity, nil)
+}
+
+func newSubmitUI(out output.Output, logger output.Logger, verbosity SubmitVerbosity, cancel func()) (*tui.Runner, submit.Handler) {
 	if term.IsInteractive() {
 		model := submitComponent.NewModel(nil)
 		model.Verbose = verbosity.verbose()
+		model.OnCancel = cancel
 		runner := tui.NewRunner(model, out, logger)
 		// Start lazily when the submission phase begins rather than here: the
 		// stack and plan print as plain lines, so a submit that turns out to

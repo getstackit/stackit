@@ -2,6 +2,7 @@
 package stack
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,11 +73,14 @@ If trunk cannot be fast-forwarded to match remote, overwrites trunk with the rem
 				}
 
 				// Create runner (manages terminal state) and handler (processes events)
-				runner, handler := NewSyncUI(ctx.Output, ctx.Logger)
+				runCtx, cancel := context.WithCancel(ctx.Context)
+				defer cancel()
+				runner, handler := newSyncUI(ctx.Output, ctx.Logger, cancel)
 				defer runner.Cleanup()
 
 				// Run sync action with handler
-				return sync.Action(ctx.Context, common.SyncDeps(ctx), opts, handler)
+				runErr := sync.Action(runCtx, common.SyncDeps(ctx), opts, handler)
+				return progressResult(cmd, runCtx, runner, runErr, "Sync interrupted. Check branch state with st tree.")
 			})
 		},
 	}

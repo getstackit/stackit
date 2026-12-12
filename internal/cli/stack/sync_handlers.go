@@ -25,8 +25,13 @@ import (
 // The runner manages terminal state; the handler processes events.
 // Caller must defer runner.Cleanup() to restore terminal on exit.
 func NewSyncUI(out output.Output, logger output.Logger) (*tui.Runner, syncAction.Handler) {
+	return newSyncUI(out, logger, nil)
+}
+
+func newSyncUI(out output.Output, logger output.Logger, cancel func()) (*tui.Runner, syncAction.Handler) {
 	if term.IsInteractive() {
 		model := syncComponent.NewModel()
+		model.OnCancel = cancel
 		runner := tui.NewRunner(model, out, logger)
 		runner.Start()
 		return runner, NewInteractiveSyncHandler(runner, model, out, logger)

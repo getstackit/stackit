@@ -214,6 +214,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case CompleteMsg:
 		m.Done = true
+		if m.Canceling {
+			msg.Summary = "" // The command prints the interruption after terminal cleanup.
+		}
 		m.Summary = msg.Summary
 		m.quitOnDrain = true
 		// The summary prints after every queued row; flush quits once drained.
@@ -258,6 +261,9 @@ func (m *Model) View() tea.View {
 	}
 
 	status := m.getStatusText()
+	if m.Canceling {
+		status = "Canceling…"
+	}
 	suffix := fmt.Sprintf("  %.1fs", m.elapsed.Seconds())
 	if m.TotalOps > 0 {
 		suffix = fmt.Sprintf("  %d/%d", m.CompletedOps, m.TotalOps) + suffix

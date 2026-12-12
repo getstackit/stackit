@@ -154,6 +154,11 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	parallelErr := g.Wait()
 	deps.Log.Info("parallel phase completed durationMs=%v", time.Since(parallelStart).Milliseconds())
 
+	// A canceled fetch can surface as a killed Git process. Stop here even
+	// if the fetch won the race, before moving trunk or cleaning branches.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if trunkFetchErr != nil {
 		return fmt.Errorf("failed to fetch trunk from %s: %w", eng.GetRemote(ctx), trunkFetchErr)
 	}

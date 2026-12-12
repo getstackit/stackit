@@ -10,6 +10,7 @@ import (
 
 	"github.com/getstackit/stackit/internal/actions/worktree"
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/errors"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
@@ -400,4 +401,29 @@ func TestCreateAction_Worktree(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "only valid when creating a new stack from trunk")
 	})
+}
+
+type cancelStageHandler struct{ NullHandler }
+
+func (*cancelStageHandler) IsInteractive() bool               { return true }
+func (*cancelStageHandler) PromptStageChanges() (bool, error) { return false, errors.ErrCanceled }
+
+func TestCancelStagingLeavesRepositoryAlone(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+	s.WithInitialCommit()
+	require.NoError(t, s.Scene.Repo.CreateChangeAndCommit("before", "tracked"))
+	require.NoError(t, s.Scene.Repo.CreateChange("after", "tracked", true))
+	before, err := s.Context.Engine.Snapshots()
+	require.NoError(t, err)
+	_, err = Action(t.Context(), deps(s), Options{BranchName: "canceled", Message: "cancel"}, &cancelStageHandler{})
+	require.ErrorIs(t, err, errors.ErrCanceled)
+	require.Equal(t, "main", s.Context.Engine.CurrentBranch(t.Context()).Name())
+	after, err := s.Context.Engine.Snapshots()
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	status, err := s.Context.Engine.GetWorkingTreeStatus(t.Context())
+	require.NoError(t, err)
+	require.True(t, status.Unstaged)
+	require.False(t, status.Staged)
 }

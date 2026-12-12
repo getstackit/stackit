@@ -2,6 +2,7 @@
 package stack
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -156,10 +157,13 @@ If conflicts are encountered, you will be prompted to resolve them via an intera
 				}
 
 				// Create runner (manages terminal state) and handler (processes events)
-				runner, handler := NewSyncUI(ctx.Output, ctx.Logger)
+				runCtx, cancel := context.WithCancel(ctx.Context)
+				defer cancel()
+				runner, handler := newSyncUI(ctx.Output, ctx.Logger, cancel)
 				defer runner.Cleanup()
 
-				return actions.RestackAction(ctx, deps, plan, handler)
+				runErr := actions.RestackAction(runCtx, deps, plan, handler)
+				return progressResult(cmd, runCtx, runner, runErr, "Restack interrupted. Check branch state with st tree.")
 			})
 		},
 	}

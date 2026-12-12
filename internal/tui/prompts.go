@@ -61,7 +61,7 @@ var confirmPromptKeys = promptKeyMap{
 	),
 	Cancel: key.NewBinding(
 		key.WithKeys("ctrl+c", "esc"),
-		key.WithHelp("ctrl+c", "cancel"),
+		key.WithHelp("ctrl+c/esc", "cancel"),
 	),
 }
 

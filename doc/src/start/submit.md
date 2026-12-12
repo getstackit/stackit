@@ -6,12 +6,16 @@ description: Push your entire stack to GitHub and create PRs with one command. L
 
 # Submit your PRs
 
-Once you have a stack of branches, it's time to create Pull Requests on GitHub.
+Use a repository with a GitHub remote and check authentication with `gh auth status`.
+If you're in the local tutorial, switch to your own repository and [create a stack](stack.md) first.
 
 ## Submit the entire stack
 
+Check the planned branches and bases before publishing. Run the second command when you're ready to push.
+
 ```bash
-stackit submit
+stackit submit --stack --dry-run
+stackit submit --stack
 ```
 
 This command:
@@ -37,13 +41,16 @@ This selects that branch and its ancestors. Add `--stack` to include its descend
 stackit submit --draft
 ```
 
-### Submit the current stack
+### Submit up to the current branch
+
+Plain `submit` includes the current branch and its ancestors. From `add-api`
+it skips `add-logic`. From the tip of this two-branch stack it includes both.
 
 ```bash
-stackit submit --stack
+stackit submit
 ```
 
-Or use the shorthand alias:
+For the full stack, use `--stack` or its shorthand alias.
 
 ```bash
 stackit ss  # Equivalent to: stackit submit --stack
@@ -80,7 +87,8 @@ After making changes to your stack:
 
 1. Make your changes and commit:
    ```bash
-   stackit modify  # Amend the current commit
+   git add internal/api.go  # Replace with the files you changed
+   stackit modify
    ```
 
    `modify` automatically restacks descendants; follow any reported recovery
@@ -88,7 +96,7 @@ After making changes to your stack:
 
 2. Update the PRs:
    ```bash
-   stackit submit
+   stackit submit --stack
    ```
 
 Stackit will update existing PRs instead of creating duplicates.

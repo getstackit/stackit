@@ -114,7 +114,7 @@ This command:
    - **Git hooks** — Prevent commits and pushes to locked branches ([learn more](../integrations/git-hooks.md))
    - **AI agent files** — Integration files for Claude Code, Codex, and Cursor
 
-You can skip the interactive prompts with `stackit init --skip-integrations` or install integrations later using the individual commands (`stackit github install`, `stackit precommit install`, `stackit prepush install`, `stackit agent install`).
+You can skip the interactive prompts with `stackit init --no-interactive` or install integrations later using the individual commands (`stackit github install`, `stackit precommit install`, `stackit prepush install`, `stackit agent install`).
 
 ## Next steps
 

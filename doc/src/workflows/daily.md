@@ -10,27 +10,29 @@ Common tasks you'll perform regularly when working with stacked changes.
 
 ## Updating After Code Review
 
-When you receive feedback on a branch in the middle of your stack:
+Suppose a reviewer asks for a new endpoint on `cart-api` while you're
+working on `cart-ui`. Continue from the [local tutorial](../start/index.md).
+Move down one branch, edit the API, and stage the change.
 
-1. Navigate to that branch:
-   ```bash
-   stackit checkout <branch>
-   ```
+```bash
+stackit down
+echo 'GET /cart/items' >> api.txt
+git add api.txt
+stackit modify
+```
 
-2. Make your changes and amend:
-   ```bash
-   stackit modify
-   ```
+Stackit amends `cart-api` and automatically rebases `cart-ui` onto it.
+If that stops at a conflict, [resolve it before continuing](../guide/troubleshooting.md#merge-conflicts-during-restack).
 
-3. Update child branches:
-   ```bash
-   stackit restack --upstack
-   ```
+```bash
+stackit tree
+stackit submit --stack --dry-run
+```
 
-4. Update the PRs:
-   ```bash
-   stackit submit
-   ```
+You should see two added lines on `cart-api` and one on `cart-ui`.
+You're still on the API branch, so `--stack` includes the updated UI branch too.
+In a GitHub repository, [submit both PRs](../start/submit.md) with `stackit submit --stack`.
+The tutorial repository is local, so stop at the preview.
 
 ## Using Absorb for Multi-Branch Fixes
 

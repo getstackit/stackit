@@ -42,7 +42,8 @@ Move around your stack efficiently.
 - $$stackit checkout$$ - Interactive branch switcher
 - $$stackit up$$ / $$stackit down$$ - Move between parent/child branches
 - $$stackit top$$ / $$stackit bottom$$ - Jump to extremes
-- $$stackit trunk$$ - Return to main branch
+- $$stackit main$$ - Return to the trunk branch
+- $$stackit trunk$$ - Show the trunk name
 
 ### Branch management
 

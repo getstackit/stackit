@@ -1,87 +1,75 @@
 ---
 icon: material/rocket-launch
-title: Get Started with Stackit
-description: Learn how to install stackit and create your first stack of Git branches in under 5 minutes. Quick walkthrough with examples.
+title: Your first stacked pull request
+description: Try Stackit locally in a disposable Git repository. Create two dependent branches, inspect their changes and preview two GitHub pull requests without pushing.
 ---
 
-# Get started
+# Try stacked pull requests locally
 
-Welcome to stackit! This guide will help you get up and running with stacked changes in just a few minutes.
+Build a shopping cart in two changes. Reviewers can check the API first, then
+review just the UI that uses it. You'll preview both PRs without a remote or a GitHub account.
 
-## What you'll learn
+## 1. Install Stackit
 
-- [Installing stackit](install.md) on your system
-- [Creating your first stack](stack.md) of branches
-- [Submitting PRs](submit.md) to GitHub
-
-## Before you begin
-
-Make sure you have:
-
-- **Git 2.36+** installed (`git worktree list -z`, used by every stack operation to see which branches are checked out where)
-- **GitHub CLI (`gh`)** for PR operations
-- A GitHub repository to work with
-
-## Quick walkthrough
-
-### 1. Install stackit
+You'll need Git 2.36+ and a configured Git author. On macOS or Linux with Homebrew, run
 
 ```bash
 brew install getstackit/tap/stackit
 ```
 
-[Full installation guide →](install.md)
+See [installation and shell setup](install.md) for details.
 
-### 2. Initialize in your repository
+## 2. Start a disposable repository
+
+Run the blocks in order in the same Bash or Zsh session. The temporary directory
+keeps these changes separate from your projects.
 
 ```bash
-cd your-repository
-stackit init
+cd "$(mktemp -d)" && git init -b main cart-demo && cd cart-demo
+git commit --allow-empty -m "Initial commit"
+stackit init --trunk main --no-interactive
 ```
 
-This detects your trunk branch (usually `main`) and prepares the repo for stacking. You'll be prompted to install optional integrations (GitHub Actions, pre-commit hooks, AI agent files).
+Stackit now knows that `main` is the base of your stack.
 
-### 3. Create your first branch
+## 3. Create two dependent branches
 
 ```bash
-git add internal/api.go
-stackit create add-api -m "feat: add base api"
+echo 'GET /cart' > api.txt
+git add api.txt
+stackit create cart-api -m "Add cart API"
 ```
 
-### 4. Stack another branch on top
+You're on `cart-api` with one commit. Keep working from this branch.
 
 ```bash
-git add internal/logic.go
-stackit create add-logic -m "feat: implement logic"
-```
-
-### 5. Visualize the stack
-
-```bash
+echo 'Show cart' > ui.txt
+git add ui.txt
+stackit create cart-ui -m "Show cart"
 stackit tree
 ```
 
-```
-● add-logic ← you are here
+The filled circle marks your current branch. Each branch adds one line.
+
+```text
+◉ cart-ui
+│  +1
 │
-◯ add-api
+◯ cart-api
+│  +1
 │
-main
+◯ main
 ```
 
-### 6. Submit your PRs
+## 4. Preview both PRs
 
 ```bash
-stackit submit
+stackit submit --dry-run
 ```
 
-This pushes both branches and creates two PRs on GitHub, with `add-logic` correctly pointing its base to `add-api`.
+Look for `Will submit (2)`. The first PR would add `api.txt` to `main`.
+The second would target `cart-api`, so its diff would contain only `ui.txt`.
+Nothing has left your machine.
 
-## Next steps
-
-Once you're comfortable with the basics, explore:
-
-- [Core concepts](../guide/concepts.md) - Understanding stacks, parents, and children
-- [Workflows](../workflows/index.md) - Daily, advanced, and team collaboration patterns
-- [Worktrees](../worktrees/index.md) - Work on multiple stacks in parallel
-- [Integrations](../integrations/index.md) - Claude, GitHub, git hooks, and more
+[Try a review change](../workflows/daily.md#updating-after-code-review){ .md-button }
+[Create a stack in your own repo](stack.md){ .md-button .md-button--primary }

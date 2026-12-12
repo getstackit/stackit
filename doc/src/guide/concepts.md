@@ -72,7 +72,7 @@ The **trunk** is your main development branch (usually `main` or `master`). All 
 Return to trunk with:
 
 ```bash
-stackit trunk
+stackit main
 ```
 
 ## Tracked vs untracked branches

@@ -6,7 +6,7 @@ description: Step-by-step guide to creating a stack of Git branches with stackit
 
 # Create your first stack
 
-This guide walks you through creating a stack of branches.
+Start on the trunk of a clean repository. Use your own file paths and make the changes before each `git add`. For a self-contained exercise, [try the local tutorial](index.md).
 
 ## Initialize stackit
 
@@ -86,7 +86,8 @@ Use navigation commands to move around:
 - $$stackit up$$ - Move to the child branch
 - $$stackit down$$ - Move to the parent branch
 - $$stackit top$$ - Jump to the top of the stack
-- $$stackit bottom$$ - Jump to the bottom (trunk)
+- $$stackit bottom$$ - Switch to the first branch above trunk
+- $$stackit main$$ - Return to trunk
 - $$stackit checkout$$ - Interactive branch switcher
 
 ## Next steps

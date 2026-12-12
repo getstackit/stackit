@@ -116,7 +116,7 @@ stackit undo
 This restores branches and metadata to the state before the last command.
 
 !!! warning
-    Undo only works for the most recent command. It's not a full history of operations.
+    Commit or stash your current edits first. Choose a saved snapshot carefully. Undo resets your working tree and cannot reverse a remote push.
 
 ### Can multiple people work on the same stack?
 

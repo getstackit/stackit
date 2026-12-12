@@ -40,11 +40,11 @@ Practical guides for using stackit effectively in your daily development.
 
 | Task | Command |
 |------|---------|
-| Update after code review | `stackit modify` then `stackit restack --upstack` |
+| Update after code review | `stackit modify` then `stackit submit --stack` |
 | Absorb fixes into correct branches | `stackit absorb` |
 | Sync with main | `stackit sync` |
 | Split commits into branches | `stackit split` |
-| Move branch to new parent | `stackit move <branch> <new-parent>` |
+| Move branch to new parent | `stackit move --source <branch> --onto <new-parent>` |
 | Fetch teammate's stack | `stackit get <pr-number>` |
 
 ## Related

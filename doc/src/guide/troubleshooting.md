@@ -104,7 +104,7 @@ stackit checkout <branch-name>
 Or return to trunk:
 
 ```bash
-stackit trunk
+stackit main
 ```
 
 ## Missing GitHub CLI (`gh`)

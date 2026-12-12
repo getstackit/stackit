@@ -12,10 +12,10 @@ Power-user operations for reorganizing and managing complex stacks.
 
 Split commits from the current branch into separate branches using different modes:
 
-### By Commit (default)
+### By Commit
 
 ```bash
-stackit split
+stackit split --by-commit
 ```
 
 Launches an interactive UI to select which commits to extract into a new branch.
@@ -31,7 +31,7 @@ Interactively select individual hunks (portions of files) to extract.
 ### By File
 
 ```bash
-stackit split --by-file
+stackit split --by-file-interactive
 ```
 
 Select entire files to extract into the new branch.
@@ -41,7 +41,7 @@ Select entire files to extract into the new branch.
 By default, split creates a new branch **below** (as a parent). Use `--above` to create the branch **above** (as a child):
 
 ```bash
-stackit split --above -m "extract feature"
+stackit split --by-hunk --above -m "extract feature"
 ```
 
 ### Preview Changes
@@ -49,7 +49,7 @@ stackit split --above -m "extract feature"
 Use `--dry-run` to see what would happen without making changes:
 
 ```bash
-stackit split --dry-run
+stackit split --by-file path/to/file.go --dry-run
 ```
 
 ## Reorganizing a Stack
@@ -67,13 +67,13 @@ This shows an interactive editor where you can reorder branches. Stackit handles
 To move a branch (and its children) onto a different parent:
 
 ```bash
-stackit move <source-branch> <new-parent>
+stackit move --source <source-branch> --onto <new-parent>
 ```
 
 Example: Move `feature-ui` from building on `feature-api` to building on `main`:
 
 ```bash
-stackit move feature-ui main
+stackit move --source feature-ui --onto main
 ```
 
 ## Extracting a Branch from a Stack
@@ -81,7 +81,7 @@ stackit move feature-ui main
 To remove a branch from the middle of a stack without affecting its children:
 
 ```bash
-stackit pluck <branch>
+stackit pluck --source <branch> --onto main
 ```
 
 This reparents the children to the branch's grandparent, effectively removing it from the stack.
@@ -91,13 +91,13 @@ This reparents the children to the branch's grandparent, effectively removing it
 Execute a shell command on each branch in the stack:
 
 ```bash
-stackit foreach <command>
+stackit foreach --stack <command>
 ```
 
 Example: Run tests on all branches:
 
 ```bash
-stackit foreach "go test ./..."
+stackit foreach --stack "go test ./..."
 ```
 
 By default, this runs on all upstack branches (from current to top). Use `--downstack` to run from current to trunk.

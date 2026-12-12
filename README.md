@@ -6,6 +6,8 @@
 
 [Documentation](https://getstackit.github.io/stackit/) · [Quickstart](https://getstackit.github.io/stackit/start/) · [CLI reference](https://getstackit.github.io/stackit/cli/reference/) · [Workflows](https://getstackit.github.io/stackit/workflows/)
 
+[![Stackit shows a two-branch stack, amends the API branch, automatically restacks the UI and previews both pull requests.](doc/src/assets/demos/readme.gif)](https://getstackit.github.io/stackit/start/)
+
 ## Table of Contents
 
 - [What is Stacking?](#what-is-stacking)

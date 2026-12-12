@@ -183,7 +183,7 @@ run = """
 """
 
 [tasks."docs:record"]
-description = "Regenerate the documentation videos and posters with VHS 2 and ffmpeg"
+description = "Regenerate the README GIF, documentation videos and posters with VHS 2 and ffmpeg"
 run = "python3 doc/vhs/record.py"
 
 [tasks."check:vhs"]

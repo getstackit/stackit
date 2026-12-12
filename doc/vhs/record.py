@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 here = Path(__file__).resolve().parent
 assets = here.parent / "src/assets/demos"
-scenes = ("create", "review", "preview")
+scenes = ("create", "review", "preview", "readme")
 
 
 def render(name, root):
@@ -40,15 +40,23 @@ def render(name, root):
             run("git", "add", file)
             run("stackit", "create", branch, "-m", message)
 
-    tape = f'Output "{name}.mp4"\n' + (here / "setup.tape").read_text()
-    tape += (here / f"{name}.tape").read_text() + f'Screenshot "{name}.png"\n'
-    (repo / "demo.tape").write_text(tape)
-    run("vhs", "validate", "demo.tape")
-    run("vhs", "-q", "demo.tape")
+    extensions = ("gif",) if name == "readme" else ("mp4", "png")
+    if name == "readme":
+        shutil.copyfile(here / "chapters.sh", root / "chapters.sh")
+    tape = f'Output "{name}.{extensions[0]}"\n' + (here / "setup.tape").read_text()
+    tape += (here / f"{name}.tape").read_text()
+    if "png" in extensions:
+        tape += f'Screenshot "{name}.png"\n'
+    # Keep the tape and chapter helper out of the checkout used by modify -a.
+    script = root / f"{name}.tape"
+    script.write_text(tape)
+    run("vhs", "validate", script)
+    run("vhs", "-q", script)
     run("git", "merge-base", "--is-ancestor", "cart-api", "cart-ui")
-    if name == "review":
-        run("git", "grep", "-q", "GET /cart/items", "cart-ui", "--", "api.txt")
-    return [repo / f"{name}.{ext}" for ext in ("mp4", "png")]
+    if name in ("review", "readme"):
+        for branch in ("cart-api", "cart-ui"):
+            run("git", "grep", "-q", "GET /cart/items", branch, "--", "api.txt")
+    return [repo / f"{name}.{ext}" for ext in extensions]
 
 
 def digest(path):
@@ -66,10 +74,10 @@ if __name__ == "__main__":
         root = Path(temp)
         subprocess.run(["go", "build", "-o", root / "stackit", "./apps/cli"],
                        cwd=here.parents[1], check=True)
-        with ThreadPoolExecutor(max_workers=3) as pool:
+        with ThreadPoolExecutor(max_workers=len(scenes)) as pool:
             outputs = list(pool.map(lambda name: render(name, root), scenes))
 
-        files = sorted(here.glob("*.tape")) + [Path(__file__)]
+        files = sorted(here.glob("*.tape")) + [here / "chapters.sh", Path(__file__)]
         for output in outputs:
             for file in output:
                 if not file.stat().st_size:

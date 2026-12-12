@@ -30,7 +30,8 @@ checksums. Fresh recordings stay in temporary storage because timing and video
 encoders can vary by machine.
 
 To update the demos, edit `doc/vhs/*.tape` and run `mise run docs:record`.
-Review the MP4s and PNGs under `doc/src/assets/demos/` and commit them with
+Review the README GIF, tutorial MP4s and PNG posters in `doc/src/assets/demos/`
+and commit them with
 `doc/vhs/recordings.sha256`. See `doc/vhs/record.py` for the initial files,
 Git identity and repository state.
 

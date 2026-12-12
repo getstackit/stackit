@@ -3,6 +3,7 @@ package create
 import (
 	"github.com/getstackit/stackit/internal/actions/handler"
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 )
 
 // Step represents a step in the create process
@@ -46,7 +47,7 @@ type Handler interface {
 	IsInteractive() bool
 
 	// PromptStageChanges prompts user to stage unstaged changes
-	PromptStageChanges() (bool, error)
+	PromptStageChanges(tracked, untracked int) (git.StagingOptions, error)
 
 	// PromptScope prompts user for a scope value when pattern contains {scope}
 	// The patternHint shows the current branch pattern to the user
@@ -71,7 +72,9 @@ func (h *NullHandler) Start(_ string) {}
 func (h *NullHandler) Complete(_ Result) {}
 
 // PromptStageChanges implements Handler.
-func (h *NullHandler) PromptStageChanges() (bool, error) { return false, nil }
+func (h *NullHandler) PromptStageChanges(_, _ int) (git.StagingOptions, error) {
+	return git.StagingOptions{}, nil
+}
 
 // PromptScope implements Handler.
 func (h *NullHandler) PromptScope(_ string) (string, error) { return "", nil }

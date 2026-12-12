@@ -58,6 +58,8 @@ type Engine interface {
 	GetScope(branch engine.Branch) engine.Scope
 	SetScope(ctx context.Context, branch engine.Branch, scope engine.Scope) error
 	GetUserName(ctx context.Context) (string, error)
+	GetUntrackedFiles(ctx context.Context) ([]string, error)
+	HasStagedChanges(ctx context.Context) (bool, error)
 	GetWorkingTreeStatus(ctx context.Context) (git.WorktreeStatus, error)
 	GetCommitTemplate(ctx context.Context) (string, error)
 	StageChanges(ctx context.Context, opts git.StagingOptions) error
@@ -156,12 +158,13 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 	if err != nil {
 		return Result{}, fmt.Errorf("failed to read working tree status: %w", err)
 	}
-	if !opts.All && !opts.Update && !opts.Patch && !status.Staged && status.Unstaged && h.IsInteractive() {
+	if !opts.All && !opts.Update && !opts.Patch && !opts.AllowEmpty && !status.Staged && status.HasUnstagedChanges() && h.IsInteractive() {
 		// A canceled prompt must leave the branch, index and undo history alone.
-		opts.All, err = h.PromptStageChanges()
+		choice, err := actions.ChooseStaging(ctx, status, eng.GetUntrackedFiles, h.PromptStageChanges)
 		if err != nil {
 			return Result{}, err
 		}
+		opts.All, opts.Update, opts.Patch = choice.All, choice.Update, choice.Patch
 	}
 
 	// create commits the staged working tree onto a new branch, so a rollback
@@ -203,7 +206,13 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 			h.OnStep(StepStaging, handler.StatusFailed, err.Error())
 			return Result{}, err
 		}
-		hasStaged = true
+		hasStaged, err = eng.HasStagedChanges(ctx)
+		if err != nil {
+			return Result{}, fmt.Errorf("check staged changes: %w", err)
+		}
+		if !hasStaged && !opts.AllowEmpty {
+			return Result{}, errors.New("nothing staged, no branch created")
+		}
 		h.OnStep(StepStaging, handler.StatusCompleted, "Changes staged")
 	}
 

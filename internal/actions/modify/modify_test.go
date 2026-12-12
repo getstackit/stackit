@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/getstackit/stackit/internal/actions/modify"
+	"github.com/getstackit/stackit/internal/errors"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
@@ -61,4 +63,33 @@ func TestAction_Stdin(t *testing.T) {
 		require.Contains(t, commits, expectedMessage)
 		require.NotContains(t, commits, "original message")
 	})
+}
+
+func TestModifyPromptsBeforeSnapshotAndRespectsPartialIndex(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+	s.CreateBranch("feature").CommitChange("file", "initial").TrackBranch("feature", "main")
+	require.NoError(t, s.Scene.Repo.CreateChange("work", "new", true))
+	d := deps(s)
+	calls := 0
+	d.PromptStageChanges = func(tracked, untracked int) (git.StagingOptions, error) {
+		calls++
+		require.Zero(t, tracked)
+		require.Equal(t, 1, untracked)
+		return git.StagingOptions{}, errors.ErrCanceled
+	}
+	before, err := s.Context.Engine.Snapshots()
+	require.NoError(t, err)
+	err = modify.Action(t.Context(), d, modify.Options{NoEdit: true})
+	require.ErrorIs(t, err, errors.ErrCanceled)
+	after, err := s.Context.Engine.Snapshots()
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	require.NoError(t, s.Scene.Repo.CreateChange("staged", "staged", false))
+	require.NoError(t, modify.Action(t.Context(), d, modify.Options{NoEdit: true}))
+	require.Equal(t, 1, calls)
+	status, err := s.Context.Engine.GetWorkingTreeStatus(t.Context())
+	require.NoError(t, err)
+	require.True(t, status.Untracked)
+	require.False(t, status.Staged)
 }

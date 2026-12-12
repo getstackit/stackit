@@ -13,11 +13,12 @@ func TestParseWorktreeStatus(t *testing.T) {
 		want  WorktreeStatus
 	}{
 		{"", WorktreeStatus{}},
+		{" M file\x00 D other\x00", WorktreeStatus{Unstaged: true, UnstagedCount: 2}},
 		{"?? file\nname\x00", WorktreeStatus{Untracked: true}},
 		{"!! ignored\x00", WorktreeStatus{}},
-		{"RM target\x00?? source\nname\x00", WorktreeStatus{Staged: true, Unstaged: true}},
-		{"UU conflict\x00", WorktreeStatus{Staged: true, Unstaged: true}},
-		{" D deleted\x00", WorktreeStatus{Unstaged: true}},
+		{"RM target\x00?? source\nname\x00", WorktreeStatus{Staged: true, Unstaged: true, UnstagedCount: 1}},
+		{"UU conflict\x00", WorktreeStatus{Staged: true, Unstaged: true, UnstagedCount: 1}},
+		{" D deleted\x00", WorktreeStatus{Unstaged: true, UnstagedCount: 1}},
 	} {
 		got, err := parseWorktreeStatus(tc.input)
 		require.NoError(t, err)

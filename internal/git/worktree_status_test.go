@@ -42,14 +42,14 @@ func TestReadWorktreeStatus(t *testing.T) {
 	write("renamed\nname.txt", "changed\n")
 	write("untracked\nfile", "new\n")
 	command("config", "status.showUntrackedFiles", "no")
-	check(git.WorktreeStatus{Staged: true, Unstaged: true, Untracked: true})
+	check(git.WorktreeStatus{Staged: true, Unstaged: true, UnstagedCount: 1, Untracked: true})
 	command("add", "-A")
 	check(git.WorktreeStatus{Staged: true})
 	command("commit", "-m", "changes")
 	check(git.WorktreeStatus{})
 	write("intent-to-add", "new\n")
 	command("add", "-N", "intent-to-add")
-	check(git.WorktreeStatus{Unstaged: true})
+	check(git.WorktreeStatus{Unstaged: true, UnstagedCount: 1})
 }
 
 func TestWorktreeStatusPredicates(t *testing.T) {

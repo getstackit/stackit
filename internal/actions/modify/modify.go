@@ -52,6 +52,8 @@ type Engine interface {
 	CheckoutBranch(ctx context.Context, branch engine.Branch) error
 	IsBranchEmpty(ctx context.Context, branchName string) (bool, error)
 	StageChanges(ctx context.Context, opts git.StagingOptions) error
+	GetWorkingTreeStatus(ctx context.Context) (git.WorktreeStatus, error)
+	GetUntrackedFiles(ctx context.Context) ([]string, error)
 	Commit(ctx context.Context, opts git.CommitOptions) error
 	InteractiveRebase(ctx context.Context, onto string) error
 }
@@ -64,7 +66,8 @@ type Deps struct {
 	// RepoRoot locates the continuation state a restack conflict writes.
 	RepoRoot string
 	// Verify runs commit hooks; false passes --no-verify.
-	Verify bool
+	Verify             bool
+	PromptStageChanges actions.StagingPrompt
 }
 
 // Action performs the modify operation
@@ -95,6 +98,27 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 	targetBranchObj := eng.GetBranch(targetBranchName)
 	if err := actions.EnsureCanModifyNames(ctx, eng, deps.Here, originalBranchName, targetBranchName); err != nil {
 		return err
+	}
+
+	if !opts.InteractiveRebase {
+		if err := validation.MustNotHaveRebaseInProgress(ctx, eng).Validate(); err != nil {
+			return err
+		}
+		// Preserve message-only and author-only amendments and explicit staging flags.
+		metadataOnly := !opts.CreateCommit && (opts.Message != "" || opts.Edit || opts.ResetAuthor)
+		if deps.PromptStageChanges != nil && !metadataOnly && !opts.All && !opts.Update && !opts.Patch {
+			status, err := eng.GetWorkingTreeStatus(ctx)
+			if err != nil {
+				return fmt.Errorf("read working tree: %w", err)
+			}
+			if !status.Staged && status.HasUnstagedChanges() {
+				choice, err := actions.ChooseStaging(ctx, status, eng.GetUntrackedFiles, deps.PromptStageChanges)
+				if err != nil {
+					return err
+				}
+				opts.All, opts.Update, opts.Patch = choice.All, choice.Update, choice.Patch
+			}
+		}
 	}
 
 	// Take snapshot before modifying the repository. modify was the only
@@ -131,11 +155,6 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 	// Handle interactive rebase separately
 	if opts.InteractiveRebase {
 		return interactiveRebaseAction(ctx, deps)
-	}
-
-	// Check if rebase is in progress (only for non-interactive mode)
-	if err := validation.MustNotHaveRebaseInProgress(ctx, eng).Validate(); err != nil {
-		return err
 	}
 
 	if targetBranchName != originalBranchName {

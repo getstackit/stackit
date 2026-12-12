@@ -9,6 +9,8 @@ import (
 	"github.com/getstackit/stackit/internal/actions/modify"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
+	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/internal/term"
 )
 
 // NewModifyCmd creates the modify command
@@ -34,6 +36,7 @@ func NewModifyCmd() *cobra.Command {
 		Short:   "Modify the current branch by amending its commit or creating a new commit",
 		Long: `Modify the current branch by amending its commit or creating a new commit.
 
+In a terminal, plain modify offers staging choices when the index is empty.
 Automatically restacks descendants after the modification.
 
 Examples:
@@ -57,12 +60,18 @@ Examples:
 				noEditFlag := noEdit || !edit
 
 				// Run modify action
-				return modify.Action(ctx.Context, modify.Deps{
+				deps := modify.Deps{
 					Engine:       ctx.Engine,
 					MutationDeps: actiondeps.Mutation(ctx),
 					RepoRoot:     ctx.RepoRoot,
 					Verify:       ctx.Verify,
-				}, modify.Options{
+				}
+				if term.IsInteractive() {
+					deps.PromptStageChanges = func(tracked, untracked int) (git.StagingOptions, error) {
+						return promptStaging(tracked, untracked, false)
+					}
+				}
+				return modify.Action(ctx.Context, deps, modify.Options{
 					All:               all,
 					Update:            update,
 					Patch:             patch,

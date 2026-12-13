@@ -1,6 +1,8 @@
 package cli_test
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -317,4 +319,50 @@ func TestConfigRejectsSpecialKeys(t *testing.T) {
 		require.Error(t, err, args)
 		require.Contains(t, out, "unknown configuration key")
 	}
+}
+
+func TestConfigOverviews(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInProcess(true)
+	team := []byte(`undo:
+  enabled: false
+maxConcurrency: 0
+submit:
+  labels: [shared]
+  reviewers: [alice]
+trunks: [develop]
+`)
+	require.NoError(t, os.WriteFile(filepath.Join(s.Scene.Dir, config.ProjectConfigFileName), team, 0600))
+	s.RunCli("config", "set", "submit.labels.add", "local")
+	s.RunCli("config", "set", "undo.enabled", "true")
+
+	list, err := s.RunCliAndGetOutput("config", "--list")
+	require.NoError(t, err)
+	show, err := s.RunCliAndGetOutput("config", "show")
+	require.NoError(t, err)
+	for _, opt := range config.Options {
+		if key := opt.CLIKey(); key != "" {
+			require.Contains(t, list, key+":")
+			require.Contains(t, show, "  "+key+" ")
+		}
+	}
+	require.Contains(t, list, "trunks: develop")
+	require.Contains(t, list, "submit.labels: local, shared")
+	require.Contains(t, list, "ci.command: (not set)")
+	require.NotContains(t, list, "hooks.")
+	require.NotContains(t, show, "hooks.post-worktree-create")
+	compact := strings.Join(strings.Fields(show), " ")
+	require.Contains(t, compact, "maxConcurrency = 0 (team)")
+	require.Contains(t, compact, "undo.enabled = true (personal)")
+	require.Contains(t, compact, "submit.labels = local, shared (personal)")
+	require.Contains(t, compact, "submit.reviewers = alice (team)")
+	require.Contains(t, compact, "ci.command = (not set) (default)")
+	require.Contains(t, compact, "hooks.approved = (not set) (default)")
+
+	s.RunCli("config", "reset")
+	show, err = s.RunCliAndGetOutput("config", "show")
+	require.NoError(t, err)
+	compact = strings.Join(strings.Fields(show), " ")
+	require.Contains(t, compact, "undo.enabled = false (team)")
+	require.Contains(t, compact, "submit.labels = shared (team)")
 }

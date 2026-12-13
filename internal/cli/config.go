@@ -3,11 +3,8 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -17,7 +14,6 @@ import (
 	"github.com/getstackit/stackit/internal/term"
 	"github.com/getstackit/stackit/internal/tui"
 	configtui "github.com/getstackit/stackit/internal/tui/config"
-	"github.com/getstackit/stackit/internal/tui/style"
 )
 
 const (
@@ -257,17 +253,12 @@ layered configuration system:
   - default:  Built-in default value`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cwd, _ := cmd.Flags().GetString("cwd")
-			runner := git.NewRunner(nil)
-			if cwd != "" {
-				runner = git.NewRunnerWithPath(cwd, nil)
-			}
-			repoRoot, err := runner.DiscoverRepoRoot()
+			cfg, err := loadCommandConfig(cmd)
 			if err != nil {
-				return fmt.Errorf("not a git repository: %w", err)
+				return err
 			}
-
-			return showConfigWithSources(repoRoot, cmd.OutOrStdout())
+			showConfigWithSources(cfg, cmd.OutOrStdout())
+			return nil
 		},
 	}
 
@@ -374,245 +365,4 @@ If .stackit.yaml already exists, use --force to overwrite it.`,
 
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "Overwrite existing .stackit.yaml")
 	return cmd
-}
-
-// configSource represents where a config value comes from
-type configSource string
-
-const (
-	sourcePersonal configSource = "personal"
-	sourceTeam     configSource = "team"
-	sourceDefault  configSource = "default"
-)
-
-// showConfigWithSources displays all config values with their sources
-func showConfigWithSources(repoRoot string, w io.Writer) error {
-	// Load both git config and project config separately to determine sources
-	store := git.NewConfigStore(repoRoot)
-	projectCfg, _ := config.LoadProjectConfig(repoRoot)
-
-	// Helper to format value and source
-	formatLine := func(key, value string, source configSource) {
-		sourceColor := style.ColorDim(fmt.Sprintf("(%s)", source))
-		_, _ = fmt.Fprintf(w, "  %-20s = %-30s %s\n", key, value, sourceColor)
-	}
-
-	// Helper to determine source for string values
-	getStringSource := func(gitKey string, hasProject bool) configSource {
-		if val, _ := store.Get(gitKey); val != "" {
-			return sourcePersonal
-		}
-		if hasProject {
-			return sourceTeam
-		}
-		return sourceDefault
-	}
-
-	// Helper to determine source for bool values
-	getBoolSource := func(gitKey string, hasProject bool) configSource {
-		if store.Exists(gitKey) {
-			return sourcePersonal
-		}
-		if hasProject {
-			return sourceTeam
-		}
-		return sourceDefault
-	}
-
-	// Helper to determine source for int values
-	getIntSource := func(gitKey string, hasProject bool) configSource {
-		if store.Exists(gitKey) {
-			return sourcePersonal
-		}
-		if hasProject {
-			return sourceTeam
-		}
-		return sourceDefault
-	}
-
-	// Load config to get effective values
-	cfg, err := config.LoadConfig(repoRoot)
-	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
-	}
-
-	_, _ = fmt.Fprintln(w, "Configuration values with sources:")
-	_, _ = fmt.Fprintln(w, "")
-
-	// trunk
-	trunkSource := getStringSource(config.KeyTrunk, projectCfg != nil && projectCfg.HasTrunk())
-	formatLine("trunk", cfg.Trunk(), trunkSource)
-
-	// additional trunks (merged from git config and project config)
-	allTrunks := cfg.AllTrunks()
-	if len(allTrunks) > 1 {
-		additionalTrunks := allTrunks[1:] // Skip primary trunk
-		// Determine source - if any are in git config, mark as personal; if in project, mark as team
-		trunksFromGit, _ := store.GetAll(config.KeyTrunks)
-		var trunksSource configSource
-		switch {
-		case len(trunksFromGit) > 0:
-			trunksSource = sourcePersonal
-		case projectCfg != nil && projectCfg.HasTrunks():
-			trunksSource = sourceTeam
-		default:
-			trunksSource = sourceDefault
-		}
-		formatLine("trunks", strings.Join(additionalTrunks, ", "), trunksSource)
-	}
-
-	// branch.pattern
-	patternSource := getStringSource(config.KeyBranchPattern, projectCfg != nil && projectCfg.HasBranchPattern())
-	formatLine("branch.pattern", cfg.BranchNamePattern(), patternSource)
-
-	// stack.shape
-	stackShapeSource := getStringSource(config.KeyStackShape, projectCfg != nil && projectCfg.HasStackShape())
-	formatLine(config.YAMLPathStackShape, cfg.StackShape(), stackShapeSource)
-
-	// submit.footer
-	footerSource := getBoolSource(config.KeySubmitFooter, projectCfg != nil && projectCfg.HasSubmitFooter())
-	formatLine("submit.footer", strconv.FormatBool(cfg.SubmitFooter()), footerSource)
-
-	// submit.draft
-	draftSource := getBoolSource(config.KeySubmitDraft, projectCfg != nil && projectCfg.HasSubmitDraft())
-	formatLine("submit.draft", strconv.FormatBool(cfg.SubmitDraft()), draftSource)
-
-	// github.stack
-	githubStackSource := getBoolSource(config.KeyGitHubStack, projectCfg != nil && projectCfg.HasGitHubStack())
-	formatLine(config.YAMLPathGitHubStack, strconv.FormatBool(cfg.GitHubStack()), githubStackSource)
-
-	// submit.web
-	webSource := getStringSource(config.KeySubmitWeb, projectCfg != nil && projectCfg.HasSubmitWeb())
-	formatLine("submit.web", cfg.SubmitWeb(), webSource)
-
-	// submit.labels
-	labels := cfg.SubmitLabels()
-	labelsValue := valueNotSet
-	if len(labels) > 0 {
-		labelsValue = strings.Join(labels, ", ")
-	}
-	labelsFromGit, _ := store.GetAll(config.KeySubmitLabels)
-	var labelsSource configSource
-	switch {
-	case len(labelsFromGit) > 0:
-		labelsSource = sourcePersonal
-	case projectCfg != nil && projectCfg.HasSubmitLabels():
-		labelsSource = sourceTeam
-	default:
-		labelsSource = sourceDefault
-	}
-	formatLine("submit.labels", labelsValue, labelsSource)
-
-	// submit.reviewers
-	reviewers := cfg.SubmitReviewers()
-	reviewersValue := valueNotSet
-	if len(reviewers) > 0 {
-		reviewersValue = strings.Join(reviewers, ", ")
-	}
-	reviewersFromGit, _ := store.GetAll(config.KeySubmitReviewers)
-	var reviewersSource configSource
-	switch {
-	case len(reviewersFromGit) > 0:
-		reviewersSource = sourcePersonal
-	case projectCfg != nil && projectCfg.HasSubmitReviewers():
-		reviewersSource = sourceTeam
-	default:
-		reviewersSource = sourceDefault
-	}
-	formatLine("submit.reviewers", reviewersValue, reviewersSource)
-
-	// submit.assignees
-	assignees := cfg.SubmitAssignees()
-	assigneesValue := valueNotSet
-	if len(assignees) > 0 {
-		assigneesValue = strings.Join(assignees, ", ")
-	}
-	assigneesFromGit, _ := store.GetAll(config.KeySubmitAssignees)
-	var assigneesSource configSource
-	switch {
-	case len(assigneesFromGit) > 0:
-		assigneesSource = sourcePersonal
-	case projectCfg != nil && projectCfg.HasSubmitAssignees():
-		assigneesSource = sourceTeam
-	default:
-		assigneesSource = sourceDefault
-	}
-	formatLine("submit.assignees", assigneesValue, assigneesSource)
-
-	// merge.method
-	mergeMethod := string(cfg.MergeMethod())
-	if mergeMethod == "" {
-		mergeMethod = valueNotSet
-	}
-	mergeSource := getStringSource(config.KeyMergeMethod, projectCfg != nil && projectCfg.HasMergeMethod())
-	formatLine(config.YAMLPathMergeMethod, mergeMethod, mergeSource)
-
-	// ci.command
-	ciCmd := cfg.CICommand()
-	if ciCmd == "" {
-		ciCmd = valueNotSet
-	}
-	ciCmdSource := getStringSource(config.KeyCICommand, projectCfg != nil && projectCfg.HasCICommand())
-	formatLine(config.YAMLPathCICommand, ciCmd, ciCmdSource)
-
-	// ci.timeout
-	ciTimeoutSource := getIntSource(config.KeyCITimeout, projectCfg != nil && projectCfg.HasCITimeout())
-	formatLine("ci.timeout", strconv.Itoa(cfg.CITimeout()), ciTimeoutSource)
-
-	// undo.depth
-	undoSource := getIntSource(config.KeyUndoDepth, projectCfg != nil && projectCfg.HasUndoDepth())
-	formatLine("undo.depth", strconv.Itoa(cfg.UndoStackDepth()), undoSource)
-
-	// undo.enabled
-	undoEnabledSource := getBoolSource(config.KeyUndoEnabled, projectCfg != nil && projectCfg.HasUndoEnabled())
-	formatLine("undo.enabled", strconv.FormatBool(cfg.UndoEnabled()), undoEnabledSource)
-
-	// worktree.basePath
-	basePath := cfg.WorktreeBasePath()
-	if basePath == "" {
-		basePath = valueNotSet
-	}
-	basePathSource := getStringSource(config.KeyWorktreeBasePath, projectCfg != nil && projectCfg.HasWorktreeBasePath())
-	formatLine(config.YAMLPathWorktreeBasePath, basePath, basePathSource)
-
-	// worktree.autoClean
-	autoCleanSource := getBoolSource(config.KeyWorktreeAutoClean, projectCfg != nil && projectCfg.HasWorktreeAutoClean())
-	formatLine("worktree.autoClean", strconv.FormatBool(cfg.WorktreeAutoClean()), autoCleanSource)
-
-	// split.hunkSelector
-	hunkSource := getStringSource(config.KeySplitHunkSelector, projectCfg != nil && projectCfg.HasSplitHunkSelector())
-	formatLine("split.hunkSelector", cfg.SplitHunkSelector(), hunkSource)
-
-	// maxConcurrency
-	maxConcurrencySource := getIntSource(config.KeyMaxConcurrency, projectCfg != nil && projectCfg.HasMaxConcurrency())
-	formatLine("maxConcurrency", strconv.Itoa(cfg.MaxConcurrency()), maxConcurrencySource)
-
-	// navigation.when
-	navWhenSource := getStringSource(config.KeyNavigationWhen, projectCfg != nil && projectCfg.HasNavigationWhen())
-	formatLine("navigation.when", cfg.NavigationWhen(), navWhenSource)
-
-	// navigation.marker
-	navMarkerSource := getStringSource(config.KeyNavigationMarker, projectCfg != nil && projectCfg.HasNavigationMarker())
-	formatLine("navigation.marker", cfg.NavigationMarker(), navMarkerSource)
-
-	// navigation.location
-	navLocationSource := getStringSource(config.KeyNavigationLocation, projectCfg != nil && projectCfg.HasNavigationLocation())
-	formatLine("navigation.location", cfg.NavigationLocation(), navLocationSource)
-
-	// navigation.showMerged
-	navShowMergedSource := getBoolSource(config.KeyNavigationShowMerged, projectCfg != nil && projectCfg.HasNavigationShowMerged())
-	formatLine("navigation.showMerged", strconv.FormatBool(cfg.NavigationShowMerged()), navShowMergedSource)
-
-	// approved hooks (personal only, no team fallback)
-	approvedHooks := cfg.ApprovedHooks(config.PhasePostWorktreeCreate)
-	if len(approvedHooks) > 0 {
-		formatLine("hooks.approved", strings.Join(approvedHooks, ", "), sourcePersonal)
-	} else {
-		formatLine("hooks.approved", valueNotSet, sourceDefault)
-	}
-
-	_, _ = fmt.Fprintln(w, "")
-	_, _ = fmt.Fprintln(w, "Sources: personal = .git/config, team = .stackit.yaml, default = built-in")
-
-	return nil
 }

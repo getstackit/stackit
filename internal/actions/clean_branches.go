@@ -12,6 +12,7 @@ import (
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
+	worktreeutil "github.com/getstackit/stackit/internal/worktree"
 )
 
 // CleanBranchesDeps are the collaborators branch cleanup needs.
@@ -675,11 +676,11 @@ func inspectDeletionCheckout(ctx context.Context, name string, worktrees git.Wor
 	if dirty {
 		return "", fmt.Errorf("worktree %s has uncommitted changes", path)
 	}
-	return "", nil
+	return path, worktreeutil.CheckAutomaticRemoval(ctx, eng, path)
 }
 
 func removeWorktreeIfCheckedOut(ctx context.Context, branchName string, worktrees git.WorktreeList, eng engine.Engine, out output.Output) (engine.WorktreePath, error) {
-	worktreePath, err := deletionCheckout(branchName, worktrees, eng, out)
+	worktreePath, err := inspectDeletionCheckout(ctx, branchName, worktrees, eng, out)
 	if err != nil || worktreePath == "" {
 		return "", err
 	}

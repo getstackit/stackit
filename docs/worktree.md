@@ -91,7 +91,12 @@ include secrets only when every managed worktree is allowed to receive them.
 
 ### Warm-started files are not backed up
 
-Warm-started files are ignored by Git, so nothing else has a copy of them.
+Automatic sync cleanup keeps a linked checkout or empty managed worktree
+if it contains ignored files. This includes warm-started files such as
+`.env` and generated build artifacts. Move files you want to keep outside the
+checkout and clear disposable artifacts before retrying sync.
+
+Git does not back up ignored files.
 `worktree remove` and `worktree prune` delete the worktree directory and
 everything in it, including every warm-started file — a `.env` you edited in
 that worktree is gone with it, with no Git history to recover it from.

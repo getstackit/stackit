@@ -86,7 +86,7 @@ func cleanOrphanedWorktrees(ctx context.Context, deps Deps, dirtyAnchors dirtyAn
 
 		deps.Out.Info("Removing empty worktree %s", wt.AnchorBranch)
 
-		_, removeErr := worktreeutil.RemovePath(ctx, deps.Engine, wt.Path, worktreeutil.RemovalRespectChanges)
+		_, removeErr := worktreeutil.RemovePath(ctx, deps.Engine, wt.Path, worktreeutil.RemovalAutomatic)
 		if removeErr != nil {
 			result.Errors = append(result.Errors,
 				"failed to remove worktree at "+wt.Path.String()+": "+removeErr.Error())

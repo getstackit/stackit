@@ -32,6 +32,9 @@ def flags(section):
 def format_help(raw):
     description, _, usage = raw.partition("\nUsage:\n")
     usage, _, options = usage.partition("\nFlags:\n")
+    # Cobra prints Command.Example after usage. Some commands also include
+    # a hand-written Examples section in their long description.
+    usage, _, command_examples = usage.partition("\nExamples:\n")
     usage = usage.split("\n\n")[0].strip()
     options = options.partition("\nGlobal Flags:")[0]
     body, _, examples = description.partition("\nExamples:\n")
@@ -42,8 +45,9 @@ def format_help(raw):
             parts.append(f"```text\n{paragraph}\n```")
         else:
             parts.append(escape(paragraph, quote=False))
-    if examples:
-        parts.append("```bash\n" + re.sub("^  ", "", examples.rstrip(), flags=re.M) + "\n```")
+    for block in (examples, command_examples):
+        if block:
+            parts.append("```bash\n" + re.sub("^  ", "", block.rstrip(), flags=re.M) + "\n```")
     if options:
         parts.extend(["**Flags**", flags(options)])
     return "\n\n".join(parts)

@@ -34,6 +34,18 @@ for url in urls:
             if [n.get("content") for n in nodes] != [title]:
                 errors.append(f"{url} inconsistent {prop}")
     json.loads(doc.findtext(".//script[@type='application/ld+json']"))
+    if url in {base + "cli/sync/", base + "cli/restack/"}:
+        # Only check generated examples. The prose above also shows these flags.
+        examples = []
+        in_usage = False
+        for node in doc.iter():
+            if node.tag == "h2":
+                in_usage = node.get("id") == "usage-and-flags"
+            if in_usage and node.tag == "pre":
+                examples.append("".join(node.itertext()))
+        for flag in ("--all-stacks", "--verbose"):
+            if not any(flag in block for block in examples):
+                errors.append(f"{url} missing generated example for {flag}")
     for video in doc.iter("video"):
         for key in ("src", "poster"):
             asset = urljoin(url, video.get(key, ""))

@@ -76,7 +76,10 @@ If trunk cannot be fast-forwarded to match remote, overwrites trunk with the rem
 				// Create runner (manages terminal state) and handler (processes events)
 				runCtx, cancel := context.WithCancel(ctx.Context)
 				defer cancel()
-				runner, handler := newSyncUI(ctx.Output, ctx.Logger, cancel, SyncUIOptions{Verbose: verbose, BranchNames: ctx.Engine.AllBranches().Names()})
+				runner, handler := newSyncUI(ctx.Output, ctx.Logger, cancel, SyncUIOptions{
+					Verbose: verbose, BranchNames: ctx.Engine.AllBranches().Names(),
+					CurrentBranch: ctx.Engine.CurrentBranchName(ctx.Context),
+				})
 				defer runner.Cleanup()
 
 				// Run sync action with handler

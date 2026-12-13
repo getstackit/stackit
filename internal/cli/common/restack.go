@@ -171,7 +171,12 @@ func WithResolveHints(line string, conflicts []string, indent string) string {
 
 // FormatRestackResolveHint renders the follow-up command for a conflicted branch.
 func FormatRestackResolveHint(branch string) string {
-	return fmt.Sprintf("Run %s to resolve and continue", style.ColorCyan("st restack --branch "+branchArgument(branch)))
+	return fmt.Sprintf("Run %s to resolve and continue", FormatRestackCommand(branch))
+}
+
+// FormatRestackCommand renders a copyable recovery command for a conflicted branch.
+func FormatRestackCommand(branch string) string {
+	return style.ColorCyan("st restack --branch " + branchArgument(branch))
 }
 
 // WorktreeHints groups branches held by the same checkout. The user may

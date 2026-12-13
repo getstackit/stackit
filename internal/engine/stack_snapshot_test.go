@@ -10,6 +10,10 @@ import (
 	"github.com/getstackit/stackit/internal/git"
 )
 
+// Generation identifies the branch list and metadata version within one
+// engine. It does not version HEAD or the contents of Git refs.
+func (s *StackSnapshot) Generation() uint64 { return s.generation }
+
 func TestStackSnapshot(t *testing.T) {
 	t.Parallel()
 	input := []BranchSnapshot{
@@ -59,15 +63,14 @@ func TestStackSnapshotCycles(t *testing.T) {
 		{Name: "main"},
 		{Name: "valid", Parent: "main"},
 	}, SortStrategySmart)
-	s.CyclicBranches()[0] = "changed"
-	require.Equal(t, BranchNames{"a", "b", "c", "self"}, s.CyclicBranches())
 	require.Equal(t, BranchNames{"b", "child"}, s.Subtree("b"))
 	require.Empty(t, s.StackRoot("child"))
 	require.Equal(t, "b", s.ComponentRoot("child"))
 	require.Equal(t, "missing", s.ComponentRoot("missing"))
 	require.Equal(t, "valid", s.StackRoot("valid"))
-	for _, name := range s.CyclicBranches() {
-		b, _ := s.Branch(name)
+	for _, name := range []string{"a", "b", "c", "self"} {
+		b, ok := s.Branch(name)
+		require.True(t, ok)
 		require.Empty(t, b.Parent)
 		require.Zero(t, b.Depth)
 	}

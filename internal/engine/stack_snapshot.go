@@ -70,7 +70,6 @@ type StackSnapshot struct {
 	names      BranchNames
 	nodes      map[string]*snapshotNode
 	top        BranchNames
-	cyclic     BranchNames
 }
 
 // NewStackSnapshot builds a view from values in branch-list order. Depth and
@@ -124,7 +123,6 @@ func (s *StackSnapshot) indexParents() {
 		}
 		if b != nil && b.visit == visiting {
 			for _, member := range slices.Backward(path) {
-				s.cyclic = append(s.cyclic, member.Name)
 				member.Parent = ""
 				if member == b {
 					break
@@ -136,7 +134,6 @@ func (s *StackSnapshot) indexParents() {
 			child.visit = indexed
 		}
 	}
-	slices.Sort(s.cyclic)
 	slices.Sort(s.top)
 }
 
@@ -223,10 +220,6 @@ func (s *StackSnapshot) PRBase(name string) string {
 	return s.trunk
 }
 
-// Generation identifies the branch list and metadata version within one
-// engine. It does not version HEAD or the contents of Git refs.
-func (s *StackSnapshot) Generation() uint64 { return s.generation }
-
 // TrunkName returns the configured trunk.
 func (s *StackSnapshot) TrunkName() string { return s.trunk }
 
@@ -274,9 +267,6 @@ func (s *StackSnapshot) ComponentRoot(name string) string {
 	}
 	return name
 }
-
-// CyclicBranches returns the sorted names whose cyclic parent edges were ignored.
-func (s *StackSnapshot) CyclicBranches() BranchNames { return s.cyclic.Clone() }
 
 // Subtree returns root and its descendants in depth-first order.
 func (s *StackSnapshot) Subtree(root string) BranchNames {

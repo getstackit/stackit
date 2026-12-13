@@ -117,6 +117,9 @@ func (p *planPrinter) SetStack(stack submit.StackSnapshot) {
 	p.nameWidth = 0
 	p.names = style.NewBranchNameResolver(stack.Branches...)
 	p.names.Observe(stack.TrunkBranch)
+	for _, base := range p.parents {
+		p.names.Observe(base)
+	}
 
 	for _, name := range stack.Branches {
 		if w := lipgloss.Width(p.decoratedName(name)); w > p.nameWidth {
@@ -156,6 +159,9 @@ func (p *planPrinter) decoratedName(branchName string) string {
 func (p *planPrinter) AddLine(ev submit.BranchPlanEvent) {
 	if ev.IsCurrent {
 		p.current = ev.BranchName
+	}
+	if p.names != nil {
+		p.names.Observe(ev.Base, ev.PreviousBase)
 	}
 	p.events = append(p.events, ev)
 }
@@ -281,7 +287,8 @@ func (p *planPrinter) printActiveLine(ev submit.BranchPlanEvent) {
 	if ev.PRNumber != nil {
 		action = fmt.Sprintf("%s %s", action, style.ColorYellow(fmt.Sprintf("#%d", *ev.PRNumber)))
 	}
-	line := fmt.Sprintf("%s%s → %s", marker, name, colorAction(ev.Action, action))
+	line := fmt.Sprintf("%s%s → %s  %s", marker, name, p.planBase(ev), colorAction(ev.Action, action))
+	line += p.planDetails(ev)
 	if ev.Empty {
 		line += " " + style.ColorDim("(empty)")
 	}
@@ -294,14 +301,18 @@ func (p *planPrinter) printSkippedName(ev submit.BranchPlanEvent) {
 	if ev.IsCurrent {
 		marker = style.ColorGreen("● ")
 	}
-	p.out.Info("%s%s", marker, p.pad(p.decoratedName(ev.BranchName), nameStyleDim, ev.IsCurrent))
+	name := p.pad(p.decoratedName(ev.BranchName), nameStyleDim, ev.IsCurrent)
+	if ev.PRNumber != nil {
+		name += style.ColorDim(fmt.Sprintf("  #%d", *ev.PRNumber))
+	}
+	p.out.Info("%s%s", marker, name)
 }
 
 // printSoloLine renders the plan for a single branch as "name → base action",
 // without the stack header — there is no stack to frame.
 func (p *planPrinter) printSoloLine(ev submit.BranchPlanEvent) {
 	name := p.decoratedName(ev.BranchName)
-	base := p.soloBase(ev.BranchName)
+	base := p.planBase(ev)
 
 	if ev.Skipped {
 		p.out.Info("%s → %s %s",
@@ -316,6 +327,7 @@ func (p *planPrinter) printSoloLine(ev submit.BranchPlanEvent) {
 		action = fmt.Sprintf("%s %s", action, style.ColorYellow(fmt.Sprintf("#%d", *ev.PRNumber)))
 	}
 	line := fmt.Sprintf("%s → %s  %s", style.ColorBranchNamePlain(name, style.BranchStyleOpts{IsCurrent: ev.IsCurrent}), style.ColorBranchNameWithTrunk(base, style.BranchStyleOpts{IsTrunk: base == p.trunk}), colorAction(ev.Action, action))
+	line += p.planDetails(ev)
 	if ev.Empty {
 		line += " " + style.ColorDim("(empty)")
 	}
@@ -323,10 +335,22 @@ func (p *planPrinter) printSoloLine(ev submit.BranchPlanEvent) {
 	p.printRegenerated(ev)
 }
 
-// soloBase is the display name of the branch's parent (its PR base), falling
-// back to the trunk name.
-func (p *planPrinter) soloBase(branchName string) string {
-	if parent := p.parents[branchName]; parent != "" {
+func (p *planPrinter) planDetails(ev submit.BranchPlanEvent) string {
+	if ev.Draft {
+		return " (draft)"
+	}
+	if ev.PreviousBase != "" && ev.Base != "" && ev.PreviousBase != ev.Base {
+		return " (base was " + p.name(ev.PreviousBase) + ")"
+	}
+	return ""
+}
+
+// Prefer the target resolved during planning over the pre-restack snapshot.
+func (p *planPrinter) planBase(ev submit.BranchPlanEvent) string {
+	if ev.Base != "" {
+		return p.name(ev.Base)
+	}
+	if parent := p.parents[ev.BranchName]; parent != "" {
 		return p.name(parent)
 	}
 	if p.trunk != "" {

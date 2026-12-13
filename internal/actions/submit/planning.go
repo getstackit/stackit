@@ -132,14 +132,21 @@ func prepareBranchesForSubmit(ctx context.Context, deps Deps, branches engine.Br
 		if opts.regenerate() && (opts.DryRun || opts.Confirm) {
 			regenerated = &PRContentPreview{Title: metadata.Title, Body: metadata.Body}
 		}
+		previousBase := ""
+		if action == engine.SubmitActionUpdate && status.PRInfo != nil {
+			previousBase = status.PRInfo.Base()
+		}
 		handler.OnEvent(BranchPlanEvent{
-			Regenerated: regenerated,
-			BranchName:  branchName,
-			Action:      action,
-			PRNumber:    prNumber,
-			IsCurrent:   isCurrent,
-			Empty:       empty[branchName],
-			Skipped:     false,
+			Base:         parentBranchName,
+			PreviousBase: previousBase,
+			Draft:        action == engine.SubmitActionCreate && metadata.IsDraft,
+			Regenerated:  regenerated,
+			BranchName:   branchName,
+			Action:       action,
+			PRNumber:     prNumber,
+			IsCurrent:    isCurrent,
+			Empty:        empty[branchName],
+			Skipped:      false,
 		})
 
 		submissionInfos = append(submissionInfos, submissionInfo)

@@ -30,8 +30,8 @@ func TestSubmitCommand(t *testing.T) {
 		expected := testhelpers.NormalizeOutput(`
 Submit plan → main
 Will submit (2)
-  branch-a → create (empty)
-● branch-b → create (empty)
+  branch-a → main  create (draft) (empty)
+● branch-b → branch-a  create (draft) (empty)
 Dry run complete
 `)
 		output := runCliCommandSuccess(t, scene.Dir, "submit", "--dry-run", "--no-edit", "--draft", "--no-interactive")
@@ -45,9 +45,9 @@ Dry run complete
 		expectedStack := testhelpers.NormalizeOutput(`
 Submit plan → main
 Will submit (3)
-  branch-a → create (empty)
-● branch-b → create (empty)
-  branch-c → create (empty)
+  branch-a → main  create (draft) (empty)
+● branch-b → branch-a  create (draft) (empty)
+  branch-c → branch-b  create (draft) (empty)
 Dry run complete
 `)
 		require.Equal(t, expectedStack, testhelpers.NormalizeOutput(output))
@@ -115,7 +115,7 @@ Dry run complete
 		// submit" header.
 		output := runCliCommandSuccess(t, scene.Dir, "submit", "--dry-run", "--no-edit", "--draft", "--no-interactive")
 		expected := testhelpers.NormalizeOutput(`
-solo-branch → main  create (empty)
+solo-branch → main  create (draft) (empty)
 Dry run complete
 `)
 		require.Equal(t, expected, testhelpers.NormalizeOutput(output))

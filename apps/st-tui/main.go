@@ -63,7 +63,11 @@ func runSubmitScenario(out output.Output, name string, delay time.Duration) {
 		printUsage(os.Stderr)
 		os.Exit(2)
 	}
-	handler, stop := stack.NewSubmitUI(out, output.NewNullLogger(), stack.SubmitCompact)
+	verbosity := stack.SubmitCompact
+	if name == "ss-dry-run" {
+		verbosity = stack.SubmitVerbose
+	}
+	handler, stop := stack.NewSubmitUI(out, output.NewNullLogger(), verbosity)
 	defer stop()
 	scenario.Replay(handler, delay)
 }

@@ -72,14 +72,17 @@ type PRContentPreview struct {
 
 // BranchPlanEvent indicates what will happen to each branch.
 type BranchPlanEvent struct {
-	Regenerated *PRContentPreview // present for regeneration dry runs
-	BranchName  string
-	Action      engine.SubmitAction
-	PRNumber    *git.PRNumber // existing PR number for updates, nil for creates
-	IsCurrent   bool
-	Empty       bool // branch has no commits relative to its parent
-	Skipped     bool
-	SkipReason  string
+	Base         string            // resolved submit target, excluding worktree anchors
+	PreviousBase string            // last known base of an existing PR
+	Draft        bool              // creating as a draft
+	Regenerated  *PRContentPreview // present for regeneration dry runs
+	BranchName   string
+	Action       engine.SubmitAction
+	PRNumber     *git.PRNumber // existing PR number for updates, nil for creates
+	IsCurrent    bool
+	Empty        bool // branch has no commits relative to its parent
+	Skipped      bool
+	SkipReason   string
 }
 
 func (BranchPlanEvent) submitEvent() {}

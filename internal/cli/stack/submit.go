@@ -15,6 +15,7 @@ import (
 	"github.com/getstackit/stackit/internal/cli/common"
 	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/output"
 )
 
 type submitFlags struct {
@@ -150,12 +151,14 @@ func executeSubmit(cmd *cobra.Command, f *submitFlags) error {
 
 		if f.jsonOutput {
 			cmd.SilenceErrors = true
-			jsonHandler := submit.NewJSONHandler()
-			err := submit.Action(ctx.Context, common.SubmitDeps(ctx), opts, jsonHandler)
-			if err != nil {
-				jsonHandler.SetError(err)
-			}
-			data, marshalErr := json.MarshalIndent(jsonHandler.Result, "", "  ")
+			// Keep stdout a single document. Pruned branches carry their
+			// reason in the result instead of a human warning before the JSON.
+			deps := common.SubmitDeps(ctx)
+			deps.Out = output.NewNullOutput()
+			deps.Restack.Out = deps.Out
+			deps.PRSync.Log = deps.Out
+			result, err := submit.Run(ctx.Context, deps, opts, nil)
+			data, marshalErr := json.MarshalIndent(result, "", "  ")
 			if marshalErr != nil {
 				return fmt.Errorf("failed to marshal JSON: %w", marshalErr)
 			}

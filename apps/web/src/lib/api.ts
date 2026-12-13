@@ -291,6 +291,8 @@ export interface FeedEvent {
 // --- Mutation Types ---
 
 export interface SubmitResponse {
+  outcome?: "complete" | "up-to-date" | "dry-run" | "canceled" | "nothing-to-submit" | "on-trunk" | "failed";
+  githubStackSkips?: string[];
   success: boolean;
   message: string;
   branches?: {
@@ -298,6 +300,8 @@ export interface SubmitResponse {
     status: string;
     url?: string;
     error?: string;
+    skipReason?: string;
+    warnings?: string[];
   }[];
 }
 

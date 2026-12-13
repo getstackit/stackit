@@ -101,7 +101,15 @@ func TestSubmitPendingIsClearedPerBranch(t *testing.T) {
 	s.Rebuild()
 	config.FailRequests(fmt.Sprintf("PATCH /repos/%s/%s/pulls/%d", owner, repo, prNumbers["B"]), errors.New("boom"))
 
-	require.Error(t, submit.Action(s.Context.Context, submit.DepsFrom(s.Context), opts, &noopHandler{}))
+	result, err := submit.Run(s.Context.Context, submit.DepsFrom(s.Context), opts, nil)
+	require.Error(t, err)
+	require.False(t, result.Success())
+	require.Equal(t, submit.OutcomeFailed, result.Outcome)
+	require.Equal(t, []string{"A"}, result.Submitted())
+	require.Len(t, result.Branches, 2)
+	require.Equal(t, "B", result.Branches[1].Branch)
+	require.Equal(t, "error", result.Branches[1].Status)
+	require.NotEmpty(t, result.Branches[1].Error)
 
 	pending := func(branch string) bool {
 		t.Helper()

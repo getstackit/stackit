@@ -63,11 +63,11 @@ func TestRegeneratePlanningAndEmptyBody(t *testing.T) {
 	s.Context.Engine, s.Context.GitHubClient = eng, client
 	branches := engine.BranchesOf(branch)
 
-	ordinary, err := prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{NoEdit: true}, "feature", nil, nil, NewJSONHandler())
+	ordinary, err := prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{NoEdit: true}, "feature", nil, nil, newSubmission(nil))
 	require.NoError(t, err)
 	require.Empty(t, ordinary, "unchanged PRs are normally skipped")
 
-	handler := NewJSONHandler()
+	handler := newSubmission(nil)
 	preview, err := prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{Text: PRTextRegenerate, NoEdit: true, DryRun: true}, "feature", nil, nil, handler)
 	require.NoError(t, err)
 	require.Len(t, preview, 1, "regeneration must include unchanged PRs")
@@ -79,25 +79,25 @@ func TestRegeneratePlanningAndEmptyBody(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, old.Title(), stored.Title())
 	require.Equal(t, old.Body(), stored.Body())
-	require.Equal(t, &PRContentPreview{Title: "feat: replacement", Body: ""}, handler.Result.Branches[0].Regenerated)
+	require.Equal(t, &PRContentPreview{Title: "feat: replacement", Body: ""}, handler.result.Branches[0].Regenerated)
 
-	confirmHandler := NewJSONHandler()
+	confirmHandler := newSubmission(nil)
 	_, err = prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{Text: PRTextRegenerate, NoEdit: true, Confirm: true}, "feature", nil, nil, confirmHandler)
 	require.NoError(t, err)
-	require.NotNil(t, confirmHandler.Result.Branches[0].Regenerated, "--confirm must show the replacement text it asks about")
+	require.NotNil(t, confirmHandler.result.Branches[0].Regenerated, "--confirm must show the replacement text it asks about")
 
-	planned, err := prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{Text: PRTextRegenerate, NoEdit: true}, "feature", nil, nil, NewJSONHandler())
+	planned, err := prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{Text: PRTextRegenerate, NoEdit: true}, "feature", nil, nil, newSubmission(nil))
 	require.NoError(t, err)
 	require.Len(t, planned, 1)
 	require.Equal(t, 2, eng.writes, "both non-dry-run plans save the prepared text")
-	_, err = updatePullRequestQuiet(s.Context.Context, DepsFrom(s.Context), planned[0], Options{Text: PRTextRegenerate}, NewJSONHandler())
+	_, err = updatePullRequestQuiet(s.Context.Context, DepsFrom(s.Context), planned[0], Options{Text: PRTextRegenerate}, newSubmission(nil))
 	require.NoError(t, err)
 	require.NotNil(t, client.update.Body, "an empty regenerated body must clear the old description")
 	require.Empty(t, *client.update.Body)
 	require.Equal(t, "feat: replacement", *client.update.Title)
 	require.Nil(t, client.update.Draft)
 
-	_, err = updatePullRequestQuiet(s.Context.Context, DepsFrom(s.Context), planned[0], Options{}, NewJSONHandler())
+	_, err = updatePullRequestQuiet(s.Context.Context, DepsFrom(s.Context), planned[0], Options{}, newSubmission(nil))
 	require.NoError(t, err)
 	require.Nil(t, client.update.Body, "ordinary updates still omit an empty body")
 }

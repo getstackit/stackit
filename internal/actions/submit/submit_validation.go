@@ -4,6 +4,7 @@ package submit
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/getstackit/stackit/internal/git"
 
@@ -15,13 +16,13 @@ import (
 	"github.com/getstackit/stackit/internal/output"
 )
 
-// ValidateBranchesToSubmit validates that branches are ready to submit and
+// validateBranches validates that branches are ready to submit and
 // returns the submittable subset. Branches that are not restacked on their
 // in-submission parent (or whose base no longer matches an out-of-submission
 // parent remotely) are pruned together with their descendants, with a warning
 // per pruned subtree, so the rest of the stack still submits. An error is
 // returned only when nothing in scope is submittable.
-func ValidateBranchesToSubmit(ctx context.Context, deps Deps, branches []string) ([]string, error) {
+func (h *submission) validateBranches(ctx context.Context, deps Deps, branches []string) ([]string, error) {
 	eng := deps.Engine
 
 	// Sync PR info first
@@ -65,7 +66,7 @@ func ValidateBranchesToSubmit(ctx context.Context, deps Deps, branches []string)
 	}
 
 	// Validate base revisions, pruning unsubmittable subtrees
-	submittable, err := validateBaseRevisions(ctx, branches, eng, deps.Out)
+	submittable, err := h.validateBaseRevisions(ctx, branches, eng, deps.Out)
 	if err != nil {
 		return nil, err
 	}
@@ -85,9 +86,15 @@ func ValidateBranchesToSubmit(ctx context.Context, deps Deps, branches []string)
 // descendants (a child cannot be submitted against a parent state that isn't
 // being pushed), so the rest of the stack still submits. Returns the
 // submittable subset in the original order; errors only when it is empty.
-func validateBaseRevisions(ctx context.Context, branches []string, eng engine.BranchReader, out output.Output) ([]string, error) {
+func (h *submission) validateBaseRevisions(ctx context.Context, branches []string, eng engine.BranchReader, out output.Output) ([]string, error) {
 	validatedBranches := make(map[string]bool)
 	prunedBranches := make(map[string]bool)
+	skip := func(name, reason string) {
+		prunedBranches[name] = true
+		b := h.branch(name)
+		b.Status = string(StatusSkipped)
+		b.SkipReason = reason
+	}
 
 	// Read remote status for every parent at most once, and only if a branch
 	// actually needs it, so a stack whose parents are all trunk or in-list stays
@@ -135,7 +142,7 @@ func validateBaseRevisions(ctx context.Context, branches []string, eng engine.Br
 		case prunedBranches[parentBranchName]:
 			// Parent was pruned from this submission; the child cannot be
 			// pushed against a base that isn't being submitted.
-			prunedBranches[branchName] = true
+			skip(branchName, fmt.Sprintf("Parent %s was skipped", parentBranchName))
 			out.Warn("Skipping %s — its parent %s was skipped.",
 				output.BranchName(branchName), output.BranchName(parentBranchName))
 			continue
@@ -147,7 +154,7 @@ func validateBaseRevisions(ctx context.Context, branches []string, eng engine.Br
 		case validatedBranches[parentBranchName]:
 			// Parent is in the submission list
 			if !statuses.IsUpToDate(branch) {
-				prunedBranches[branchName] = true
+				skip(branchName, fmt.Sprintf("Needs a restack on %s", parentBranchName))
 				out.Warn("Skipping %s — it has not been restacked on its parent %s. Run 'stackit restack', then submit again.",
 					output.BranchName(branchName), output.BranchName(parentBranchName))
 				continue
@@ -155,7 +162,7 @@ func validateBaseRevisions(ctx context.Context, branches []string, eng engine.Br
 		default:
 			// Parent is not in submission list
 			if !parentRemoteStatuses().ForBranch(parentBranch).Matches() {
-				prunedBranches[branchName] = true
+				skip(branchName, fmt.Sprintf("Base does not match remote parent %s", parentBranchName))
 				out.Warn("Skipping %s — its base does not match its parent %s on the remote. Use 'stackit submit --stack' to include its ancestors.",
 					output.BranchName(branchName), output.BranchName(parentBranchName))
 				continue

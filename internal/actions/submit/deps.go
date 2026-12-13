@@ -22,7 +22,6 @@ type Engine interface {
 	actions.MetadataPushEngine
 	TrackBranch(ctx context.Context, branchName string, parentBranchName string) error
 	ListManagedWorktrees(ctx context.Context) ([]engine.WorktreeInfo, error)
-	GetStackRootForBranch(branch engine.Branch) string
 	MarkBranchesSubmitPending(ctx context.Context, branchNames []string) error
 	ClearBranchesSubmitPending(ctx context.Context, branchNames []string) error
 	PushBranches(ctx context.Context, remote string, specs []git.PushSpec, opts git.PushOptions) git.PushResults

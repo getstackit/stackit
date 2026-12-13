@@ -400,8 +400,14 @@ func TestSubmitConfiguredGitHubStackFallsBackWhenValidationPrunesToOnePullReques
 	require.NoError(t, cfg.SetGitHubStack(true))
 	s.Context.Config = cfg
 
-	err = submit.Action(s.Context.Context, submit.DepsFrom(s.Context), submit.Options{NoEdit: true, Draft: true}, &noopHandler{})
+	result, err := submit.Run(s.Context.Context, submit.DepsFrom(s.Context), submit.Options{NoEdit: true, Draft: true}, nil)
 	require.NoError(t, err)
+	require.True(t, result.Success())
+	require.Equal(t, []string{"base"}, result.Submitted())
+	require.Len(t, result.Branches, 2)
+	require.Equal(t, "api", result.Branches[1].Branch)
+	require.Equal(t, "skipped", result.Branches[1].Status)
+	require.Contains(t, result.Branches[1].SkipReason, "base")
 	require.Len(t, mockConfig.CreatedPRs, 1, "the valid parent should submit normally")
 	require.Empty(t, mockConfig.CreatedStacks, "one surviving PR must not create native Stack metadata")
 }
@@ -445,7 +451,10 @@ func TestSubmitGitHubStackOversizedChain(t *testing.T) {
 
 	// Configured key: the oversized chain is skipped, not fatal.
 	require.NoError(t, cfg.SetGitHubStack(true))
-	err = submit.Action(s.Context.Context, submit.DepsFrom(s.Context), submit.Options{DryRun: true}, &noopHandler{})
+	result, err := submit.Run(s.Context.Context, submit.DepsFrom(s.Context), submit.Options{DryRun: true}, nil)
+	require.Equal(t, submit.OutcomeDryRun, result.Outcome)
+	require.Len(t, result.Branches, 101)
+	require.Empty(t, result.Submitted())
 	require.NoError(t, err, "an oversized submission is ineligible for native Stack sync but should still submit normally")
 }
 

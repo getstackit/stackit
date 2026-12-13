@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -1228,14 +1229,22 @@ func TestSubmitSkipsBaseSHARefreshForStackedPullRequest(t *testing.T) {
 
 // eventRecorder records every submit event in order.
 type eventRecorder struct {
+	mu     sync.Mutex
 	events []submit.Event
 }
 
-func (h *eventRecorder) OnEvent(e submit.Event)                          { h.events = append(h.events, e) }
+func (h *eventRecorder) OnEvent(e submit.Event) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.events = append(h.events, e)
+}
+
 func (h *eventRecorder) Confirm(_ string, defaultYes bool) (bool, error) { return defaultYes, nil }
 func (h *eventRecorder) IsInteractive() bool                             { return false }
 
 func (h *eventRecorder) pushEvents() []submit.PushEvent {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	var pushes []submit.PushEvent
 	for _, e := range h.events {
 		if ev, ok := e.(submit.PushEvent); ok {
@@ -1247,6 +1256,8 @@ func (h *eventRecorder) pushEvents() []submit.PushEvent {
 
 // indexOf returns the position of the first event matching match, or -1.
 func (h *eventRecorder) indexOf(match func(submit.Event) bool) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	for i, e := range h.events {
 		if match(e) {
 			return i

@@ -37,9 +37,14 @@ Git identity and repository state.
 
 ### Publishing PR recordings
 
-For each PR that changes TUI output, record the affected workflow with VHS
-using that PR's build and a disposable repository. Check the GIF for legibility
-and private data. After `stackit submit`, use the assigned PR number to publish
+Only record a PR preview when that PR changes what users see or do in the
+interactive TUI. Skip this section for changes limited to JSON, plain CLI
+output, APIs, or internal logic, even if another PR in the stack needs a
+recording. `mise run check` still runs `check:vhs` for the documentation demos.
+
+Record the affected workflow with VHS using that PR's build and a disposable
+repository. Check the GIF for legibility and private data. After
+`stackit submit`, use the assigned PR number to publish
 the recording on the shared [review-media branch](https://github.com/getstackit/stackit/tree/review-media).
 This orphan branch holds review assets only. Keep it separate from the code stack.
 

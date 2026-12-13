@@ -15,13 +15,19 @@ echo 'eval "$(mise activate bash)"' >> ~/.bashrc   # or ~/.zshrc for zsh
 # Install all project tools
 cd /path/to/stackit
 mise install
+
+# Additional dependencies for mise run check on Homebrew
+brew install vhs ffmpeg
 ```
 
 ## Terminal recordings
 
 Install Python 3.10+, [VHS 2](https://github.com/charmbracelet/vhs) and ffmpeg for
 the full check. On Homebrew run `brew install vhs ffmpeg`. Use DejaVu Sans Mono
-when refreshing posters for consistent typography.
+when refreshing posters for consistent typography. On Ubuntu, install
+`ffmpeg` and `fonts-dejavu-core` with apt, then run
+`go install charm.land/vhs/v2@v2.0.0`. The Tests workflow uses the same
+dependencies in its terminal demo job.
 
 `mise run check` includes `mise run check:vhs`. It builds the current CLI,
 runs the tapes in separate temporary Git repositories with no remotes, waits

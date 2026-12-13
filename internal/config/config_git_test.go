@@ -1531,3 +1531,33 @@ func TestGitConfigSubmitWithProjectConfig(t *testing.T) {
 		require.Equal(t, "always", cfg.SubmitWeb())
 	})
 }
+
+func TestResetAllPersonal(t *testing.T) {
+	t.Parallel()
+	scene := testhelpers.NewSceneParallel(t, nil)
+	cfg, err := LoadGitConfig(scene.Dir)
+	require.NoError(t, err)
+
+	for _, opt := range Options {
+		if opt.GitKey != "" {
+			require.NoError(t, cfg.store.Set(opt.GitKey, "false"))
+		}
+	}
+	require.False(t, cfg.UndoEnabled())
+	require.NoError(t, cfg.AddTrunk("develop"))
+	require.NoError(t, cfg.store.Set(KeyApprovedHooks, "legacy"))
+	require.NoError(t, cfg.AddApprovedHook(PhasePostWorktreeCreate, "install"))
+	require.NoError(t, cfg.AddApprovedHook("pre-modify", "check"))
+	require.NoError(t, cfg.store.Set("stackit.unrelated", "preserve"))
+
+	require.NoError(t, cfg.ResetAllPersonal())
+	require.True(t, cfg.UndoEnabled())
+	for _, opt := range Options {
+		if opt.GitKey != "" {
+			require.False(t, cfg.store.Exists(opt.GitKey), opt.GitKey)
+		}
+	}
+	require.Empty(t, cfg.ApprovedHooks(PhasePostWorktreeCreate))
+	require.Empty(t, cfg.ApprovedHooks("pre-modify"))
+	require.True(t, cfg.store.Exists("stackit.unrelated"))
+}

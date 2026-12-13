@@ -1,56 +1,47 @@
 package config
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-// TestOptionsCoversAllKeys verifies that all Key* constants from keys.go
-// are represented in Options. This ensures the template stays complete.
+// Check declarations independently of Options so a missing entry cannot
+// silently disappear from reset, the CLI and the generated reference.
 func TestOptionsCoversAllKeys(t *testing.T) {
 	t.Parallel()
-
-	// All keys from keys.go that should be in Options
-	allKeys := []string{
-		KeyTrunk,
-		KeyTrunks,
-		KeyBranchPattern,
-		KeySubmitFooter,
-		KeyUndoDepth,
-		KeyWorktreeBasePath,
-		KeyWorktreeAutoClean,
-		KeyMergeMethod,
-		KeyCICommand,
-		KeyCITimeout,
-		KeySplitHunkSelector,
-		KeyApprovedHooks,
-		KeyMaxConcurrency,
-		KeyNavigationWhen,
-		KeyNavigationMarker,
-		KeyNavigationLocation,
-		KeyNavigationShowMerged,
-		KeySubmitDraft,
-		KeyGitHubStack,
-		KeySubmitWeb,
-		KeySubmitLabels,
-		KeySubmitReviewers,
-		KeySubmitAssignees,
-	}
-
-	// Build set of GitKeys from Options
-	coveredKeys := make(map[string]bool)
+	file, err := parser.ParseFile(token.NewFileSet(), "keys.go", nil, 0)
+	require.NoError(t, err)
+	var declared, registered []string
+	ast.Inspect(file, func(node ast.Node) bool {
+		spec, ok := node.(*ast.ValueSpec)
+		if !ok {
+			return true
+		}
+		for i, name := range spec.Names {
+			// Approvals are local state, independent of project hook commands.
+			if !strings.HasPrefix(name.Name, "Key") || name.Name == "KeyApprovedHooks" || name.Name == "KeyApprovedHookPrefix" {
+				continue
+			}
+			lit, ok := spec.Values[i].(*ast.BasicLit)
+			require.True(t, ok, "%s must be a string literal", name.Name)
+			key, err := strconv.Unquote(lit.Value)
+			require.NoError(t, err)
+			declared = append(declared, key)
+		}
+		return false
+	})
 	for _, opt := range Options {
-		coveredKeys[opt.GitKey] = true
-	}
-
-	// Verify all keys are covered
-	for _, key := range allKeys {
-		if !coveredKeys[key] {
-			t.Errorf("Config key %q not covered in Options", key)
+		if opt.GitKey != "" {
+			registered = append(registered, opt.GitKey)
 		}
 	}
+	require.ElementsMatch(t, declared, registered)
 }
 
 // TestOptionsHaveValidGitKeys ensures all Options have a valid GitKey
@@ -62,7 +53,10 @@ func TestOptionsHaveValidGitKeys(t *testing.T) {
 		t.Run(opt.YAMLPath, func(t *testing.T) {
 			t.Parallel()
 
-			require.NotEmpty(t, opt.GitKey, "Option %q must have a GitKey", opt.YAMLPath)
+			if opt.Section == SectionHooks {
+				require.Empty(t, opt.GitKey)
+				return
+			}
 			require.True(t, strings.HasPrefix(opt.GitKey, "stackit."),
 				"Option %q GitKey %q must start with 'stackit.'", opt.YAMLPath, opt.GitKey)
 		})
@@ -90,16 +84,5 @@ func TestOptionsHaveYAMLPaths(t *testing.T) {
 	for _, opt := range Options {
 		require.NotEmpty(t, opt.YAMLPath, "Option with GitKey %q must have a YAMLPath", opt.GitKey)
 		require.NotEmpty(t, opt.Section, "Option %q must have a Section", opt.YAMLPath)
-	}
-}
-
-// TestOptionsHaveUniqueGitKeys ensures no two Options share a git key.
-func TestOptionsHaveUniqueGitKeys(t *testing.T) {
-	t.Parallel()
-
-	seen := make(map[string]bool)
-	for _, opt := range Options {
-		require.False(t, seen[opt.GitKey], "Duplicate git key: %s", opt.GitKey)
-		seen[opt.GitKey] = true
 	}
 }

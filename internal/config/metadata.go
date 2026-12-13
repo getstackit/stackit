@@ -6,7 +6,7 @@ import "github.com/getstackit/stackit/internal/github"
 type Option struct {
 	// YAMLPath is the path in the YAML config file (e.g., "submit.footer")
 	YAMLPath string
-	// GitKey is the full git config key (e.g., "stackit.submit.footer")
+	// GitKey names the personal override cleared by reset. Empty for project-only settings.
 	GitKey string
 	// Description is a human-readable description of the option
 	Description string
@@ -253,13 +253,10 @@ var Options = []Option{
 		Section:     SectionNavigation,
 	},
 
-	// Hooks section (special - not directly settable via config set)
-	// Note: YAMLPath is the team config format (defines hooks to run),
-	// while GitKey is for personal approval tracking (which hooks user has approved).
-	// This is intentional: teams define hooks in .stackit.yaml, users approve them locally.
+	// Hook commands belong to the project. Personal approvals are separate
+	// per-phase state, never a writable override of a command.
 	{
 		YAMLPath:    YAMLPathHooksPostWorktree,
-		GitKey:      KeyApprovedHooks,
 		Description: "Commands to run after creating a worktree",
 		IsArray:     true,
 		Example:     "npm install, mise install",

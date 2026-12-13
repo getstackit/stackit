@@ -35,6 +35,40 @@ and commit them with
 `doc/vhs/recordings.sha256`. See `doc/vhs/record.py` for the initial files,
 Git identity and repository state.
 
+### Publishing PR recordings
+
+For each PR that changes TUI output, record the affected workflow with VHS
+using that PR's build and a disposable repository. Check the GIF for legibility
+and private data. After `stackit submit`, use the assigned PR number to publish
+the recording on the shared [review-media branch](https://github.com/getstackit/stackit/tree/review-media).
+This orphan branch holds review assets only. Keep it separate from the code stack.
+
+Run the following from the project checkout with the PR number and GIF path
+set for your recording. A temporary clone keeps the current stack untouched.
+
+```bash
+(
+set -eu
+pr=1234
+gif=/path/to/demo.gif
+media=$(mktemp -d)
+git clone --depth 1 --single-branch --branch review-media "$(git remote get-url --push origin)" "$media"
+mkdir -p "$media/pr/$pr"
+cp "$gif" "$media/pr/$pr/demo.gif"
+git -C "$media" add "pr/$pr/demo.gif"
+git -C "$media" commit -m "docs: record terminal demo for PR #$pr"
+git -C "$media" push origin HEAD:review-media
+sha=$(git -C "$media" rev-parse HEAD)
+echo "![Terminal demo for PR #$pr](https://raw.githubusercontent.com/getstackit/stackit/$sha/pr/$pr/demo.gif)"
+)
+```
+
+If another recording lands first, fetch the latest branch and retry from its
+tip. Never force-push. Paste the Markdown into the PR description above the
+generated Stackit section, describe the interaction in the alt text, and
+verify playback on GitHub. To refresh a demo, commit the new GIF at the same
+path and update the SHA in the description. Previous links remain valid.
+
 ## Common Commands
 
 ```bash

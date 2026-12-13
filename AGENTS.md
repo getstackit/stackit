@@ -57,6 +57,16 @@ stackit submit
 `-m "literal message"` still works for one-off use; switch to `-F -` once a
 flow is repeated so permission rules cover every invocation.
 
+### PR recordings
+
+For each PR that changes visible TUI output, record the affected flow with VHS
+and embed the GIF in that PR's description. After `stackit submit` assigns a
+PR number, publish to `pr/<number>/demo.gif` on the single orphan branch
+`review-media`. Pin the embed to the full media commit SHA, preserve the
+Stackit section, and verify the rendered recording. Keep review GIFs out of
+feature branches and `main`. Never create per-PR or per-batch media branches.
+See [Publishing PR recordings](MISE.md#publishing-pr-recordings).
+
 ### Handling PR Feedback
 
 ```bash

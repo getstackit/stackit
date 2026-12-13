@@ -117,8 +117,7 @@ func TestFlattenWorkflow(t *testing.T) {
 	// Flattening the current branch (no argument) is covered by TestFlattenUndo.
 	t.Run("positional branch argument", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-		sh.CreateIndependentStack2()
+		sh := newIndependentStackShell(t)
 		sh.Checkout("main")
 		sh.Run("flatten branch-b --yes")
 		sh.ExpectStackStructure(map[string]string{
@@ -148,10 +147,7 @@ func TestFlattenUndo(t *testing.T) {
 	t.Run("flatten of current branch then undo restores original stack structure", func(t *testing.T) {
 		t.Parallel()
 
-		sh := NewTestShellInProcess(t)
-
-		// Create a stack
-		sh.CreateIndependentStack2()
+		sh := newIndependentStackShell(t)
 
 		// Verify initial structure
 		sh.ExpectStackStructure(map[string]string{
@@ -190,9 +186,7 @@ func TestFlattenCommitIntegrity(t *testing.T) {
 		// main -> A -> B (independent changes), then main gets a new commit
 		// After flatten: B should have exactly 1 commit relative to main
 
-		sh := NewTestShellInProcess(t)
-
-		sh.CreateIndependentStack2()
+		sh := newIndependentStackShell(t)
 
 		// Advance main (simulating a local pull or direct commit)
 		sh.Checkout("main").
@@ -253,9 +247,7 @@ func TestFlattenCommitIntegrity(t *testing.T) {
 		// Combined scenario: main advanced + parent amended + no restack
 		// This is the most likely scenario for the reported bug
 
-		sh := NewTestShellInProcess(t)
-
-		sh.CreateIndependentStack2()
+		sh := newIndependentStackShell(t)
 
 		// Advance main
 		sh.Checkout("main").
@@ -287,9 +279,7 @@ func TestFlattenCommitIntegrity(t *testing.T) {
 		// After flatten: all on main, each branch should have exactly 1
 		// commit relative to main (only its own commits)
 
-		sh := NewTestShellInProcess(t)
-
-		sh.CreateIndependentStack2()
+		sh := newIndependentStackShell(t)
 
 		sh.Write("file-c", "content c").
 			Run("create branch-c -m 'Add file C'")
@@ -320,6 +310,13 @@ func TestFlattenCommitIntegrity(t *testing.T) {
 	})
 }
 
+// Both paths start on branch-c, with branch-b as its sibling.
+var newFlattenTreeShell = cachedStack("flatten-tree", func(t *testing.T) *TestShell {
+	return newIndependentStackShell(t).Checkout("branch-a").
+		Write("file-c", "content c").
+		Run("create branch-c -m 'Add file C'")
+})
+
 func TestFlattenTreeStructure(t *testing.T) {
 	t.Parallel()
 
@@ -342,20 +339,7 @@ func TestFlattenTreeStructure(t *testing.T) {
 		//   - branch-b stays on branch-a (not processed - different path)
 		//   - branch-c moves to main (independent)
 
-		sh := NewTestShellInProcess(t)
-
-		// Create branch-a from main
-		sh.Write("file-a", "content a").
-			Run("create branch-a -m 'Add file A'")
-
-		// Create branch-b from branch-a
-		sh.Write("file-b", "content b").
-			Run("create branch-b -m 'Add file B'")
-
-		// Go back to branch-a and create branch-c
-		sh.Checkout("branch-a").
-			Write("file-c", "content c").
-			Run("create branch-c -m 'Add file C'")
+		sh := newFlattenTreeShell(t)
 
 		// Verify initial tree structure
 		sh.ExpectStackStructure(map[string]string{
@@ -390,20 +374,7 @@ func TestFlattenTreeStructure(t *testing.T) {
 		//
 		// After flattening from branch-a: all independent branches move to main
 
-		sh := NewTestShellInProcess(t)
-
-		// Create branch-a from main
-		sh.Write("file-a", "content a").
-			Run("create branch-a -m 'Add file A'")
-
-		// Create branch-b from branch-a
-		sh.Write("file-b", "content b").
-			Run("create branch-b -m 'Add file B'")
-
-		// Go back to branch-a and create branch-c
-		sh.Checkout("branch-a").
-			Write("file-c", "content c").
-			Run("create branch-c -m 'Add file C'")
+		sh := newFlattenTreeShell(t)
 
 		// Flatten from branch-a (the common ancestor)
 		sh.Checkout("branch-a").

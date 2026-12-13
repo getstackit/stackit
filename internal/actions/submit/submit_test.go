@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"sync/atomic"
 	"testing"
 
@@ -425,15 +426,7 @@ func TestSubmitConfiguredGitHubStackSkipsSinglePullRequest(t *testing.T) {
 // (best-effort skip that still submits normally).
 func TestSubmitGitHubStackOversizedChain(t *testing.T) {
 	t.Parallel()
-	branches := make(map[string]string, github.MaxStackPullRequests+1)
-	parent := "main"
-	for i := range github.MaxStackPullRequests + 1 {
-		branch := fmt.Sprintf("branch-%03d", i)
-		branches[branch] = parent
-		parent = branch
-	}
-	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithStack(branches)
-	s.Checkout(parent)
+	s := newOversizedChain(t)
 
 	mockConfig := testhelpers.NewMockGitHubServerConfig()
 	rawClient, owner, repo := testhelpers.NewMockGitHubClient(t, mockConfig)
@@ -454,6 +447,40 @@ func TestSubmitGitHubStackOversizedChain(t *testing.T) {
 	require.NoError(t, cfg.SetGitHubStack(true))
 	err = submit.Action(s.Context.Context, submit.DepsFrom(s.Context), submit.Options{DryRun: true}, &noopHandler{})
 	require.NoError(t, err, "an oversized submission is ineligible for native Stack sync but should still submit normally")
+}
+
+// newOversizedChain imports the commits in one Git process. Track the branches
+// through the engine as usual, with all refs visible from the first rebuild.
+func newOversizedChain(t *testing.T) *scenario.Scenario {
+	t.Helper()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+	branches := make([]string, github.MaxStackPullRequests+1)
+	var stream bytes.Buffer
+	from := "refs/heads/main"
+	for i := range branches {
+		name := fmt.Sprintf("branch-%03d", i)
+		branches[i] = name
+		msg := "change on " + name
+		// Use a mark so the next branch can reference this commit before the import finishes.
+		fmt.Fprintf(&stream, "commit refs/heads/%s\nmark :%d\n", name, i+1)
+		fmt.Fprintln(&stream, "committer Test User <test@example.com> now")
+		fmt.Fprintf(&stream, "data %d\n%s\nfrom %s\n", len(msg)+1, msg, from)
+		fmt.Fprintf(&stream, "M 100644 inline %s_test.txt\ndata %d\n%s\n\n", name, len(msg), msg)
+		from = fmt.Sprintf(":%d", i+1)
+	}
+	cmd := exec.CommandContext(t.Context(), "git", "fast-import", "--quiet", "--date-format=now")
+	cmd.Dir = s.Scene.Dir
+	cmd.Stdin = &stream
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git fast-import: %s", out)
+
+	s.Rebuild()
+	parent := "main"
+	for _, branch := range branches {
+		s.TrackBranch(branch, parent)
+		parent = branch
+	}
+	return s.Checkout(parent)
 }
 
 func TestSubmitNativeGitHubStackRejectsPrunedSinglePullRequestBeforeSubmit(t *testing.T) {

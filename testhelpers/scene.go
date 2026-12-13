@@ -19,8 +19,14 @@ var (
 		}
 
 		// Initialize the minimal repo
-		if _, err := NewGitRepo(dir); err != nil {
+		repo, err := NewGitRepo(dir)
+		if err != nil {
 			return "", fmt.Errorf("failed to init minimal template repo: %w", err)
+		}
+
+		// Short-lived test repos never need a maintenance subprocess after commits.
+		if err := repo.RunGitCommand("config", "--local", "maintenance.auto", "false"); err != nil {
+			return "", fmt.Errorf("disable template maintenance: %w", err)
 		}
 
 		// Pre-bake stackit config files into the template
@@ -210,15 +216,28 @@ func NewScene(t *testing.T, setup SceneSetup) *Scene {
 func NewSceneParallel(t *testing.T, setup SceneSetup) *Scene {
 	t.Helper()
 
+	templateDir, skipSetup := templateForSetup(t, setup)
+	scene := NewSceneFromTemplate(t, templateDir)
+	// Run custom setup if provided and not already covered by a cached template.
+	if setup != nil && !skipSetup {
+		if err := setup(scene); err != nil {
+			t.Fatalf("Setup failed: %v", err)
+		}
+	}
+
+	return scene
+}
+
+// NewSceneFromTemplate copies a prepared local repository into an isolated test scene.
+func NewSceneFromTemplate(t *testing.T, templateDir string) *Scene {
+	t.Helper()
 	// Not t.TempDir: the cleanup below keeps the directory when DEBUG is set.
 	tmpDir, err := os.MkdirTemp("", "stackit-test-*") //nolint:usetesting // see above
 	if err != nil {
 		t.Fatalf("Failed to create temp dir: %v", err)
 	}
 
-	templateDir, skipSetup := templateForSetup(t, setup)
 	repo, err := NewGitRepoFromTemplate(tmpDir, templateDir)
-
 	if err != nil {
 		_ = os.RemoveAll(tmpDir)
 		t.Fatalf("Failed to create Git repo (template: %s, target: %s): %v", templateDir, tmpDir, err)
@@ -227,14 +246,6 @@ func NewSceneParallel(t *testing.T, setup SceneSetup) *Scene {
 	scene := &Scene{
 		Dir:  tmpDir,
 		Repo: repo,
-	}
-
-	// Run custom setup if provided and not already covered by a cached template.
-	if setup != nil && !skipSetup {
-		if err := setup(scene); err != nil {
-			_ = os.RemoveAll(tmpDir)
-			t.Fatalf("Setup failed: %v", err)
-		}
 	}
 
 	// Register cleanup

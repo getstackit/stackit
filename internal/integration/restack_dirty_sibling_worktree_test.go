@@ -26,8 +26,7 @@ import (
 func TestModifyDoesNotStageRevertInDirtySiblingWorktree(t *testing.T) {
 	t.Parallel()
 
-	sh := NewTestShellInProcess(t)
-	sh.CreateLinearStack3()
+	sh := newLinearStackShell(t)
 
 	// Park b in its own worktree, the way someone reviewing or building two
 	// branches at once would.

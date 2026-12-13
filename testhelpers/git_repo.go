@@ -264,7 +264,7 @@ func (r *GitRepo) CreateChange(textValue string, prefix string, unstaged bool) e
 
 // CreateChangeAndCommit creates a file change and commits it.
 func (r *GitRepo) CreateChangeAndCommit(textValue string, prefix string) error {
-	if err := r.CreateChange(textValue, prefix, false); err != nil {
+	if err := r.CreateChange(textValue, prefix, true); err != nil {
 		return err
 	}
 	if err := r.runGitCommand("add", "."); err != nil {
@@ -275,7 +275,7 @@ func (r *GitRepo) CreateChangeAndCommit(textValue string, prefix string) error {
 
 // CreateChangeAndAmend creates a file change and amends the last commit.
 func (r *GitRepo) CreateChangeAndAmend(textValue string, prefix string) error {
-	if err := r.CreateChange(textValue, prefix, false); err != nil {
+	if err := r.CreateChange(textValue, prefix, true); err != nil {
 		return err
 	}
 	if err := r.runGitCommand("add", "."); err != nil {

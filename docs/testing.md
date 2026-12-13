@@ -8,11 +8,11 @@ Stackit has several kinds of Go tests. Keep the tier explicit so local checks st
 | --- | --- | --- |
 | Unit | `mise run test:unit` | Low-IO packages that do not need real git repositories, remotes, or CLI scenario flows. |
 | Fast | `mise run test:fast` | Cheap packages for everyday development. Excludes git-scenario and integration packages. |
-| Git scenarios | `mise run test:git` | Git-backed action, engine, CLI, PR, worktree, and testhelper packages outside the integration tree. |
-| Integration | `mise run test:integration` | End-to-end CLI and repository behavior under `internal/integration` and integration package paths. |
+| Git scenarios | `mise run test:git` | Packages that exercise real Git repositories, including action, engine, API, CLI, TUI, worktree, and testhelper scenarios. |
+| Integration | `mise run test:integration` | End-to-end CLI and repository behavior, plus Postgres-backed tests in `internal/api/store`. |
 | All | `mise run test` | Every Go package except vendored or frontend dependency packages. |
 
-Package selection is centralized in `scripts/go-test-packages.sh`. Update that script when adding or reclassifying package-level tiers.
+The fast, Git, and integration tiers together cover the full suite. Unit is a subset of fast. Package selection is centralized in `scripts/go-test-packages.sh`. Update that script when adding or reclassifying package-level tiers.
 
 ## Shared CLI binary
 
@@ -31,6 +31,10 @@ bash scripts/with-test-binary.sh go test ./internal/cli/...
 
 An explicitly supplied `STACKIT_TEST_BINARY` must be an absolute path to an
 executable file. Test packages validate it and never delete a caller-owned binary.
+
+## Reusing local stacks
+
+Integration tests that need a prepared `main → a → b → c` stack can use `newLinearStackShell(t)`. The first call builds it through the CLI. Each test gets a separate copy, including refs, index, and snapshots. Use `cachedStack` for other repeated local setups. Add remotes and linked worktrees after copying so their paths stay private to the test.
 
 ## Organizing New Tests
 

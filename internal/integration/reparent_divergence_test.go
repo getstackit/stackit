@@ -17,11 +17,7 @@ func TestReparentDivergencePreservation(t *testing.T) {
 
 	t.Run("delete branch preserves child commit counts", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		// Create stack: main -> a -> b -> c
-		// Each branch has exactly 1 commit relative to its parent
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 
 		// Verify initial commit counts
 		sh.CommitCount("main", "a", 1)

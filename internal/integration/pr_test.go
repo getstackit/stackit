@@ -13,10 +13,7 @@ import (
 // branch-a off main for lookups by current branch, name, and number.
 func TestPrCommand(t *testing.T) { //nolint:tparallel // subtests share one fixture and run in order
 	t.Parallel()
-	sh := NewTestShellInProcess(t)
-
-	// main -> a -> b -> c, currently on c.
-	sh.CreateLinearStack3()
+	sh := newLinearStackShell(t)
 
 	t.Run("errors for missing PRs and unknown targets", func(t *testing.T) {
 		sh := sh.WithT(t)

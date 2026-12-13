@@ -24,7 +24,8 @@ func TestRun_NonZeroExit(t *testing.T) {
 
 func TestRun_Timeout(t *testing.T) {
 	t.Parallel()
-	err := hooks.Run(t.Context(), "sleep 5", t.TempDir(), nil, 50*time.Millisecond)
+	// Replace the shell so cancellation kills sleep and closes the test output pipes.
+	err := hooks.Run(t.Context(), "exec sleep 5", t.TempDir(), nil, 50*time.Millisecond)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "timed out")
 }

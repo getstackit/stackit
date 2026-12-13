@@ -109,9 +109,7 @@ func TestModifyInto(t *testing.T) {
 	// then the worktree refusal, which needs an extra worktree checkout of a.
 	t.Run("linear stack refusals, amendments, and worktree refusal", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		sh.CreateLinearStack3().
+		sh := newLinearStackShell(t).
 			OnBranch("c")
 
 		t.Run("refuses the current branch and a nonexistent branch", func(t *testing.T) {
@@ -184,9 +182,7 @@ func TestModifyInto(t *testing.T) {
 
 	t.Run("gives actionable guidance instead of a raw git error on conflicting staged files", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		sh.CreateLinearStack3().
+		sh := newLinearStackShell(t).
 			OnBranch("c")
 
 		// Diverge the shared file between a and c: amend b's commit so the
@@ -308,9 +304,7 @@ func TestModifyUndo(t *testing.T) {
 
 	t.Run("undo restores both branches after modify --into", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		sh.CreateLinearStack3().
+		sh := newLinearStackShell(t).
 			OnBranch("c")
 
 		beforeA := sh.Git("rev-parse a").Output()

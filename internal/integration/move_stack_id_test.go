@@ -9,10 +9,7 @@ func TestMoveStackID(t *testing.T) {
 
 	t.Run("moving branch to trunk creates new stack ID", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		// Create a stack: main -> a -> b -> c
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 
 		// Set a description to trigger stack ID creation
 		sh.Run("describe -m 'First stack'")
@@ -147,10 +144,7 @@ func TestMoveStackID(t *testing.T) {
 
 	t.Run("moving within same stack does not change stack ID", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		// Create stack: main -> a -> b -> c
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 
 		// Set a description to trigger stack ID creation
 		sh.Run("describe -m 'Test stack'")

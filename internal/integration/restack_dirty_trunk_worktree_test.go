@@ -21,8 +21,7 @@ import (
 func TestRestackProceedsWhenTrunkWorktreeIsDirty(t *testing.T) {
 	t.Parallel()
 
-	sh := NewTestShellInProcess(t)
-	sh.CreateLinearStack3()
+	sh := newLinearStackShell(t)
 
 	// Trunk advances so the stack genuinely needs restacking, and leaves a
 	// tracked file on trunk for the next step to dirty.
@@ -58,8 +57,7 @@ func TestRestackProceedsWhenTrunkWorktreeIsDirty(t *testing.T) {
 func TestModifyRestacksChildrenWhenTrunkWorktreeIsDirty(t *testing.T) {
 	t.Parallel()
 
-	sh := NewTestShellInProcess(t)
-	sh.CreateLinearStack3()
+	sh := newLinearStackShell(t)
 
 	// The main worktree stays parked on trunk with uncommitted tracked work —
 	// the ordinary state after `stackit create -w`, which checks the main repo
@@ -92,8 +90,7 @@ func TestModifyRestacksChildrenWhenTrunkWorktreeIsDirty(t *testing.T) {
 func TestModifyRestacksCleanChildrenWhenCurrentWorktreeIsDirty(t *testing.T) {
 	t.Parallel()
 
-	sh := NewTestShellInProcess(t)
-	sh.CreateLinearStack3().Checkout("a")
+	sh := newLinearStackShell(t).Checkout("a")
 
 	// This staged change is the amendment. The tracked, unstaged edit is
 	// unrelated work in progress that must hold a's worktree, not b or c.

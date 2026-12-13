@@ -15,6 +15,7 @@ import (
 	"fmt"
 
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 )
 
 // Logger receives diagnostic lines. output.Logger satisfies it.
@@ -66,8 +67,8 @@ func (p *Plan) Empty() bool {
 	return p == nil || p.Engine == nil || (len(p.Engine.Specs) == 0 && len(p.Engine.ApplyMap) == 0)
 }
 
-// Plan validates branch ancestry, builds the engine plan (or reuses prePlan
-// when the caller already has one for these branches), trial-rebases it, and
+// Plan builds the engine plan (or reuses prePlan when the caller already has
+// one for these branches), validates ancestry, trial-rebases the plan, and
 // classifies every branch. It returns an error only for a system failure; a
 // conflict is a classification, not an error.
 func (p Planner) Plan(ctx context.Context, branches engine.Branches, prePlan *engine.RestackPlan) (*Plan, error) {
@@ -77,10 +78,6 @@ func (p Planner) Plan(ctx context.Context, branches engine.Branches, prePlan *en
 	}
 	p.Log.Info("restack started branches=%v count=%v", branches.Names(), len(branches))
 
-	if err := p.validateAncestry(ctx, branches); err != nil {
-		return nil, fmt.Errorf("pre-flight validation failed: %w", err)
-	}
-
 	plan.Engine = prePlan
 	if plan.Engine == nil {
 		enginePlan, err := p.Engine.PlanRestack(ctx, branches)
@@ -88,6 +85,9 @@ func (p Planner) Plan(ctx context.Context, branches engine.Branches, prePlan *en
 			return nil, fmt.Errorf("failed to plan restack: %w", err)
 		}
 		plan.Engine = enginePlan
+	}
+	if err := p.validateAncestry(ctx, branches, plan.Engine); err != nil {
+		return nil, fmt.Errorf("pre-flight validation failed: %w", err)
 	}
 	if plan.Empty() {
 		p.Log.Info("restack no specs built, nothing to do")
@@ -137,8 +137,8 @@ func planParentActivity(plan *engine.RestackPlan, activity engine.RebaseProgress
 
 // validateAncestry performs pre-flight checks on branch ancestry relationships.
 // Returns an error if any branch has invalid parent relationships.
-// Note: Missing parents are tolerated as buildRebaseSpecs will handle auto-reparenting.
-func (p Planner) validateAncestry(ctx context.Context, branches engine.Branches) error {
+// Missing parents are tolerated because planning handles auto-reparenting.
+func (p Planner) validateAncestry(ctx context.Context, branches engine.Branches, plan *engine.RestackPlan) error {
 	// Resolve every branch and parent revision in one batched call instead of
 	// a git rev-parse per branch (and per parent).
 	revBranches := make(engine.Branches, 0, len(branches)*2)
@@ -181,7 +181,11 @@ func (p Planner) validateAncestry(ctx context.Context, branches engine.Branches)
 			continue
 		}
 
-		// Parent exists - verify they have a common ancestor
+		// The recorded parent used in planning may differ from the current
+		// parent tip. Only an exact match proves a common ancestor here.
+		if plan.ProvesAncestry(git.RevRange{Base: parentRev, Head: branchRev}) {
+			continue
+		}
 		if _, err := p.Engine.GetMergeBase(ctx, parentRev, branchRev); err != nil {
 			return fmt.Errorf("branch %s and parent %s have no common ancestor: %w",
 				branchName, parentName, err)

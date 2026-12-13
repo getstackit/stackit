@@ -55,12 +55,12 @@ func (e *engineImpl) PlanRestack(ctx context.Context, branches Branches) (*Resta
 			}
 		}
 	}
-	ancestry := e.git.ReadAncestry(ctx, ancestryRanges...)
+	plan.ancestry = e.git.ReadAncestry(ctx, ancestryRanges...)
 	remoteRevs := e.git.ReadRevisions(ctx, remoteRefs...)
 
 	planner := restackPlanner{
 		engine: e, plan: plan, metadata: metaMap, revisions: revMap,
-		ancestry: ancestry, remoteRevisions: remoteRevs, landed: landed,
+		remoteRevisions: remoteRevs, landed: landed,
 	}
 	for _, branch := range branches {
 		item, ok := planner.branch(ctx, branch)
@@ -73,6 +73,16 @@ func (e *engineImpl) PlanRestack(ctx context.Context, branches Branches) (*Resta
 	return plan, nil
 }
 
+// ProvesAncestry reports whether planning established that Base is an ancestor
+// of Head. Callers must supply freshly resolved commit IDs for both ends.
+func (p *RestackPlan) ProvesAncestry(rr git.RevRange) bool {
+	if p == nil {
+		return false
+	}
+	ancestor, err := p.ancestry.Get(rr.String())
+	return err == nil && ancestor
+}
+
 // restackPlanner owns the read-only planning snapshot and all derived indexes.
 // It is discarded before application, which must recheck mutable repository state.
 type restackPlanner struct {
@@ -80,7 +90,6 @@ type restackPlanner struct {
 	plan            *RestackPlan
 	metadata        MetaMap
 	revisions       RevisionMap
-	ancestry        git.ReadResults[bool]
 	remoteRevisions git.ReadResults[string]
 	landed          func(string, string) bool
 }
@@ -259,7 +268,7 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 
 	if oldParentRev != "" {
 		key := (git.RevRange{Base: oldParentRev, Head: p.revisions[branchName]}).String()
-		isAncestor, err := p.ancestry.Get(key)
+		isAncestor, err := p.plan.ancestry.Get(key)
 		if err != nil {
 			isAncestor, err = e.git.IsAncestor(ctx, oldParentRev, branchName)
 		}

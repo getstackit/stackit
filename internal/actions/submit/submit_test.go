@@ -3,6 +3,7 @@ package submit_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -509,9 +510,28 @@ func TestSubmitNativeGitHubStackRejectsPrunedSinglePullRequestBeforeSubmit(t *te
 	require.NoError(t, cfg.SetStackShape(stackitconfig.StackShapeLinear))
 	s.Context.Config = cfg
 
-	err = submit.Action(s.Context.Context, submit.DepsFrom(s.Context), submit.Options{NoEdit: true, CreateGitHubStack: true}, &noopHandler{})
+	result, err := submit.Run(s.Context.Context, submit.DepsFrom(s.Context), submit.Options{NoEdit: true, CreateGitHubStack: true}, &noopHandler{})
 	require.EqualError(t, err, "a GitHub Stack requires at least two pull requests")
 	require.Empty(t, mockConfig.CreatedPRs, "native Stack validation must fail before submitting the surviving parent")
+
+	// The CLI emits Result directly. Both the pruned child and the parent
+	// that never reached the write phase must have a terminal status.
+	data, err := json.Marshal(result)
+	require.NoError(t, err)
+	var response struct {
+		Outcome  string `json:"outcome"`
+		Branches []struct {
+			Status string `json:"status"`
+			Reason string `json:"skip_reason"`
+		} `json:"branches"`
+	}
+	require.NoError(t, json.Unmarshal(data, &response))
+	require.Equal(t, "failed", response.Outcome)
+	require.Len(t, response.Branches, 2)
+	for _, branch := range response.Branches {
+		require.Equal(t, "skipped", branch.Status)
+		require.NotEmpty(t, branch.Reason)
+	}
 }
 
 func TestSubmitGitHubStackRequiresLinearMode(t *testing.T) {

@@ -780,40 +780,6 @@ func (r *runner) pushOriginRefSpecs(ctx context.Context, refspecs []string) erro
 	return nil
 }
 
-func (r *runner) CheckCommutation(ctx context.Context, hunk Hunk, commitSHA, parentSHA string) (bool, error) {
-	commitDiff, err := r.Run(ctx, gitCmdDiff, parentSHA, commitSHA)
-	if err != nil {
-		return false, fmt.Errorf("failed to get commit diff: %w", err)
-	}
-
-	if strings.TrimSpace(commitDiff) == "" {
-		return true, nil
-	}
-
-	commitHunks := parseDiffHunks(commitDiff, hunk.File)
-
-	if !strings.Contains(commitDiff, hunk.File) {
-		return true, nil
-	}
-
-	// If file appears in diff but no hunks parsed, might be a rename or parsing failed
-	if len(commitHunks) == 0 {
-		return false, nil
-	}
-
-	for _, commitHunk := range commitHunks {
-		if commitHunk.File != hunk.File {
-			continue
-		}
-
-		if hunk.Overlaps(commitHunk) {
-			return false, nil
-		}
-	}
-
-	return true, nil
-}
-
 // PatchApplyMode selects how ApplyPatch handles hunks that do not apply
 // cleanly.
 type PatchApplyMode int

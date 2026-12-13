@@ -191,7 +191,6 @@ type PatchOperations interface {
 	// tree only, never the index. It applies atomically or fails leaving the
 	// working tree untouched, so it can never write conflict markers.
 	ApplyPatchToWorktree(ctx context.Context, patch string) error
-	CheckCommutation(ctx context.Context, hunk Hunk, commitSHA, parentSHA string) (bool, error)
 }
 
 // WorktreeOperations handles worktree management.

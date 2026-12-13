@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -58,53 +59,34 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		return err
 	}
 
-	// Take snapshot before modifying the repository
-	snapshotOpts := actions.NewSnapshot("absorb",
-		actions.WithFlag(opts.All, "--all"),
-		actions.WithFlag(opts.DryRun, "--dry-run"),
-		actions.WithFlag(opts.Force, "--force"),
-		actions.WithFlag(opts.Patch, "--patch"),
-		actions.WithFlagValue("--restack", string(opts.Restack)),
-		// absorb runs on a deliberately dirty tree: staged hunks are its input.
-		// It never stages untracked files, even with --all (git add -u), so
-		// the tracked capture covers everything it can consume.
-		actions.WithWorktreeCapture(engine.WorktreeCaptureTracked),
-	)
-	deps.Snapshots.Take(ctx, snapshotOpts)
-
-	// Build a StackGraph for efficient traversals
+	// JSON has no terminal prompts. Without --force it is a preview.
+	if opts.JSON && !opts.Force {
+		opts.DryRun = true
+	}
+	if opts.JSON && opts.Patch && !opts.All {
+		return errors.New("--patch requires terminal output and cannot be used with --json")
+	}
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-
-	// Handle staging flags. Unlike create/modify, --all stages tracked changes
-	// only (git add -u): untracked files can never be absorbed. When combined
-	// with --patch, --all wins, matching the pre-existing precedence.
-	stagingOpts := git.StagingOptions{
-		Update: opts.All,
-		Patch:  opts.Patch && !opts.All,
+	stagingOpts := git.StagingOptions{Update: opts.All, Patch: opts.Patch && !opts.All}
+	var hunks []git.Hunk
+	var err error
+	if opts.DryRun {
+		hunks, err = eng.PreviewStagedHunks(ctx, stagingOpts)
+	} else {
+		deps.Snapshots.Take(ctx, actions.NewSnapshot("absorb",
+			actions.WithFlag(opts.All, "--all"),
+			actions.WithFlag(opts.Force, "--force"),
+			actions.WithFlag(opts.Patch, "--patch"),
+			actions.WithFlagValue("--restack", string(opts.Restack)),
+			actions.WithWorktreeCapture(engine.WorktreeCaptureTracked),
+		))
+		if err := eng.StageChanges(ctx, stagingOpts); err != nil {
+			return err
+		}
+		hunks, err = eng.ParseStagedHunks(ctx)
 	}
-	if err := eng.StageChanges(ctx, stagingOpts); err != nil {
-		return err
-	}
-
-	// Re-check staged changes after flags
-	hasStaged, err := eng.HasStagedChanges(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to check staged changes: %w", err)
-	}
-	if !hasStaged {
-		out.Info("Nothing to absorb.")
-		return nil
-	}
-
-	// Parse staged hunks
-	hunks, err := eng.ParseStagedHunks(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to parse staged hunks: %w", err)
-	}
-
-	if len(hunks) == 0 {
-		out.Info("Nothing to absorb.")
-		return nil
+		return fmt.Errorf("failed to read staged changes: %w", err)
 	}
 
 	// Downstack is root-first. Search the contiguous path from the tip so an
@@ -194,6 +176,28 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		}
 	}
 
+	// Resolve the original SHAs and untracked paths before stashing or
+	// rewriting. Emit once, after deferred worktree recovery succeeds.
+	if opts.JSON {
+		newFiles, err := eng.GetUntrackedFiles(ctx)
+		if err != nil {
+			return err
+		}
+		plan, err := GeneratePlanJSON(ctx, currentBranch.Name(), absorbedTargets, unabsorbedHunks, newFiles, eng)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if resultErr == nil {
+				deps.Out.Println(string(plan))
+			}
+		}()
+		if opts.DryRun || len(hunksByBranch) == 0 {
+			return nil
+		}
+		out = output.NewConsoleOutput(os.Stderr, false)
+	}
+
 	if len(hunksByBranch) == 0 {
 		if len(unabsorbedHunks) > 0 {
 			out.Warn("The following hunks could not be absorbed:")
@@ -208,45 +212,17 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		return nil
 	}
 
-	// Print dry-run output or confirmation
-	if opts.DryRun {
-		// Flatten for printing
-		flatHunksByCommit := make(map[string][]git.Hunk)
+	if !opts.JSON {
+		flat := make(map[string][]git.Hunk)
 		for _, branchHunks := range hunksByBranch {
-			maps.Copy(flatHunksByCommit, branchHunks)
+			maps.Copy(flat, branchHunks)
 		}
-		printDryRunOutput(ctx, flatHunksByCommit, unabsorbedHunks, eng, out)
-
-		// Output JSON if requested (works with dry-run for preview)
-		if opts.JSON {
-			newFiles, err := eng.GetUntrackedFiles(ctx)
-			if err != nil {
-				out.Debug("Failed to get untracked files: %v", err)
-			}
-
-			planJSON, err := GeneratePlanJSON(ctx,
-				currentBranch.Name(),
-				absorbedTargets,
-				unabsorbedHunks,
-				newFiles,
-				eng,
-			)
-			if err != nil {
-				return fmt.Errorf("failed to generate JSON: %w", err)
-			}
-			out.Print(string(planJSON))
-			out.Newline()
+		if opts.DryRun {
+			printDryRunOutput(ctx, flat, unabsorbedHunks, eng, out)
+			return nil
 		}
-
-		return nil
+		printAbsorbPlan(ctx, flat, unabsorbedHunks, eng, out)
 	}
-
-	// Print what will be absorbed
-	flatHunksByCommit := make(map[string][]git.Hunk)
-	for _, branchHunks := range hunksByBranch {
-		maps.Copy(flatHunksByCommit, branchHunks)
-	}
-	printAbsorbPlan(ctx, flatHunksByCommit, unabsorbedHunks, eng, out)
 
 	// Prompt for confirmation if not --force
 	if !opts.Force {
@@ -383,27 +359,6 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 				)
 			}
 		}
-	}
-
-	// Output JSON summary if requested
-	if opts.JSON {
-		newFiles, err := eng.GetUntrackedFiles(ctx)
-		if err != nil {
-			out.Debug("Failed to get untracked files: %v", err)
-		}
-
-		jsonOutput, err := GeneratePlanJSON(ctx,
-			currentBranch.Name(),
-			absorbedTargets,
-			unabsorbedHunks,
-			newFiles,
-			eng,
-		)
-		if err != nil {
-			return fmt.Errorf("failed to generate JSON: %w", err)
-		}
-		out.Print(string(jsonOutput))
-		out.Newline()
 	}
 
 	return nil

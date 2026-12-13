@@ -303,7 +303,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) (err 
 
 	handler.EmitEvent(Event{Phase: PhaseRestack, Type: EventStarted})
 
-	outcome, err := restackBranches(ctx, deps, branchesToRestack, opts.RestackScope, expandScope, dirtyAnchors, handler, summary)
+	outcome, err := restackBranches(ctx, deps, branchesToRestack, opts.RestackScope, expandScope, dirtyAnchors, cleanResult.BlockedDeletions, handler, summary)
 	if outcome.EnteredConflictWorkflow {
 		// The user chose to resolve a conflict now; sync hands off to the
 		// conflict workflow and does not report a finished summary.

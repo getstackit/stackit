@@ -334,7 +334,7 @@ stack-submit --stack         # Creates/updates all PRs in the stack
 | `stackit worktree create <name>` | Create a new worktree (auto-cd with shell integration; use `--no-open` to skip) |
 | `stackit worktree list` | List all managed worktrees |
 | `stackit worktree remove <stack>` | Remove an empty managed worktree and delete its hidden anchor (`--force` discards dirty files only) |
-| `stackit worktree open <stack>` | Open a worktree (auto-cd with shell integration, or print path for `cd $(...)`) |
+| `stackit worktree open [stack]` | Search managed worktrees or open one directly (auto-cd with shell integration, or print path for `cd $(...)`) |
 | `stackit worktree attach <branch>` | Move an existing stack into a managed worktree by inserting a hidden anchor above it |
 | `stackit worktree detach <name>` | Remove a managed worktree but keep and reparent its real branches |
 | `stackit worktree prune` | Clean up empty or stale managed worktrees |

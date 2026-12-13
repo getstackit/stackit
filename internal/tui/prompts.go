@@ -321,7 +321,7 @@ func (m promptListModel) Init() tea.Cmd {
 func (m promptListModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
-		if msg.String() == KeyCtrlC {
+		if msg.String() == KeyCtrlC || (msg.String() == KeyEsc && m.list.FilterState() == list.Unfiltered) {
 			m.err = errors.ErrCanceled
 			return m, tea.Quit
 		}
@@ -334,7 +334,7 @@ func (m promptListModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		h, _ := lipgloss.NewStyle().Margin(1, 2).GetFrameSize()
 		// Limit height to number of items + title + help (roughly 4 extra lines)
-		maxHeight := min(m.itemCount+4, msg.Height)
+		maxHeight := min(m.itemCount+4, max(1, msg.Height-4))
 		m.list.SetSize(msg.Width-h, maxHeight)
 	}
 
@@ -344,7 +344,14 @@ func (m promptListModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m promptListModel) View() tea.View {
-	return tea.NewView(lipgloss.NewStyle().Margin(1, 2).Render(m.list.View()))
+	if m.selected != "" || m.err != nil {
+		return tea.NewView("")
+	}
+	content := m.list.View()
+	if item, ok := m.list.SelectedItem().(listItem); ok && item.desc != "" {
+		content += "\n" + style.ColorDim("  "+item.desc)
+	}
+	return tea.NewView(lipgloss.NewStyle().Margin(1, 2).Render(content))
 }
 
 // selectionModel is a simple selection prompt model
@@ -423,7 +430,7 @@ func NewSelectModel(title string, options []SelectOption, defaultIndex int) tea.
 func NewBranchSelectModel(message string, choices []BranchChoice, initialIndex int) tea.Model {
 	items := make([]list.Item, len(choices))
 	for i, choice := range choices {
-		items[i] = listItem{title: choice.Display, value: choice.Value}
+		items[i] = listItem{title: choice.Display, value: choice.Value, desc: choice.Detail}
 	}
 
 	headerStyles := style.DefaultHeaderStyles()
@@ -676,6 +683,7 @@ func PromptMultiSelectWithDefaults(title string, options []string, preSelected [
 
 // BranchChoice represents a branch option in a selection prompt
 type BranchChoice struct {
+	Detail  string // optional selected path shown below the list
 	Display string // What to show (may include tree visualization)
 	Value   string // Actual branch name
 }
@@ -686,40 +694,7 @@ func PromptBranchSelection(message string, choices []BranchChoice, initialIndex 
 		return "", err
 	}
 
-	items := make([]list.Item, len(choices))
-	for i, choice := range choices {
-		items[i] = listItem{title: choice.Display, value: choice.Value}
-	}
-
-	// Use a custom delegate that doesn't add padding/styling that might break tree visualization
-	headerStyles := style.DefaultHeaderStyles()
-	d := list.NewDefaultDelegate()
-	d.ShowDescription = false
-	d.SetHeight(1)
-	d.SetSpacing(0)
-	// Remove border and use consistent padding with arrow indicator
-	d.Styles.SelectedTitle = lipgloss.NewStyle().
-		Border(lipgloss.NormalBorder(), false, false, false, false).
-		Foreground(lipgloss.Color(style.ColorPrimary)).
-		Bold(true).
-		PaddingLeft(2)
-	d.Styles.NormalTitle = lipgloss.NewStyle().
-		PaddingLeft(4)
-
-	l := list.New(items, d, 0, 0)
-	l.Title = message
-	l.SetShowStatusBar(false)
-	l.SetShowHelp(false)
-	l.SetShowPagination(false)
-	l.SetFilteringEnabled(true)
-	l.Styles.Title = headerStyles.Title
-
-	if initialIndex >= 0 && initialIndex < len(choices) {
-		l.Select(initialIndex)
-	}
-
-	m := promptListModel{list: l, itemCount: len(choices)}
-
+	m := NewBranchSelectModel(message, choices, initialIndex)
 	p := tea.NewProgram(m, tea.WithInput(os.Stdin), tea.WithOutput(os.Stdout))
 	model, err := p.Run()
 	if err != nil {

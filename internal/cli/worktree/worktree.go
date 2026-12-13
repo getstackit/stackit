@@ -22,6 +22,9 @@ import (
 	"github.com/getstackit/stackit/internal/cli/common"
 	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/engine"
+	sterrors "github.com/getstackit/stackit/internal/errors"
+	"github.com/getstackit/stackit/internal/term"
+	"github.com/getstackit/stackit/internal/tui"
 	"github.com/getstackit/stackit/internal/tui/style"
 )
 
@@ -454,14 +457,45 @@ warm-started .env is prunable and that file goes with it.`,
 	return cmd
 }
 
+// openChoices keeps the anchor as the lookup key regardless of how names
+// and checkout state are displayed. Missing directories cannot be opened.
+func openChoices(entries []worktree.Entry) []tui.BranchChoice {
+	choices := make([]tui.BranchChoice, 0, len(entries))
+	for _, wt := range entries {
+		if !wt.Lifecycle.Exists() {
+			continue
+		}
+		name := wt.Name.String()
+		if name == "" {
+			name = wt.AnchorBranch
+		}
+		status := "clean"
+		if wt.Lifecycle.IsDirty() {
+			status = "modified"
+		}
+		if wt.Lifecycle.NeedsRepair() {
+			status += " · repair"
+		}
+		if wt.Lifecycle.IsCurrent() {
+			status += " · current"
+		}
+		label := fmt.Sprintf("%s · %d %s · %s", name, wt.StackSize, actions.Pluralize("branch", wt.StackSize), status)
+		if wt.CurrentBranch != "" && wt.CurrentBranch != wt.AnchorBranch {
+			label += " · " + style.DisplayBranchName(wt.CurrentBranch)
+		}
+		choices = append(choices, tui.BranchChoice{Display: label, Value: wt.AnchorBranch, Detail: wt.Path.String()})
+	}
+	return choices
+}
+
 // newOpenCmd creates the worktree open command
 func newOpenCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "open <name-or-anchor-branch>",
+		Use:   "open [name-or-anchor-branch]",
 		Short: "Open a worktree (with shell integration) or print its path",
 		Long: `Open a stackit-managed worktree.
 
-You can specify either the worktree name or the anchor branch name.
+Specify a worktree name or anchor branch, or omit it in a terminal to search managed worktrees.
 
 With shell integration enabled, this command will automatically change
 your working directory to the worktree. Without shell integration, it
@@ -473,11 +507,34 @@ To enable shell integration, add to your shell config:
 
   eval "$(stackit shell zsh)"   # or bash/fish`,
 		SilenceUsage: true,
-		Args:         cobra.ExactArgs(1),
+		Args:         cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return common.Run(cmd, func(ctx *app.Context) error {
+				var target string
+				if len(args) == 1 {
+					target = args[0]
+				} else {
+					if !term.IsInteractive() {
+						return errors.New("specify a worktree name or anchor branch in non-interactive mode")
+					}
+					list, err := worktree.ListAction(ctx.Context, DepsFrom(ctx), worktree.ListOptions{})
+					if err != nil {
+						return err
+					}
+					choices := openChoices(list.Worktrees)
+					if len(choices) == 0 {
+						return errors.New("no managed worktrees available to open. Run st wt list or st wt create <name>")
+					}
+					target, err = tui.PromptBranchSelection("Open worktree · / search · enter open · esc cancel", choices, 0)
+					if err != nil {
+						return err
+					}
+					if target == "" {
+						return sterrors.ErrCanceled
+					}
+				}
 				path, err := worktree.OpenAction(ctx.Context, DepsFrom(ctx), worktree.OpenOptions{
-					Selector: worktree.WorktreeSelector(args[0]),
+					Selector: worktree.WorktreeSelector(target),
 				})
 				if err != nil {
 					return err

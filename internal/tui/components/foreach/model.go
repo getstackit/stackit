@@ -8,6 +8,7 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/getstackit/stackit/internal/tui/components/tree"
 	"github.com/getstackit/stackit/internal/tui/core"
@@ -142,19 +143,13 @@ func (m *Model) View() tea.View {
 				ann.CustomLabel = m.Styles.DoneStyle.Render("✓")
 				if item.Output != "" {
 					// Show truncated output
-					output := strings.TrimSpace(item.Output)
-					if len(output) > 50 {
-						output = output[:47] + "..."
-					}
+					output := truncateSummary(strings.TrimSpace(item.Output))
 					ann.CustomLabel += " " + m.Styles.OutputStyle.Render(output)
 				}
 			case core.StatusError:
 				ann.CustomLabel = m.Styles.ErrorStyle.Render("✗")
 				if item.Error != nil {
-					errMsg := item.Error.Error()
-					if len(errMsg) > 50 {
-						errMsg = errMsg[:47] + "..."
-					}
+					errMsg := truncateSummary(item.Error.Error())
 					ann.CustomLabel += " " + m.Styles.ErrorStyle.Render(errMsg)
 				}
 			}
@@ -190,17 +185,11 @@ func (m *Model) View() tea.View {
 			line := fmt.Sprintf("  %s %s %s", icon, branchName, status)
 
 			if item.Status == core.StatusDone && item.Output != "" {
-				output := strings.TrimSpace(item.Output)
-				if len(output) > 50 {
-					output = output[:47] + "..."
-				}
+				output := truncateSummary(strings.TrimSpace(item.Output))
 				line += " " + m.Styles.OutputStyle.Render(output)
 			}
 			if item.Status == core.StatusError && item.Error != nil {
-				errMsg := item.Error.Error()
-				if len(errMsg) > 50 {
-					errMsg = errMsg[:47] + "..."
-				}
+				errMsg := truncateSummary(item.Error.Error())
 				line += " " + m.Styles.ErrorStyle.Render(errMsg)
 			}
 
@@ -230,4 +219,14 @@ func (m *Model) View() tea.View {
 
 	b.WriteString("\n")
 	return tea.NewView(b.String())
+}
+
+// summaryMaxWidth caps the per-branch output or error shown beside a branch.
+const summaryMaxWidth = 50
+
+// truncateSummary shortens s to summaryMaxWidth display cells. Command output
+// and errors routinely contain multi-byte runes (✓, emoji, non-English text);
+// slicing by byte would split one and print an invalid UTF-8 sequence.
+func truncateSummary(s string) string {
+	return ansi.Truncate(s, summaryMaxWidth, "...")
 }

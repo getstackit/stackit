@@ -524,6 +524,9 @@ func (p *submitPlan) finalize(ctx context.Context, deps Deps, opts Options, hand
 	// content in one GraphQL query up front (instead of a GET per branch), then
 	// apply each footer/title update in parallel.
 	if opts.SubmitFooter {
+		// The earlier plan predates the PR writes. Newly assigned numbers
+		// must be visible to every footer in this batch.
+		navigation := pr.NewNavigation(ctx, deps.Engine, branches)
 		prContent := deps.PRSync.FetchContent(ctx, branches)
 		if opts.regenerate() {
 			overlaySentContent(prContent, p.infos)
@@ -533,7 +536,7 @@ func (p *submitPlan) finalize(ctx context.Context, deps Deps, opts Options, hand
 				BranchName: name,
 				Status:     StatusSyncing,
 			})
-			deps.PRSync.UpdateBranch(ctx, name, prContent)
+			deps.PRSync.UpdateBranch(ctx, name, prContent, navigation)
 			handler.OnEvent(BranchProgressEvent{
 				BranchName: name,
 				Status:     StatusDone,
@@ -1052,9 +1055,18 @@ func composeRegeneratedBodies(ctx context.Context, deps Deps, opts Options, info
 	if opts.SubmitFooter {
 		navOpts = deps.PRSync.Nav
 	}
+	var navigation *pr.Navigation
 	for _, info := range infos {
-		if info.Action == engine.SubmitActionUpdate && info.Metadata != nil {
-			info.Metadata.Body = pr.ComposeBody(ctx, info.Metadata.Body, info.BranchName, deps.Engine, navOpts)
+		if info.Action != engine.SubmitActionUpdate || info.Metadata == nil {
+			continue
 		}
+		if navOpts.Location != config.NavigationLocationBody {
+			info.Metadata.Body = pr.ComposeBodyWithoutFooter(info.Metadata.Body, info.BranchName, deps.Engine)
+			continue
+		}
+		if navigation == nil {
+			navigation = pr.NewNavigation(ctx, deps.Engine, infoNames(infos))
+		}
+		info.Metadata.Body = navigation.ComposeBody(info.Metadata.Body, info.BranchName, navOpts)
 	}
 }

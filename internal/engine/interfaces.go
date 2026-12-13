@@ -60,6 +60,8 @@ type BranchStatus interface {
 	// GetStackDescription returns the stack description for a branch's stack.
 	// It first checks the stack ref, then falls back to legacy branch metadata.
 	GetStackDescription(ctx context.Context, branch Branch) *git.StackDescription
+	// ReadStackDescriptions batches the stack refs needed for a view.
+	ReadStackDescriptions(ctx context.Context, ids []string) map[string]git.StackDescription
 	IsLocked(branch Branch) bool
 	GetLockReason(branch Branch) LockReason
 	IsFrozen(branch Branch) bool

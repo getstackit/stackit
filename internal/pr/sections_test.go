@@ -1,6 +1,7 @@
 package pr
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -14,6 +15,61 @@ import (
 )
 
 const testPRBody = "## Description\nThis is my PR."
+
+type navigationReads struct {
+	engine.Engine
+	snapshots          int
+	descriptionBatches [][]string
+}
+
+func (r *navigationReads) StackSnapshot(ctx context.Context, strategy engine.SortStrategy) *engine.StackSnapshot {
+	r.snapshots++
+	return r.Engine.StackSnapshot(ctx, strategy)
+}
+
+func (r *navigationReads) ReadStackDescriptions(ctx context.Context, ids []string) map[string]git.StackDescription {
+	r.descriptionBatches = append(r.descriptionBatches, ids)
+	return r.Engine.ReadStackDescriptions(ctx, ids)
+}
+
+func TestNavigationBatch(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithStack(map[string]string{
+		"base": "main", "left": "base", "child": "left", "right": "base",
+	})
+	eng := &navigationReads{Engine: s.Engine}
+	setPR := func(name string, number git.PRNumber) {
+		t.Helper()
+		require.NoError(t, eng.UpsertPrInfo(ctx, eng.GetBranch(name), engine.NewPrInfo(engine.PrInfoFields{
+			Number: &number, State: git.PRStateOpen,
+		})))
+	}
+	setPR("base", 1)
+	setPR("left", 2)
+	setPR("right", 4)
+	require.NoError(t, eng.SetStackDescription(ctx, eng.GetBranch("base"), &git.StackDescription{Title: "Example"}))
+
+	opts := NavigationOptions{When: config.NavigationWhenMultiple, Marker: "<-", Location: config.NavigationLocationBody}
+	branches := []string{"base", "left", "child", "right"}
+	before := NewNavigation(ctx, eng, branches)
+	setPR("child", 3)
+	for _, name := range branches {
+		body := before.ComposeBody(testPRBody, name, opts)
+		require.Equal(t, 1, strings.Count(body, "**Example**"))
+		require.NotContains(t, body, "PR #3")
+	}
+	require.Contains(t, before.Comment("right", opts), "\n* **PR #1**\n  * **PR #4** <-")
+	require.Equal(t, 1, eng.snapshots)
+	require.Len(t, eng.descriptionBatches, 1)
+	require.Len(t, eng.descriptionBatches[0], 1)
+
+	after := NewNavigation(ctx, eng, branches)
+	comment := after.Comment("left", opts)
+	require.Contains(t, comment, "\n* **PR #1**\n  * **PR #2** <-\n    * **PR #3**")
+	require.NotContains(t, comment, "PR #4")
+	require.Equal(t, 2, eng.snapshots)
+}
 
 func TestUpdatePRBodyFooter(t *testing.T) {
 	t.Parallel()
@@ -745,14 +801,15 @@ func TestComposeBody(t *testing.T) {
 	require.NoError(t, err)
 	inBody := NavigationOptions{When: "always", Marker: "👈", Location: config.NavigationLocationBody}
 
-	composed := ComposeBody(t.Context(), "Description", "feature-a", s.Engine, inBody)
+	nav := NewNavigation(t.Context(), s.Engine, []string{"feature-a"})
+	composed := nav.ComposeBody("Description", "feature-a", inBody)
 	require.True(t, strings.HasPrefix(composed, LockSectionStart), "lock banner leads: %q", composed)
 	require.Contains(t, composed, "Description")
 	require.Contains(t, composed, SectionStart, "body location adds the stack footer")
 	// The footer pass recomposes whatever it reads back; a body that is already
 	// composed must come back unchanged, or every submit writes twice.
-	require.Equal(t, composed, ComposeBody(t.Context(), composed, "feature-a", s.Engine, inBody))
+	require.Equal(t, composed, nav.ComposeBody(composed, "feature-a", inBody))
 
 	comment := NavigationOptions{When: "always", Marker: "👈", Location: config.NavigationLocationComment}
-	require.NotContains(t, ComposeBody(t.Context(), composed, "feature-a", s.Engine, comment), SectionStart, "comment location strips the body footer")
+	require.NotContains(t, nav.ComposeBody(composed, "feature-a", comment), SectionStart, "comment location strips the body footer")
 }

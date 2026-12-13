@@ -65,63 +65,97 @@ func DefaultNavigationOptions() NavigationOptions {
 	}
 }
 
-// ComposeBody returns body with Stackit's generated sections in place: the
-// lock banner at the top (or none when the branch is unlocked), and the stack
-// footer at the bottom when navigation lives in the body. For any other
-// location the footer is stripped, since it is posted as a comment or not at
-// all. Every writer of a PR body goes through here, so a body is never sent
-// with a stale or missing generated section.
-func ComposeBody(ctx context.Context, body, branch string, eng engine.BranchReader, opts NavigationOptions) string {
-	composed := UpdatePRBodyLockSection(body, CreateLockSection(branch, eng))
-	if opts.Location == config.NavigationLocationBody {
-		return UpdatePRBodyFooter(composed, CreatePRBodyFooterWithOptions(ctx, branch, eng, opts))
-	}
-	return StripFooter(composed)
+// Navigation captures the stack relationships, PR numbers and descriptions
+// for one batch. Share it across workers, then discard it before the next
+// submission. Locks and merged history are read at render time.
+type Navigation struct {
+	eng          engine.BranchReader
+	topology     *engine.StackSnapshot
+	descriptions map[string]git.StackDescription
 }
 
-// countStackBranches counts the number of non-trunk branches in the stack.
-func countStackBranches(ctx context.Context, branch string, eng engine.BranchReader) int {
-	terminalParentName := findTerminalParent(branch, eng)
-	terminalParent := eng.GetBranch(terminalParentName)
-	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-
-	count := 0
-	branchRef := eng.GetBranch(branch)
-	for branchObj := range eng.BranchesDepthFirst(terminalParent) {
-		// Only count branches related to the PR branch
-		if !graph.IsRelated(branchObj, branchRef) {
-			continue
+// NewNavigation captures the local view for a read-only phase. Rebuild it
+// after PR writes have assigned numbers.
+func NewNavigation(ctx context.Context, eng engine.BranchReader, branches []string) *Navigation {
+	s := eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+	nav := &Navigation{eng: eng, topology: s}
+	var ids []string
+	seen := make(map[string]bool)
+	for _, branch := range branches {
+		if id := s.StackID(branch); id != "" && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
 		}
-		// Check if branch has a PR
-		prInfo, err := branchObj.PrInfo()
-		if err != nil || prInfo == nil || prInfo.Number() == nil {
-			continue
-		}
-		count++
 	}
-	return count
+	if len(ids) > 0 {
+		nav.descriptions = eng.ReadStackDescriptions(ctx, ids)
+	}
+	return nav
+}
+
+// Scope returns the inherited scope for updating the PR title.
+func (n *Navigation) Scope(branch string) engine.Scope {
+	b, _ := n.topology.Branch(branch)
+	return b.Scope
+}
+
+// ComposeBodyWithoutFooter refreshes the lock banner without loading the stack.
+func ComposeBodyWithoutFooter(body, branch string, eng engine.BranchReader) string {
+	return StripFooter(UpdatePRBodyLockSection(body, CreateLockSection(branch, eng)))
+}
+
+// ComposeBody renders the generated sections for one branch of this batch.
+func (n *Navigation) ComposeBody(body, branch string, opts NavigationOptions) string {
+	if opts.Location != config.NavigationLocationBody {
+		return ComposeBodyWithoutFooter(body, branch, n.eng)
+	}
+	composed := UpdatePRBodyLockSection(body, CreateLockSection(branch, n.eng))
+	return UpdatePRBodyFooter(composed, n.footer(branch, opts))
 }
 
 // ShouldShowNavigation determines if navigation should be displayed based on options.
 func ShouldShowNavigation(ctx context.Context, opts NavigationOptions, branch string, eng engine.BranchReader) bool {
-	switch opts.When {
-	case config.NavigationWhenNever:
-		return false
-	case config.NavigationWhenMultiple:
-		// Only show navigation if there are 2 or more branches in the stack
-		return countStackBranches(ctx, branch, eng) >= 2
-	case config.NavigationWhenAlways:
-		fallthrough
-	default:
-		return true
+	if opts.When != config.NavigationWhenMultiple {
+		return opts.When != config.NavigationWhenNever
 	}
+	_, show := navigationBranches(eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical), branch, opts)
+	return show
+}
+
+// navigationBranches walks just the ancestor path and the branch's subtree.
+// Count and render from the same ordered names, preserving gaps without PRs.
+func navigationBranches(s *engine.StackSnapshot, branch string, opts NavigationOptions) (engine.BranchNames, bool) {
+	if opts.When == config.NavigationWhenNever {
+		return nil, false
+	}
+	var names engine.BranchNames
+	if s.StackRoot(branch) != "" || branch == s.TrunkName() {
+		names = s.Range(branch, engine.StackRangeFull())
+	}
+	if opts.When == config.NavigationWhenMultiple {
+		count := 0
+		for _, name := range names {
+			if b, ok := s.Branch(name); ok && b.HasPR() {
+				count++
+				if count == 2 {
+					return names, true
+				}
+			}
+		}
+		return nil, false
+	}
+	return names, true
 }
 
 // CreatePRBodyFooterWithOptions creates a PR body footer with dependency tree using custom options.
 // Returns empty string if neither navigation nor description should be shown.
 // The footer includes both the stack description and the navigation tree in a combined section.
 func CreatePRBodyFooterWithOptions(ctx context.Context, branch string, eng engine.BranchReader, opts NavigationOptions) string {
-	content := renderNavigationContent(ctx, branch, eng, opts)
+	return NewNavigation(ctx, eng, []string{branch}).footer(branch, opts)
+}
+
+func (n *Navigation) footer(branch string, opts NavigationOptions) string {
+	content := n.renderNavigationContent(branch, opts)
 	if content == "" {
 		return ""
 	}
@@ -129,11 +163,10 @@ func CreatePRBodyFooterWithOptions(ctx context.Context, branch string, eng engin
 	return footerTitle + content + footerFooter
 }
 
-func renderNavigationContent(ctx context.Context, branch string, eng engine.BranchReader, opts NavigationOptions) string {
-	branchObj := eng.GetBranch(branch)
-	showNav := ShouldShowNavigation(ctx, opts, branch, eng)
-	desc := eng.GetStackDescription(ctx, branchObj)
-	descContent := formatStackDescription(desc)
+func (n *Navigation) renderNavigationContent(branch string, opts NavigationOptions) string {
+	names, showNav := navigationBranches(n.topology, branch, opts)
+	desc := n.descriptions[n.topology.StackID(branch)]
+	descContent := formatStackDescription(&desc)
 
 	// If nothing to show, return empty
 	if !showNav && descContent == "" {
@@ -154,18 +187,14 @@ func renderNavigationContent(ctx context.Context, branch string, eng engine.Bran
 	if showNav {
 		content.WriteString("#### Stack\n\n")
 
-		terminalParentName := findTerminalParent(branch, eng)
-		terminalParent := eng.GetBranch(terminalParentName)
-		graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-
-		// Add scope if present
-		scope := eng.GetScope(branchObj)
+		facts, _ := n.topology.Branch(branch)
+		scope := facts.Scope
 		if !scope.IsEmpty() {
 			fmt.Fprintf(&content, "**Scope**: %s\n\n", scope.String())
 		}
 
 		// Add notice if present in PrInfo
-		prInfo, _ := branchObj.PrInfo()
+		prInfo := facts.PRInfo()
 		if prInfo != nil {
 			if prInfo.MergeBranch() != "" {
 				if prInfo.State() == git.PRStateMerged {
@@ -175,8 +204,8 @@ func renderNavigationContent(ctx context.Context, branch string, eng engine.Bran
 					msg := fmt.Sprintf("> 💡 **Notice**: This PR is part of a stack merge into branch `%s`.\n\n", mergeBranch)
 
 					// If we can find the PR number for the merge branch, show it
-					mBranch := eng.GetBranch(mergeBranch)
-					if mPrInfo, err := mBranch.PrInfo(); err == nil && mPrInfo != nil && mPrInfo.Number() != nil {
+					mBranch, _ := n.topology.Branch(mergeBranch)
+					if mPrInfo := mBranch.PRInfo(); mPrInfo != nil && mPrInfo.Number() != nil {
 						msg = fmt.Sprintf("> 💡 **Notice**: This PR is part of a stack merge. See PR #%d for details.\n\n", *mPrInfo.Number())
 					}
 					content.WriteString(msg)
@@ -184,20 +213,26 @@ func renderNavigationContent(ctx context.Context, branch string, eng engine.Bran
 			}
 		}
 
-		for b, depth := range eng.BranchesDepthFirst(terminalParent) {
-			if !graph.IsRelated(b, branchObj) {
+		for _, name := range names {
+			b, _ := n.topology.Branch(name)
+			if !b.HasPR() {
 				continue
 			}
-
-			leaf := buildLeafWithMarker(eng, b.Name(), depth, branch, opts.Marker)
-			if leaf != "" {
-				content.WriteString(leaf)
+			marker := ""
+			if name == branch {
+				marker = " " + opts.Marker
 			}
+			// A stack root is one level below trunk, but starts at column zero.
+			depth := b.Depth - 1
+			if branch == n.topology.TrunkName() {
+				depth = b.Depth
+			}
+			fmt.Fprintf(&content, "\n%s* **PR #%d**%s", strings.Repeat("  ", depth), *b.PRInfo().Number(), marker)
 		}
 
 		// Add merged downstack history if enabled
 		if opts.ShowMerged {
-			mergedHistory := branchObj.MergedDownstack()
+			mergedHistory := n.eng.GetBranch(branch).MergedDownstack()
 			if len(mergedHistory) > 0 {
 				content.WriteString("\n\n**Previously based on:**")
 				for _, mp := range slices.Backward(mergedHistory) {
@@ -345,7 +380,12 @@ func StripLockSection(body string) string {
 // This includes both the stack description and the navigation tree.
 // Returns empty string if neither navigation nor description should be shown.
 func CreateNavigationComment(ctx context.Context, branch string, eng engine.BranchReader, opts NavigationOptions) string {
-	content := renderNavigationContent(ctx, branch, eng, opts)
+	return NewNavigation(ctx, eng, []string{branch}).Comment(branch, opts)
+}
+
+// Comment renders navigation for a PR that uses a separate comment.
+func (n *Navigation) Comment(branch string, opts NavigationOptions) string {
+	content := n.renderNavigationContent(branch, opts)
 	if content == "" {
 		return ""
 	}
@@ -356,37 +396,4 @@ func CreateNavigationComment(ctx context.Context, branch string, eng engine.Bran
 // IsStackitComment checks if a comment body is a stackit navigation comment.
 func IsStackitComment(body string) bool {
 	return strings.Contains(body, CommentMarker)
-}
-
-// findTerminalParent finds the terminal parent (parent of trunk) for a branch.
-func findTerminalParent(currentBranch string, eng engine.BranchReader) string {
-	branch := eng.GetBranch(currentBranch)
-	parent := branch.Parent()
-	if parent == nil {
-		// No parent, use trunk
-		return eng.Trunk().Name()
-	}
-
-	if parent.IsTrunk() {
-		return currentBranch
-	}
-
-	return findTerminalParent(parent.Name(), eng)
-}
-
-// buildLeafWithMarker builds a single leaf in the tree with a custom marker.
-func buildLeafWithMarker(eng engine.BranchReader, branchName string, depth int, prBranch string, customMarker string) string {
-	branch := eng.GetBranch(branchName)
-	prInfo, err := branch.PrInfo()
-	if err != nil || prInfo == nil || prInfo.Number() == nil {
-		return ""
-	}
-
-	indent := strings.Repeat("  ", depth)
-	marker := ""
-	if branchName == prBranch {
-		marker = " " + customMarker
-	}
-
-	return fmt.Sprintf("\n%s* **PR #%d**%s", indent, *prInfo.Number(), marker)
 }

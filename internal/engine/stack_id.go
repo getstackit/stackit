@@ -16,6 +16,26 @@ const stackFallbackName = "stack"
 // Used by stack-ID generation, stack metadata creation, and worktree registration.
 var timeNow = time.Now
 
+// ReadStackDescriptions reads the requested stack refs as one batch.
+func (e *engineImpl) ReadStackDescriptions(ctx context.Context, ids []string) map[string]git.StackDescription {
+	return e.metadata.ReadStackDescriptions(ctx, ids)
+}
+
+// StackID resolves an explicit ID or the inherited ID of a legacy branch.
+func (s *StackSnapshot) StackID(name string) string {
+	b := s.nodes[name]
+	if b == nil || b.Parent == "" {
+		return ""
+	}
+	if b.StackID != "" {
+		return b.StackID
+	}
+	if root := s.nodes[b.stackRoot]; root != nil {
+		return root.StackID
+	}
+	return ""
+}
+
 // GetStackDescription returns the stack description for a branch's stack.
 // It reads from the stack ref using the branch's StackID.
 // Returns nil for untracked branches or if the stack has no description.

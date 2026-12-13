@@ -208,6 +208,8 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 	}
 	snap := &restackSnapshot{meta: allMeta, revs: allRevisions, worktrees: worktrees, metaRefSHAs: metaRefSHAs, dirtyWorktrees: dirtyWorktrees, untrackedByWorktree: untrackedByWorktree, heldReasons: heldReasons, applyingBranches: applyingBranches}
 
+	e.prepareRestackBlobs(ctx, branches, validation, plan, snap)
+
 	// 2. Apply the restack changes
 	results := make(map[string]RestackBranchResult)
 	needsRebuild := false

@@ -106,9 +106,10 @@ type restackSnapshot struct {
 	// blind overwrite. Never use a cached revision as a RefUpdate's *NewSHA* —
 	// staleness there is not caught by the compare-and-swap and writes a wrong
 	// value rather than failing.
-	revs        RevisionMap
-	worktrees   git.WorktreeList
-	metaRefSHAs MetadataSHAMap
+	revs          RevisionMap
+	worktrees     git.WorktreeList
+	metaRefSHAs   MetadataSHAMap
+	metadataBlobs map[string]string // exact serialized metadata -> prepared blob SHA
 	// dirtyWorktrees records, per worktree path, whether it had changes to
 	// local changes before this restack pass began. This cannot be checked
 	// lazily; see resetWorktreeIfClean for why.
@@ -785,6 +786,53 @@ func (e *engineImpl) restackBranchWithValidatedRebase(
 	}
 }
 
+func validatedParentRevision(validation *RebaseValidation, item RestackPlanItem, snap *restackSnapshot) string {
+	if rev := validation.NewSHAs[item.NewParent]; rev != "" {
+		return rev
+	}
+	if rev := snap.revs[item.NewParent]; rev != "" {
+		return rev
+	}
+	return item.ParentRev
+}
+
+// prepareRestackBlobs hashes the predictable metadata changes together. This
+// writes only immutable objects. Worktree holds, revision checks and paired
+// ref updates still run in order. A miss or batch failure uses the normal
+// single-blob write with the metadata computed at apply time.
+func (e *engineImpl) prepareRestackBlobs(ctx context.Context, branches Branches, validation *RebaseValidation, plan *RestackPlan, snap *restackSnapshot) {
+	if validation == nil || plan == nil || len(branches) < 2 {
+		return
+	}
+	contents := make([]string, 0, len(branches))
+	for _, branch := range branches {
+		name := branch.Name()
+		item, ok := plan.Items[name]
+		if !ok || item.Action != RestackPlanApplyValidated || item.Reparented || validation.NewSHAs[name] == "" {
+			continue
+		}
+		meta := snap.meta.Get(name)
+		parent := validatedParentRevision(validation, item, snap)
+		if meta == nil || parent == "" {
+			continue
+		}
+		if data, err := json.Marshal(meta.WithParentBranchRevision(&parent)); err == nil {
+			contents = append(contents, string(data))
+		}
+	}
+	if len(contents) < 2 {
+		return
+	}
+	shas, err := e.git.CreateBlobs(ctx, contents...)
+	if err != nil || len(shas) != len(contents) {
+		return
+	}
+	snap.metadataBlobs = make(map[string]string, len(contents))
+	for i, content := range contents {
+		snap.metadataBlobs[content] = shas[i]
+	}
+}
+
 func (e *engineImpl) applyValidatedRestack(
 	ctx context.Context,
 	branch Branch,
@@ -801,16 +849,7 @@ func (e *engineImpl) applyValidatedRestack(
 		return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("missing validated SHA for %s", branchName)
 	}
 
-	parentRev := ""
-	if validation != nil && validation.NewSHAs != nil {
-		parentRev = validation.NewSHAs[item.NewParent]
-	}
-	if parentRev == "" && snap.revs != nil {
-		parentRev = snap.revs[item.NewParent]
-	}
-	if parentRev == "" {
-		parentRev = item.ParentRev
-	}
+	parentRev := validatedParentRevision(validation, item, snap)
 	if parentRev == "" {
 		rev, err := e.GetBranch(item.NewParent).Revision(ctx)
 		if err != nil {
@@ -956,9 +995,12 @@ func (e *engineImpl) applyBranchAndMetadata(
 		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, fmt.Errorf("failed to marshal metadata: %w", err)
 	}
 
-	metadataSHA, err := git.One(e.git.CreateBlobs(ctx, string(metadataJSON)))
-	if err != nil {
-		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, fmt.Errorf("failed to prepare metadata blob: %w", err)
+	metadataSHA := snap.metadataBlobs[string(metadataJSON)]
+	if metadataSHA == "" {
+		metadataSHA, err = git.One(e.git.CreateBlobs(ctx, string(metadataJSON)))
+		if err != nil {
+			return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, fmt.Errorf("failed to prepare metadata blob: %w", err)
+		}
 	}
 
 	updates := []git.RefUpdate{

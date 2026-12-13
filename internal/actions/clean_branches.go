@@ -38,6 +38,7 @@ type CleanBranchesResult struct {
 	Reparented        []ReparentedBranch
 	SkippedInWorktree []string // branches that couldn't be deleted from worktree
 	SkippedUnpushed   []string // branches skipped due to unpushed local changes
+	BlockedDeletions  []string // planned deletions blocked by a checkout, including its ancestors
 	SkippedCheckedOut []string // branches checked out in the main working tree, which cannot be removed
 }
 
@@ -105,10 +106,6 @@ func (p *deletionPlan) add(name string, status engine.DeletionStatus, blockers m
 func (p *deletionPlan) isDeleting(name string) bool {
 	_, ok := p.branches[name]
 	return ok
-}
-
-func (p *deletionPlan) branchNames() []string {
-	return slices.Collect(maps.Keys(p.branches))
 }
 
 func (p *deletionPlan) removeBlocker(branchName, blockerName string) {
@@ -183,27 +180,30 @@ func ExecuteBranchDeletions(ctx context.Context, deps CleanBranchesDeps, planned
 		plan, branchesWithNewParents, reparentMoves = buildDeletionPlan(ctx, deps, filteredStatuses)
 	}
 
-	// Record each planned branch's reason before execution, which removes them
-	// from plan.branches. Only the names execution actually deleted are
-	// reported back, so a branch it declined to touch is not announced as gone.
-	reasons := make(map[string]string, len(plan.branches))
-	for name, info := range plan.branches {
-		reasons[name] = info.reason
-	}
-
-	if err := applyReparentMoves(ctx, deps, reparentMoves, plan.branchNames()); err != nil {
-		return nil, err
-	}
-
-	// Execute deletions
-	deleted, skippedCheckedOut, err := executeDeletions(ctx, deps, plan)
-	if err != nil {
-		return nil, err
-	}
-
+	// Selection consumes the plan. A checkout can veto a deletion and block
+	// its ancestors, so resolve the whole batch before moving any children.
+	candidates := maps.Clone(plan.branches)
+	deleted, skippedCheckedOut := prepareDeletions(ctx, deps, plan)
+	var blocked []string
 	deletedBranches := make(map[string]string, len(deleted))
 	for _, name := range deleted {
-		deletedBranches[name] = reasons[name]
+		deletedBranches[name] = candidates[name].reason
+		delete(candidates, name)
+	}
+	if len(candidates) != 0 {
+		blocked = slices.Sorted(maps.Keys(candidates))
+		selected := make(engine.DeletionStatuses, len(deleted))
+		for _, name := range deleted {
+			selected[name] = plannedDeletion.deleteStatuses.For(name)
+		}
+		_, branchesWithNewParents, reparentMoves = buildDeletionPlan(ctx, deps, selected)
+	}
+
+	if err := applyReparentMoves(ctx, deps, reparentMoves, deleted); err != nil {
+		return nil, err
+	}
+	if err := executeDeletions(ctx, deps, deleted); err != nil {
+		return nil, err
 	}
 
 	return &CleanBranchesResult{
@@ -212,6 +212,7 @@ func ExecuteBranchDeletions(ctx context.Context, deps CleanBranchesDeps, planned
 		Reparented:             reparented(reparentMoves),
 		SkippedInWorktree:      plannedDeletion.SkippedInWorktree,
 		SkippedCheckedOut:      skippedCheckedOut,
+		BlockedDeletions:       blocked,
 	}, nil
 }
 
@@ -381,16 +382,11 @@ func buildDeletionPlan(ctx context.Context, deps CleanBranchesDeps, deleteStatus
 // cannot be removed to free the branch.
 var errMainWorktreeCheckout = errors.New("checked out in the main working tree")
 
-// executeDeletions removes worktrees and then deletes every branch that can be
-// safely removed from the plan in one engine batch. The planning pass has
-// already reparented surviving children, so branches from different
-// topological layers can share a single ref update and engine rebuild.
-//
-// Returns the branches actually deleted and those skipped because they are
-// checked out in the main working tree.
-func executeDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletionPlan) ([]string, []string, error) {
+// prepareDeletions frees linked worktrees and selects a children-first batch.
+// The second result lists branches held by the main working tree.
+func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletionPlan) ([]string, []string) {
 	if len(plan.branches) == 0 {
-		return nil, nil, nil
+		return nil, nil
 	}
 
 	eng := deps.Engine
@@ -436,25 +432,32 @@ func executeDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletio
 	deps.Log.Info("select branches for cleanup completed durationMs=%d branchCount=%d worktreesRemoved=%d worktreesFailed=%d skippedCheckedOut=%d",
 		time.Since(selectionStart).Milliseconds(), len(branchNames), worktreesRemoved, worktreesFailed, len(skippedCheckedOut))
 
+	return branchNames, skippedCheckedOut
+}
+
+// executeDeletions deletes the selected branches in one engine batch.
+func executeDeletions(ctx context.Context, deps CleanBranchesDeps, branchNames []string) error {
 	if len(branchNames) == 0 {
-		return nil, skippedCheckedOut, nil
+		return nil
 	}
 
+	eng := deps.Engine
+	out := deps.Out
 	branches := engine.NewBranchesBuilder(len(branchNames))
 	for _, name := range branchNames {
 		branches.Add(eng.GetBranch(name))
 	}
 
 	engineStart := time.Now()
-	_, engineErr := eng.DeleteBranches(c, branches.Build())
+	_, engineErr := eng.DeleteBranches(ctx, branches.Build())
 	deps.Log.Info("engine delete branches completed durationMs=%d branchCount=%d ok=%v",
 		time.Since(engineStart).Milliseconds(), len(branchNames), engineErr == nil)
 	if engineErr != nil {
-		return nil, skippedCheckedOut, fmt.Errorf("failed to delete branches [%s]: %w", strings.Join(branchNames, ", "), engineErr)
+		return fmt.Errorf("failed to delete branches [%s]: %w", strings.Join(branchNames, ", "), engineErr)
 	}
 
 	pushStart := time.Now()
-	err = eng.DeleteRemoteMetadataForBranches(c, branchNames)
+	err := eng.DeleteRemoteMetadataForBranches(ctx, branchNames)
 	deps.Log.Info("delete remote metadata refs completed durationMs=%d branchCount=%d ok=%v",
 		time.Since(pushStart).Milliseconds(), len(branchNames), err == nil)
 	if err != nil {
@@ -465,7 +468,7 @@ func executeDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletio
 		out.Info("Deleted branch %s", output.BranchName(name))
 	}
 
-	return branchNames, skippedCheckedOut, nil
+	return nil
 }
 
 // selectBranchesForDeletion resolves the deletion plan without mutating Git.

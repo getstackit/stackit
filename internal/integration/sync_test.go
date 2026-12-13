@@ -617,6 +617,16 @@ func TestSquashMergeMiddleOfStack(t *testing.T) {
 
 func TestSyncLinearStackDeletesMergedMiddleBranch(t *testing.T) {
 	t.Parallel()
+	testSyncMergedMiddleBranch(t, false)
+}
+
+func TestSyncLinearStackKeepsCheckedOutMiddleBranch(t *testing.T) {
+	t.Parallel()
+	testSyncMergedMiddleBranch(t, true)
+}
+
+func testSyncMergedMiddleBranch(t *testing.T, checkedOut bool) {
+	t.Helper()
 	sh := scenario.NewRemoteScenario(t)
 	disableCommitSigning(t, sh)
 
@@ -631,8 +641,17 @@ func TestSyncLinearStackDeletesMergedMiddleBranch(t *testing.T) {
 	require.NoError(t, sh.Scene.Repo.RunGitCommand("config", "--local", "stackit.stack.shape", config.StackShapeLinear))
 	cfg, err := config.LoadConfig(sh.Scene.Dir)
 	require.NoError(t, err)
+	if checkedOut {
+		// Run sync from a linked checkout while the primary worktree holds b.
+		sh.Checkout("b")
+		linked := t.TempDir() + "/linked"
+		require.NoError(t, sh.Scene.Repo.RunGitCommand("worktree", "add", linked, "main"))
+		sh.Context.RepoRoot = linked
+	} else {
+		sh.Checkout("main")
+	}
 	linearEngine, err := engine.NewEngine(t.Context(), engine.Options{
-		RepoRoot:     sh.Scene.Dir,
+		RepoRoot:     sh.Context.RepoRoot,
 		Trunk:        cfg.Trunk(),
 		LinearStacks: cfg.StackShape() == config.StackShapeLinear,
 	})
@@ -640,11 +659,21 @@ func TestSyncLinearStackDeletesMergedMiddleBranch(t *testing.T) {
 	sh.Engine = linearEngine
 	sh.Context.Engine = linearEngine
 
-	sh.Checkout("main")
-	require.NoError(t, sync.Action(sh.Context.Context, common.SyncDeps(sh.Context), sync.Options{Restack: true}, nil))
+	require.Equal(t, "main", linearEngine.CurrentBranch(t.Context()).Name())
+	handler := &reparentRecordingHandler{}
+	require.NoError(t, sync.Action(sh.Context.Context, common.SyncDeps(sh.Context), sync.Options{Restack: true}, handler))
 
 	branches, err := sh.Scene.Repo.LocalBranches()
 	require.NoError(t, err)
+	if checkedOut {
+		require.Contains(t, branches, "b")
+		require.Equal(t, []string{"b"}, handler.summary.HeldBranches)
+		require.False(t, handler.summary.UpToDate)
+		require.Zero(t, handler.summary.BranchesReparented)
+		require.Equal(t, "a", sh.Engine.GetBranch("b").Parent().Name())
+		require.Equal(t, "b", sh.Engine.GetBranch("c").Parent().Name())
+		return
+	}
 	require.NotContains(t, branches, "b")
 	require.Equal(t, "a", sh.Engine.GetBranch("c").Parent().Name())
 	require.Equal(t, 1, sh.BranchCommitCount("c"))

@@ -15,7 +15,7 @@ import (
 // restack pipeline, folding its outcome into the sync summary.
 // When restackScope is non-nil, only those branches are restacked (skipping current-branch expansion).
 // When expandScope is true, expands to the full current stack (used when --restack is explicitly passed).
-func restackBranches(ctx context.Context, deps Deps, branchesToRestack []string, restackScope []string, expandScope bool, dirtyAnchors dirtyAnchorSet, handler Handler, summary *Summary) (actions.RestackOutcome, error) {
+func restackBranches(ctx context.Context, deps Deps, branchesToRestack []string, restackScope []string, expandScope bool, dirtyAnchors dirtyAnchorSet, blockedDeletions []string, handler Handler, summary *Summary) (actions.RestackOutcome, error) {
 	eng := deps.Engine
 
 	if restackScope != nil {
@@ -52,10 +52,23 @@ func restackBranches(ctx context.Context, deps Deps, branchesToRestack []string,
 	// When expandScope is false and restackScope is nil, only restack
 	// branches already in branchesToRestack (reparented branches from sync)
 
+	// Restack independently looks past merged parents. Do not let an explicit
+	// --restack or scoped sync bypass a parent that cleanup had to retain.
+	blocked := make(map[string]bool)
+	for _, name := range blockedDeletions {
+		if blocked[name] {
+			continue
+		}
+		graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
+		for _, branch := range graph.Range(eng.GetBranch(name), engine.StackRange{IncludeCurrent: true, RecursiveChildren: true}) {
+			blocked[branch.Name()] = true
+		}
+	}
+
 	// Remove duplicates and filter out non-existent/untracked branches and dirty stacks
 	uniqueBranches := engine.NewBranchesBuilder(len(branchesToRestack))
 	for _, branchName := range xslices.Unique(branchesToRestack) {
-		if dirtyAnchors.includes(eng, branchName) {
+		if blocked[branchName] || dirtyAnchors.includes(eng, branchName) {
 			continue
 		}
 		// Only include branches that exist, are tracked, and are not trunks

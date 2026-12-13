@@ -50,7 +50,9 @@ type Plan struct {
 	Branches engine.Branches
 	// Engine is the engine's per-branch plan.
 	Engine *engine.RestackPlan
-	// Validation is the result of trial-rebasing Engine.Specs.
+	// skipped contains outcomes that were final at planning time.
+	skipped map[string]engine.RestackBranchResult
+	// Validation is the result of trial-rebasing the plan.
 	Validation *engine.RebaseValidation
 
 	// Apply holds the branches proven safe to apply, in order.
@@ -64,7 +66,7 @@ type Plan struct {
 // Empty reports whether the plan moves nothing: no branch needs a rebase and
 // none needs its metadata applied.
 func (p *Plan) Empty() bool {
-	return p == nil || p.Engine == nil || (len(p.Engine.Specs) == 0 && len(p.Engine.ApplyMap) == 0)
+	return p == nil || (len(p.Apply) == 0 && len(p.Conflicts) == 0 && len(p.Blocked) == 0)
 }
 
 // Plan builds the engine plan (or reuses prePlan when the caller already has
@@ -86,17 +88,24 @@ func (p Planner) Plan(ctx context.Context, branches engine.Branches, prePlan *en
 		}
 		plan.Engine = enginePlan
 	}
-	if err := p.validateAncestry(ctx, branches, plan.Engine); err != nil {
+	items := plan.Engine.Items()
+	if err := p.validateAncestry(ctx, branches, plan.Engine, items); err != nil {
 		return nil, fmt.Errorf("pre-flight validation failed: %w", err)
 	}
-	if plan.Empty() {
+	plan.skipped = make(map[string]engine.RestackBranchResult)
+	for name, item := range items {
+		if item.Action == engine.RestackPlanSkip {
+			plan.skipped[name] = item.SkipResult
+		}
+	}
+	if !plan.Engine.HasWork() {
 		p.Log.Info("restack no specs built, nothing to do")
 		return plan, nil
 	}
 
 	plan.Validation = &engine.RebaseValidation{Success: true, NewSHAs: map[string]string{}, RerereResolved: map[string]int{}}
-	if len(plan.Engine.Specs) > 0 {
-		validation, err := p.Engine.ValidateRebases(ctx, plan.Engine.Specs, engine.ValidateRebasesOpts{Progress: planParentActivity(plan.Engine, p.Activity)})
+	if specs := plan.Engine.Specs(); len(specs) > 0 {
+		validation, err := p.Engine.ValidateRebases(ctx, specs, engine.ValidateRebasesOpts{Progress: planParentActivity(items, p.Activity)})
 		if err != nil {
 			return nil, fmt.Errorf("failed to validate rebases: %w", err)
 		}
@@ -115,7 +124,7 @@ func (p Planner) Plan(ctx context.Context, branches engine.Branches, prePlan *en
 		}
 	}
 
-	plan.Apply, plan.Conflicts, plan.Blocked = classifyValidatedBranches(branches, plan.Engine, plan.Validation)
+	plan.Apply, plan.Conflicts, plan.Blocked = classifyValidatedBranches(branches, items, plan.Validation)
 	if len(plan.Blocked) > 0 && len(plan.Conflicts) == 0 {
 		return nil, fmt.Errorf("missing rebase validation result for %s", plan.Blocked[0])
 	}
@@ -126,12 +135,12 @@ func (p Planner) Plan(ctx context.Context, branches engine.Branches, prePlan *en
 // rebase target by revision, so Parent is replaced with the planned parent
 // branch name. Returns nil when there is no callback so validation skips
 // reporting entirely.
-func planParentActivity(plan *engine.RestackPlan, activity engine.RebaseProgressFunc) engine.RebaseProgressFunc {
+func planParentActivity(items map[string]engine.RestackPlanItem, activity engine.RebaseProgressFunc) engine.RebaseProgressFunc {
 	if activity == nil {
 		return nil
 	}
 	return func(event engine.RebaseProgress) {
-		if item, ok := plan.Items[event.Branch]; ok {
+		if item, ok := items[event.Branch]; ok {
 			event.Parent = item.NewParent
 		}
 		activity(event)
@@ -141,7 +150,7 @@ func planParentActivity(plan *engine.RestackPlan, activity engine.RebaseProgress
 // validateAncestry performs pre-flight checks on branch ancestry relationships.
 // Returns an error if any branch has invalid parent relationships.
 // Missing parents are tolerated because planning handles auto-reparenting.
-func (p Planner) validateAncestry(ctx context.Context, branches engine.Branches, plan *engine.RestackPlan) error {
+func (p Planner) validateAncestry(ctx context.Context, branches engine.Branches, plan *engine.RestackPlan, items map[string]engine.RestackPlanItem) error {
 	// Resolve every branch and parent revision in one batched call instead of
 	// a git rev-parse per branch (and per parent).
 	revBranches := make(engine.Branches, 0, len(branches)*2)
@@ -164,10 +173,7 @@ func (p Planner) validateAncestry(ctx context.Context, branches engine.Branches,
 			continue
 		}
 
-		item, planned := plan.Items[branchName]
-		_, skipped := plan.PlannedResults[branchName]
-		apply := plan.ApplyMap.Contains(branchName)
-		if !planned || (skipped == apply) || (skipped != (item.Action == engine.RestackPlanSkip)) {
+		if _, planned := items[branchName]; !planned {
 			return fmt.Errorf("incomplete restack plan for %s", branchName)
 		}
 
@@ -213,8 +219,8 @@ func (p Planner) validateAncestry(ctx context.Context, branches engine.Branches,
 // lands in exactly one of the three buckets so none silently disappears from
 // reporting — a Validated branch with no SHA that isn't in the failed set was
 // skipped because an ancestor failed, and is classified blocked.
-func classifyValidatedBranches(branches engine.Branches, plan *engine.RestackPlan, validation *engine.RebaseValidation) (success engine.Branches, conflicts, blocked []string) {
-	if plan == nil || validation == nil {
+func classifyValidatedBranches(branches engine.Branches, items map[string]engine.RestackPlanItem, validation *engine.RebaseValidation) (success engine.Branches, conflicts, blocked []string) {
+	if items == nil || validation == nil {
 		return nil, nil, nil
 	}
 	failed := make(map[string]bool, len(validation.Failed))
@@ -224,10 +230,11 @@ func classifyValidatedBranches(branches engine.Branches, plan *engine.RestackPla
 	builder := engine.NewBranchesBuilder(len(branches))
 	for _, branch := range branches {
 		branchName := branch.Name()
-		if !plan.ApplyMap.Contains(branchName) {
+		item, ok := items[branchName]
+		if !ok || item.Action == engine.RestackPlanSkip {
 			continue
 		}
-		switch plan.Items[branchName].Action {
+		switch item.Action {
 		case engine.RestackPlanApplyFrozen, engine.RestackPlanApplyAnchor, engine.RestackPlanApplyMetadataRefresh:
 			builder.Add(branch)
 		case engine.RestackPlanApplyValidated:

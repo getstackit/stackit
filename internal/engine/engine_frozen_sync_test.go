@@ -108,7 +108,7 @@ func TestFrozenRestackProtectsUntrackedFilesFromRemote(t *testing.T) {
 			if mode == "validated" {
 				opts.Plan, err = s.Engine.PlanRestack(ctx, branches)
 				require.NoError(t, err)
-				opts.Validation, err = s.Engine.ValidateRebases(ctx, opts.Plan.Specs, engine.ValidateRebasesOpts{})
+				opts.Validation, err = s.Engine.ValidateRebases(ctx, opts.Plan.Specs(), engine.ValidateRebasesOpts{})
 				require.NoError(t, err)
 			}
 			refs := []string{"child", git.MetadataRefName("child")}

@@ -169,13 +169,13 @@ func (e Executor) apply(ctx context.Context, plan *Plan, apply engine.Branches, 
 // (locked, frozen, anchor, held). Branches that go through the rebase loop
 // are reported by the engine's progress callback instead.
 func (e Executor) reportPlanned(ctx context.Context, plan *Plan) {
-	if plan.Engine == nil || len(plan.Engine.PlannedResults) == 0 {
+	if len(plan.skipped) == 0 {
 		return
 	}
-	e.logResults(plan.Engine.PlannedResults)
+	e.logResults(plan.skipped)
 	current := currentBranchName(ctx, e.Engine)
 	for _, branch := range plan.Branches {
-		if result, ok := plan.Engine.PlannedResults[branch.Name()]; ok {
+		if result, ok := plan.skipped[branch.Name()]; ok {
 			e.reportResult(ctx, branch, result, current)
 		}
 	}

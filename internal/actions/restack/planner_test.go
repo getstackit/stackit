@@ -45,7 +45,7 @@ func TestPlannerRechecksAncestryWhenEitherTipMoves(t *testing.T) {
 			branches := engine.BranchesOf(s.Engine.GetBranch("feature"))
 			prePlan, err := s.Engine.PlanRestack(t.Context(), branches)
 			require.NoError(t, err)
-			require.Empty(t, prePlan.ApplyMap)
+			require.False(t, prePlan.HasWork())
 
 			s.Checkout(moved).CommitChange("advanced.txt", "move tip")
 			eng := preflightEngine{PlanEngine: s.Engine, mergeBaseErr: errors.New("unrelated histories")}

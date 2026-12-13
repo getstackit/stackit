@@ -654,8 +654,8 @@ func (e *engineImpl) restackBranchWithValidatedRebase(
 	}
 
 	item, ok := RestackPlanItem{}, false
-	if plan != nil && plan.Items != nil {
-		item, ok = plan.Items[branchName]
+	if plan != nil && plan.items != nil {
+		item, ok = plan.items[branchName]
 	}
 	if !ok {
 		return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("missing restack plan item for %s", branchName)
@@ -697,7 +697,7 @@ func (e *engineImpl) prepareRestackBlobs(ctx context.Context, branches Branches,
 	contents := make([]string, 0, len(branches))
 	for _, branch := range branches {
 		name := branch.Name()
-		item, ok := plan.Items[name]
+		item, ok := plan.items[name]
 		if !ok || item.Action != RestackPlanApplyValidated || item.Reparented || validation.NewSHAs[name] == "" {
 			continue
 		}

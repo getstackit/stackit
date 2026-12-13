@@ -67,9 +67,9 @@ func TestExecutorExecute(t *testing.T) {
 
 		plan := &Plan{
 			Branches: engine.BranchesOf(a, b),
-			Engine: &engine.RestackPlan{PlannedResults: map[string]engine.RestackBranchResult{
+			skipped: map[string]engine.RestackBranchResult{
 				"b": {Result: engine.RestackUnneeded, Frozen: true},
-			}},
+			},
 		}
 		require.NoError(t, exec.Execute(t.Context(), plan, ConflictEnterWorkflow, nil))
 
@@ -89,7 +89,6 @@ func TestExecutorExecute(t *testing.T) {
 
 		plan := &Plan{
 			Branches: engine.BranchesOf(a, b),
-			Engine:   &engine.RestackPlan{ApplyMap: map[string]bool{"a": true}},
 			Apply:    engine.BranchesOf(a),
 		}
 		require.NoError(t, exec.Execute(t.Context(), plan, ConflictContinue, nil))

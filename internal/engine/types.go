@@ -418,12 +418,9 @@ type RestackPlanItem struct {
 // RestackPlan describes validation specs, pre-skipped branch results, and
 // per-branch apply decisions for a restack operation.
 type RestackPlan struct {
-	Specs          []RebaseSpec
-	BranchMap      BranchNameSet
-	ApplyMap       BranchNameSet
-	PlannedResults map[string]RestackBranchResult
-	Items          map[string]RestackPlanItem
-	ancestry       git.ReadResults[bool]
+	specs    []RebaseSpec
+	items    map[string]RestackPlanItem
+	ancestry git.ReadResults[bool]
 }
 
 // ContinueRebaseSpec identifies the branch an in-progress rebase is replaying

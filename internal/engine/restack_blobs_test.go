@@ -43,7 +43,7 @@ func TestValidatedRestackBatchesBlobsAndChecksRefs(t *testing.T) {
 			branches := engine.BranchesFromNames(eng, []string{"a", "b", "c"})
 			plan, err := eng.PlanRestack(ctx, branches)
 			require.NoError(t, err)
-			validation, err := eng.ValidateRebases(ctx, plan.Specs, engine.ValidateRebasesOpts{})
+			validation, err := eng.ValidateRebases(ctx, plan.Specs(), engine.ValidateRebasesOpts{})
 			require.NoError(t, err)
 			require.True(t, validation.Success)
 

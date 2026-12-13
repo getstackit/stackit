@@ -80,7 +80,7 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 	if plan != nil && e.linearStacks {
 		moves := make([]BranchParentMove, 0, len(branches))
 		for _, branch := range branches {
-			item, ok := plan.Items[branch.Name()]
+			item, ok := plan.items[branch.Name()]
 			if ok && item.Action != RestackPlanSkip && item.Reparented {
 				moves = append(moves, BranchParentMove{Branch: item.Branch, NewParent: item.NewParent})
 			}

@@ -57,7 +57,7 @@ func TestRestackCancellationAfterRefMove(t *testing.T) {
 			if mode != "ordinary" {
 				opts.Plan, err = eng.PlanRestack(ctx, branches)
 				require.NoError(t, err)
-				opts.Validation, err = eng.ValidateRebases(ctx, opts.Plan.Specs, engine.ValidateRebasesOpts{})
+				opts.Validation, err = eng.ValidateRebases(ctx, opts.Plan.Specs(), engine.ValidateRebasesOpts{})
 				require.NoError(t, err)
 				require.True(t, opts.Validation.Success)
 			}

@@ -118,11 +118,7 @@ func TestRestackBranchPropagatesRevisionReadFailure(t *testing.T) {
 	require.Equal(t, realBranchSHA, afterBranchSHA, "a failed revision read must leave the branch untouched")
 }
 
-// TestApplyBranchAndMetadataPropagatesRevisionReadFailure covers the second
-// call site #1487 fixed (applyBranchAndMetadata, used by the
-// validated-rebase restack path). Same invariant as
-// TestRestackBranchPropagatesRevisionReadFailure: a failed branch-revision
-// read must reject the update rather than silently drop the optimistic lock.
+// The prepared path verifies the whole selection before publishing a branch.
 func TestApplyBranchAndMetadataPropagatesRevisionReadFailure(t *testing.T) {
 	t.Parallel()
 
@@ -140,20 +136,17 @@ func TestApplyBranchAndMetadataPropagatesRevisionReadFailure(t *testing.T) {
 	require.NoError(t, err)
 	featureSHA, err := realGit.ReadRevisions(t.Context(), "feature").One()
 	require.NoError(t, err)
-	mainSHA, err := realGit.ReadRevisions(t.Context(), "main").One()
-	require.NoError(t, err)
-
-	flakyGit := &flakyRevisionRunner{Runner: realGit, failFor: "feature"}
+	flakyGit := &flakyRevisionRunner{Runner: realGit}
 	eng, err := NewEngine(t.Context(), Options{RepoRoot: dir, Trunk: "main", Git: flakyGit})
 	require.NoError(t, err)
-	e, ok := eng.(*engineImpl)
-	require.True(t, ok)
-
-	snap := &restackSnapshot{metaRefSHAs: map[string]string{"feature": realMetadataSHA}}
-	item := RestackPlanItem{Branch: "feature", NewParent: "main"}
-	result, err := e.applyBranchAndMetadata(ctx, e.GetBranch("feature"), item, featureSHA, mainSHA, snap)
-	require.Error(t, err, "a failed branch-revision read must fail the update, not silently bypass the optimistic lock")
-	require.Equal(t, RestackConflict, result.Result)
+	branches := BranchesOf(eng.GetBranch("feature"))
+	plan, err := eng.PlanRestack(ctx, branches)
+	require.NoError(t, err)
+	prepared, _, err := eng.PrepareRestack(ctx, plan, ValidateRebasesOpts{})
+	require.NoError(t, err)
+	flakyGit.failFor = "feature"
+	_, err = eng.ApplyRestack(ctx, branches, prepared, RestackOpts{})
+	require.Error(t, err, "an unreadable tip must never weaken the expected revision")
 
 	afterMetadataSHA, getErr := realGit.ReadRevisions(t.Context(), metaRef).One()
 	require.NoError(t, getErr)

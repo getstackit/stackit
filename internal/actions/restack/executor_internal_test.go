@@ -26,6 +26,10 @@ func (f *fakeApplyEngine) GetCurrentRevision(context.Context) (string, error) {
 	return "head", nil
 }
 
+func (f *fakeApplyEngine) ApplyRestack(ctx context.Context, branches engine.Branches, _ engine.PreparedRestack, opts engine.RestackOpts) (engine.RestackBatchResult, error) {
+	return f.RestackBranches(ctx, branches, opts)
+}
+
 func (f *fakeApplyEngine) RestackBranches(_ context.Context, branches engine.Branches, opts engine.RestackOpts) (engine.RestackBatchResult, error) {
 	f.restacked = append(f.restacked, branches)
 	for _, b := range branches {

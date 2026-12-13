@@ -10,34 +10,14 @@ import (
 	"github.com/getstackit/stackit/internal/git"
 )
 
-// RestackOpts tunes RestackBranches. The zero value performs a plain restack.
+// RestackOpts controls progress reporting for both restack paths.
 type RestackOpts struct {
-	// Progress, when set, is called after each branch is processed.
 	Progress RestackBranchProgressFunc
-	// Validation carries successful dry-run rebase results. Their commits are
-	// applied directly to branch refs: validation worktrees share the
-	// repository's object database, so the rebased commits can be reused
-	// instead of replaying the same rebase a second time.
-	Validation *RebaseValidation
-	// Plan is the restack plan Validation was computed from. When Validation
-	// is set and Plan is nil, the plan is computed from branches.
-	Plan *RestackPlan
 }
 
-// RestackBranches implements a hybrid batch approach for performance:
-// 1. Collect all data required for the restack (in bulk)
-// 2. Process branches using individual restackBranch calls with deferred rebuilds
-// 3. Final cache rebuild
+// RestackBranches replays branches directly. Use ApplyRestack for prepared work.
 func (e *engineImpl) RestackBranches(ctx context.Context, branches Branches, opts RestackOpts) (RestackBatchResult, error) {
-	plan := opts.Plan
-	if opts.Validation != nil && plan == nil {
-		var err error
-		plan, err = e.PlanRestack(ctx, branches)
-		if err != nil {
-			return RestackBatchResult{}, err
-		}
-	}
-	return e.restackBranches(ctx, branches, opts.Validation, plan, opts.Progress)
+	return e.restackBranches(ctx, branches, nil, opts.Progress)
 }
 
 // collectRestackData resolves the metadata and revisions restack planning and
@@ -73,15 +53,15 @@ func (e *engineImpl) collectRestackData(ctx context.Context, branchNames []strin
 	return metadata.Values(), revMap, metadata.Versions
 }
 
-func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, validation *RebaseValidation, plan *RestackPlan, progress RestackBranchProgressFunc) (RestackBatchResult, error) {
+func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, prepared *PreparedRestack, progress RestackBranchProgressFunc) (RestackBatchResult, error) {
 	// Validated restacks apply parent metadata directly from the plan to reuse
 	// dry-run rebase commits. Validate all of those moves as one final graph so
 	// this fast path observes the same linear-stack constraint as SetParent.
-	if plan != nil && e.linearStacks {
+	if prepared != nil && e.linearStacks {
 		moves := make([]BranchParentMove, 0, len(branches))
 		for _, branch := range branches {
-			item, ok := plan.items[branch.Name()]
-			if ok && item.Action != RestackPlanSkip && item.Reparented {
+			item := prepared.steps[branch.Name()].item
+			if item.Reparented {
 				moves = append(moves, BranchParentMove{Branch: item.Branch, NewParent: item.NewParent})
 			}
 		}
@@ -118,10 +98,10 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 	// A new commit between validation and application must not become the
 	// expected old tip for a replay that never included it. Check the whole
 	// requested set before moving any branch. CAS covers subsequent changes.
-	if validation != nil {
+	if prepared != nil {
 		for _, branch := range branches {
 			name := branch.Name()
-			if tip, ok := validation.originalTips[name]; ok && allRevisions[name] != tip {
+			if allRevisions[name] != prepared.steps[name].expectedTip {
 				if err := ctx.Err(); err != nil {
 					return RestackBatchResult{RemainingBranches: branches.Names()}, err
 				}
@@ -220,7 +200,7 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 	}
 	snap := &restackSnapshot{meta: allMeta, revs: allRevisions, worktrees: worktrees, metaRefSHAs: metaRefSHAs, dirtyWorktrees: dirtyWorktrees, untrackedByWorktree: untrackedByWorktree, heldReasons: heldReasons, applyingBranches: applyingBranches}
 
-	e.prepareRestackBlobs(ctx, branches, validation, plan, snap)
+	e.prepareRestackBlobs(ctx, branches, prepared, snap)
 
 	// 2. Apply the restack changes
 	results := make(map[string]RestackBranchResult)
@@ -236,8 +216,8 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 		branchName := branch.Name()
 		var result RestackBranchResult
 		var err error
-		if validation != nil {
-			result, err = e.restackBranchWithValidatedRebase(applyCtx, branch, validation, plan, snap)
+		if prepared != nil {
+			result, err = e.applyPreparedStep(applyCtx, branch, prepared.steps[branchName], snap)
 		} else {
 			result, err = e.restackBranch(applyCtx, branch, snap, squashCache)
 		}

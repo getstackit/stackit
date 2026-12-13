@@ -641,68 +641,33 @@ func (e *engineImpl) restackBranch(
 	return result, nil
 }
 
-func (e *engineImpl) restackBranchWithValidatedRebase(
-	ctx context.Context,
-	branch Branch,
-	validation *RebaseValidation,
-	plan *RestackPlan,
-	snap *restackSnapshot,
-) (RestackBranchResult, error) {
-	branchName := branch.Name()
-	if e.IsTrunk(branch) {
-		return RestackBranchResult{Result: RestackUnneeded}, nil
-	}
-
-	item, ok := RestackPlanItem{}, false
-	if plan != nil && plan.items != nil {
-		item, ok = plan.items[branchName]
-	}
-	if !ok {
-		return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("missing restack plan item for %s", branchName)
-	}
-	if item.Action == RestackPlanSkip {
-		return item.SkipResult, nil
-	}
-
-	switch item.Action {
-	case RestackPlanApplyFrozen, RestackPlanApplyAnchor:
-		return e.applyPlannedRefUpdate(ctx, branch, item, snap)
-	case RestackPlanApplyMetadataRefresh:
+func (e *engineImpl) applyPreparedStep(ctx context.Context, branch Branch, step preparedStep, snap *restackSnapshot) (RestackBranchResult, error) {
+	item := step.item
+	if item.Action == RestackPlanApplyMetadataRefresh {
 		return e.applyMetadataRefresh(ctx, branch, item, snap)
-	case RestackPlanApplyValidated:
-		return e.applyValidatedRestack(ctx, branch, validation, item, snap)
-	default:
-		return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("unknown restack plan action for %s", branchName)
 	}
-}
-
-func validatedParentRevision(validation *RebaseValidation, item RestackPlanItem, snap *restackSnapshot) string {
-	if rev := validation.NewSHAs[item.NewParent]; rev != "" {
-		return rev
-	}
-	if rev := snap.revs[item.NewParent]; rev != "" {
-		return rev
-	}
-	return item.ParentRev
+	result, err := e.applyBranchAndMetadata(ctx, branch, step, snap)
+	result.RerereResolvedCount = step.rerereResolved
+	return result, err
 }
 
 // prepareRestackBlobs hashes the predictable metadata changes together. This
 // writes only immutable objects. Worktree holds, revision checks and paired
 // ref updates still run in order. A miss or batch failure uses the normal
 // single-blob write with the metadata computed at apply time.
-func (e *engineImpl) prepareRestackBlobs(ctx context.Context, branches Branches, validation *RebaseValidation, plan *RestackPlan, snap *restackSnapshot) {
-	if validation == nil || plan == nil || len(branches) < 2 {
+func (e *engineImpl) prepareRestackBlobs(ctx context.Context, branches Branches, prepared *PreparedRestack, snap *restackSnapshot) {
+	if prepared == nil || len(branches) < 2 {
 		return
 	}
 	contents := make([]string, 0, len(branches))
 	for _, branch := range branches {
 		name := branch.Name()
-		item, ok := plan.items[name]
-		if !ok || item.Action != RestackPlanApplyValidated || item.Reparented || validation.NewSHAs[name] == "" {
+		item := prepared.steps[name].item
+		if item.Action != RestackPlanApplyValidated || item.Reparented {
 			continue
 		}
 		meta := snap.meta.Get(name)
-		parent := validatedParentRevision(validation, item, snap)
+		parent := item.ParentRev
 		if meta == nil || parent == "" {
 			continue
 		}
@@ -721,64 +686,6 @@ func (e *engineImpl) prepareRestackBlobs(ctx context.Context, branches Branches,
 	for i, content := range contents {
 		snap.metadataBlobs[content] = shas[i]
 	}
-}
-
-func (e *engineImpl) applyValidatedRestack(
-	ctx context.Context,
-	branch Branch,
-	validation *RebaseValidation,
-	item RestackPlanItem,
-	snap *restackSnapshot,
-) (RestackBranchResult, error) {
-	branchName := branch.Name()
-	newRev := ""
-	if validation != nil && validation.NewSHAs != nil {
-		newRev = validation.NewSHAs[branchName]
-	}
-	if newRev == "" {
-		return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("missing validated SHA for %s", branchName)
-	}
-
-	parentRev := validatedParentRevision(validation, item, snap)
-	if parentRev == "" {
-		rev, err := e.GetBranch(item.NewParent).Revision(ctx)
-		if err != nil {
-			return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("failed to get parent revision: %w", err)
-		}
-		parentRev = rev
-	}
-
-	result, err := e.applyBranchAndMetadata(ctx, branch, item, newRev, parentRev, snap)
-	if err != nil {
-		return result, err
-	}
-
-	if validation != nil && validation.RerereResolved != nil {
-		result.RerereResolvedCount = validation.RerereResolved[branchName]
-	}
-	return result, nil
-}
-
-func (e *engineImpl) applyPlannedRefUpdate(
-	ctx context.Context,
-	branch Branch,
-	item RestackPlanItem,
-	snap *restackSnapshot,
-) (RestackBranchResult, error) {
-	if item.TargetRev == "" {
-		return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("missing target revision for %s", item.Branch)
-	}
-
-	parentRev := item.ParentRev
-	if parentRev == "" {
-		rev, err := e.GetBranch(item.NewParent).Revision(ctx)
-		if err != nil {
-			return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("failed to get parent revision: %w", err)
-		}
-		parentRev = rev
-	}
-
-	return e.applyBranchAndMetadata(ctx, branch, item, item.TargetRev, parentRev, snap)
 }
 
 // applyMetadataRefresh corrects a branch's recorded parent revision without
@@ -844,12 +751,11 @@ func (e *engineImpl) applyMetadataRefresh(
 func (e *engineImpl) applyBranchAndMetadata(
 	ctx context.Context,
 	branch Branch,
-	item RestackPlanItem,
-	newRev string,
-	parentRev string,
+	step preparedStep,
 	snap *restackSnapshot,
 ) (RestackBranchResult, error) {
-	branchName := branch.Name()
+	item := step.item
+	branchName, newRev, parentRev := item.Branch, item.TargetRev, item.ParentRev
 
 	// See the matching guard in restackBranch: moving the ref without resetting
 	// the worktree leaves a staged revert that the next `modify -a` commits, and
@@ -870,17 +776,12 @@ func (e *engineImpl) applyBranchAndMetadata(
 		}
 	}
 
-	oldBranchSHA, err := e.branchRev(ctx, snap, branch)
-	if err != nil {
-		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, fmt.Errorf("failed to get current branch revision for %s: %w", branchName, err)
-	}
-
 	updatedMeta := meta.WithParentBranchRevision(&parentRev)
 	if item.Reparented {
 		updatedMeta = updatedMeta.WithParentBranchName(&item.NewParent)
 		updatedMeta = e.withMergedDownstack(updatedMeta, item.OldParent, snap.meta)
 	}
-	move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: oldBranchSHA, NewRevision: newRev}
+	move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: step.expectedTip, NewRevision: newRev}
 	if err := e.commitRestack(ctx, snap, move, updatedMeta, reflogRestack); err != nil {
 		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, err
 	}

@@ -104,17 +104,23 @@ func TestFrozenRestackProtectsUntrackedFilesFromRemote(t *testing.T) {
 			s.RunGit("update-ref", "refs/remotes/origin/child", "HEAD").Checkout("child")
 			require.NoError(t, os.WriteFile(path, []byte("local draft"), 0o600))
 
-			var opts engine.RestackOpts
+			apply := func() (engine.RestackBatchResult, error) {
+				return s.Engine.RestackBranches(ctx, branches, engine.RestackOpts{})
+			}
 			if mode == "validated" {
-				opts.Plan, err = s.Engine.PlanRestack(ctx, branches)
+				plan, err := s.Engine.PlanRestack(ctx, branches)
 				require.NoError(t, err)
-				opts.Validation, err = s.Engine.ValidateRebases(ctx, opts.Plan.Specs(), engine.ValidateRebasesOpts{})
+				prepared, report, err := s.Engine.PrepareRestack(ctx, plan, engine.ValidateRebasesOpts{})
 				require.NoError(t, err)
+				require.True(t, report.Success)
+				apply = func() (engine.RestackBatchResult, error) {
+					return s.Engine.ApplyRestack(ctx, branches, prepared, engine.RestackOpts{})
+				}
 			}
 			refs := []string{"child", git.MetadataRefName("child")}
 			before := s.Git.ReadRevisions(ctx, refs...).Values()
 			require.Len(t, before, len(refs))
-			batch, err := s.Engine.RestackBranches(ctx, branches, opts)
+			batch, err := apply()
 			require.NoError(t, err)
 			data, err := os.ReadFile(path)
 			require.NoError(t, err)

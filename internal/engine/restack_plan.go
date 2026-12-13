@@ -31,6 +31,7 @@ func (p *RestackPlan) HasWork() bool {
 // the whole plan because later branches may depend on the missing decision.
 func (e *engineImpl) PlanRestack(ctx context.Context, branches Branches) (*RestackPlan, error) {
 	plan := &RestackPlan{
+		owner: e,
 		specs: make([]RebaseSpec, 0, len(branches)),
 		items: make(map[string]RestackPlanItem, len(branches)),
 	}
@@ -53,6 +54,7 @@ func (e *engineImpl) PlanRestack(ctx context.Context, branches Branches) (*Resta
 	// and trunk in two batched reads instead of per-branch git calls. Planning
 	// is read-only, so the snapshot stays valid for the whole loop.
 	metaMap, revMap, _ := e.collectRestackData(ctx, branches.Names())
+	plan.tips = revMap
 	ancestryRanges := make([]git.RevRange, 0, len(branches))
 	remoteRefs := make([]string, 0)
 	for _, branch := range branches {

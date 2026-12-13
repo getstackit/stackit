@@ -31,7 +31,7 @@ type PlanEngine interface {
 	BatchRevisions(ctx context.Context, branches engine.Branches) engine.RevisionMap
 	GetMergeBase(ctx context.Context, rev1, rev2 string) (string, error)
 	PlanRestack(ctx context.Context, branches engine.Branches) (*engine.RestackPlan, error)
-	ValidateRebases(ctx context.Context, specs []engine.RebaseSpec, opts engine.ValidateRebasesOpts) (*engine.RebaseValidation, error)
+	PrepareRestack(ctx context.Context, plan *engine.RestackPlan, opts engine.ValidateRebasesOpts) (engine.PreparedRestack, *engine.RebaseValidation, error)
 }
 
 // Planner computes Plans.
@@ -51,9 +51,8 @@ type Plan struct {
 	// Engine is the engine's per-branch plan.
 	Engine *engine.RestackPlan
 	// skipped contains outcomes that were final at planning time.
-	skipped map[string]engine.RestackBranchResult
-	// Validation is the result of trial-rebasing the plan.
-	Validation *engine.RebaseValidation
+	skipped  map[string]engine.RestackBranchResult
+	prepared engine.PreparedRestack
 
 	// Apply holds the branches proven safe to apply, in order.
 	Apply engine.Branches
@@ -103,28 +102,17 @@ func (p Planner) Plan(ctx context.Context, branches engine.Branches, prePlan *en
 		return plan, nil
 	}
 
-	plan.Validation = &engine.RebaseValidation{Success: true, NewSHAs: map[string]string{}, RerereResolved: map[string]int{}}
-	if specs := plan.Engine.Specs(); len(specs) > 0 {
-		validation, err := p.Engine.ValidateRebases(ctx, specs, engine.ValidateRebasesOpts{Progress: planParentActivity(items, p.Activity)})
-		if err != nil {
-			return nil, fmt.Errorf("failed to validate rebases: %w", err)
-		}
-		plan.Validation = validation
+	prepared, report, err := p.Engine.PrepareRestack(ctx, plan.Engine, engine.ValidateRebasesOpts{Progress: planParentActivity(items, p.Activity)})
+	if err != nil {
+		return nil, fmt.Errorf("failed to validate rebases: %w", err)
 	}
-
-	// A system error is fatal; a conflict is handled by the executor.
-	if !plan.Validation.Success {
-		for _, f := range plan.Validation.Failed {
-			if f.ErrorType == engine.ValidationErrorSystem {
-				return nil, fmt.Errorf("validation failed for %s: %s", f.Branch, f.ErrorMessage)
-			}
-			if len(f.ConflictingFiles) > 0 {
-				p.Log.Debug("conflict detected during validation branch=%v files=%v", f.Branch, f.ConflictingFiles)
-			}
+	plan.prepared = prepared
+	for _, f := range report.Failed {
+		if len(f.ConflictingFiles) > 0 {
+			p.Log.Debug("conflict detected during validation branch=%v files=%v", f.Branch, f.ConflictingFiles)
 		}
 	}
-
-	plan.Apply, plan.Conflicts, plan.Blocked = classifyValidatedBranches(branches, items, plan.Validation)
+	plan.Apply, plan.Conflicts, plan.Blocked = classifyValidatedBranches(branches, items, report)
 	if len(plan.Blocked) > 0 && len(plan.Conflicts) == 0 {
 		return nil, fmt.Errorf("missing rebase validation result for %s", plan.Blocked[0])
 	}

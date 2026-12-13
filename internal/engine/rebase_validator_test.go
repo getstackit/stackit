@@ -501,14 +501,9 @@ func TestRestackBranchesWithValidatedRebasesUsesValidationSHA(t *testing.T) {
 
 	mainRev, err := s.Engine.GetRevision(t.Context(), s.Engine.Trunk())
 	require.NoError(t, err)
-	oldBase, err := s.Git.GetMergeBase(t.Context(), "main", "branch1")
+	plan, err := s.Engine.PlanRestack(t.Context(), engine.BranchesOf(s.Engine.GetBranch("branch1")))
 	require.NoError(t, err)
-
-	validation, err := s.Engine.ValidateRebases(t.Context(), []engine.RebaseSpec{{
-		Branch:      "branch1",
-		NewParent:   "main",
-		OldUpstream: oldBase,
-	}}, engine.ValidateRebasesOpts{})
+	prepared, validation, err := s.Engine.PrepareRestack(t.Context(), plan, engine.ValidateRebasesOpts{})
 	require.NoError(t, err)
 	require.True(t, validation.Success)
 	require.NotEmpty(t, validation.NewSHAs["branch1"])
@@ -518,7 +513,7 @@ func TestRestackBranchesWithValidatedRebasesUsesValidationSHA(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, validation.NewSHAs["branch1"], oldBranchRev)
 
-	result, err := s.Engine.RestackBranches(t.Context(), engine.BranchesOf(branch1), engine.RestackOpts{Validation: validation})
+	result, err := s.Engine.ApplyRestack(t.Context(), engine.BranchesOf(branch1), prepared, engine.RestackOpts{})
 	require.NoError(t, err)
 	require.Equal(t, engine.RestackDone, result.Results["branch1"].Result)
 
@@ -559,8 +554,9 @@ func TestRestackBranchesWithValidatedPlanAppliesFrozenBranch(t *testing.T) {
 	require.Empty(t, plan.Specs())
 	require.True(t, plan.HasWork())
 
-	validation := &engine.RebaseValidation{Success: true, NewSHAs: map[string]string{}, RerereResolved: map[string]int{}}
-	result, err := s.Engine.RestackBranches(t.Context(), engine.BranchesOf(child), engine.RestackOpts{Validation: validation, Plan: plan})
+	prepared, _, err := s.Engine.PrepareRestack(t.Context(), plan, engine.ValidateRebasesOpts{})
+	require.NoError(t, err)
+	result, err := s.Engine.ApplyRestack(t.Context(), engine.BranchesOf(child), prepared, engine.RestackOpts{})
 	require.NoError(t, err)
 	require.Equal(t, engine.RestackDone, result.Results["child"].Result)
 
@@ -592,8 +588,9 @@ func TestRestackBranchesWithValidatedPlanAppliesAnchorBranch(t *testing.T) {
 	require.Empty(t, plan.Specs())
 	require.True(t, plan.HasWork())
 
-	validation := &engine.RebaseValidation{Success: true, NewSHAs: map[string]string{}, RerereResolved: map[string]int{}}
-	result, err := s.Engine.RestackBranches(t.Context(), engine.BranchesOf(anchor), engine.RestackOpts{Validation: validation, Plan: plan})
+	prepared, _, err := s.Engine.PrepareRestack(t.Context(), plan, engine.ValidateRebasesOpts{})
+	require.NoError(t, err)
+	result, err := s.Engine.ApplyRestack(t.Context(), engine.BranchesOf(anchor), prepared, engine.RestackOpts{})
 	require.NoError(t, err)
 	require.Equal(t, engine.RestackDone, result.Results["anchor"].Result)
 
@@ -632,8 +629,9 @@ func TestPlanRestackRefreshesMetadataWithoutRebaseWhenRecordedRevisionMissing(t 
 	require.True(t, plan.HasWork())
 	require.Equal(t, engine.RestackPlanApplyMetadataRefresh, plan.Items()["child"].Action)
 
-	validation := &engine.RebaseValidation{Success: true, NewSHAs: map[string]string{}, RerereResolved: map[string]int{}}
-	result, err := s.Engine.RestackBranches(t.Context(), engine.BranchesOf(child), engine.RestackOpts{Validation: validation, Plan: plan})
+	prepared, _, err := s.Engine.PrepareRestack(t.Context(), plan, engine.ValidateRebasesOpts{})
+	require.NoError(t, err)
+	result, err := s.Engine.ApplyRestack(t.Context(), engine.BranchesOf(child), prepared, engine.RestackOpts{})
 	require.NoError(t, err)
 	require.Equal(t, engine.RestackUnneeded, result.Results["child"].Result)
 
@@ -693,8 +691,9 @@ func TestPlanRestackRefreshesMetadataAfterManualRebaseOutsideStackit(t *testing.
 	require.Empty(t, plan.Specs(), "b is already correctly based on a; no rebase should replay its commits")
 	require.Equal(t, engine.RestackPlanApplyMetadataRefresh, plan.Items()["b"].Action)
 
-	validation := &engine.RebaseValidation{Success: true, NewSHAs: map[string]string{}, RerereResolved: map[string]int{}}
-	result, err := s.Engine.RestackBranches(t.Context(), engine.BranchesOf(b), engine.RestackOpts{Validation: validation, Plan: plan})
+	prepared, _, err := s.Engine.PrepareRestack(t.Context(), plan, engine.ValidateRebasesOpts{})
+	require.NoError(t, err)
+	result, err := s.Engine.ApplyRestack(t.Context(), engine.BranchesOf(b), prepared, engine.RestackOpts{})
 	require.NoError(t, err)
 	require.Equal(t, engine.RestackUnneeded, result.Results["b"].Result)
 
@@ -730,11 +729,11 @@ func TestRestackBranchesWithValidatedPlanReparentsMergedParent(t *testing.T) {
 	require.Equal(t, "branch1", plan.Items()["branch2"].OldParent)
 	require.Equal(t, "main", plan.Items()["branch2"].NewParent)
 
-	validation, err := s.Engine.ValidateRebases(t.Context(), plan.Specs(), engine.ValidateRebasesOpts{})
+	prepared, validation, err := s.Engine.PrepareRestack(t.Context(), plan, engine.ValidateRebasesOpts{})
 	require.NoError(t, err)
 	require.True(t, validation.Success)
 
-	result, err := s.Engine.RestackBranches(t.Context(), engine.BranchesOf(branch2), engine.RestackOpts{Validation: validation, Plan: plan})
+	result, err := s.Engine.ApplyRestack(t.Context(), engine.BranchesOf(branch2), prepared, engine.RestackOpts{})
 	require.NoError(t, err)
 	require.Equal(t, engine.RestackDone, result.Results["branch2"].Result)
 	require.True(t, result.Results["branch2"].Reparented)
@@ -774,10 +773,10 @@ func TestRestackBranchesWithValidatedPlanRejectsForkInLinearMode(t *testing.T) {
 	plan, err := eng.PlanRestack(t.Context(), engine.BranchesOf(child))
 	require.NoError(t, err)
 	require.True(t, plan.Items()["child"].Reparented)
-	validation, err := eng.ValidateRebases(t.Context(), plan.Specs(), engine.ValidateRebasesOpts{})
+	prepared, validation, err := eng.PrepareRestack(t.Context(), plan, engine.ValidateRebasesOpts{})
 	require.NoError(t, err)
 	require.True(t, validation.Success)
-	_, err = eng.RestackBranches(t.Context(), engine.BranchesOf(child), engine.RestackOpts{Validation: validation, Plan: plan})
+	_, err = eng.ApplyRestack(t.Context(), engine.BranchesOf(child), prepared, engine.RestackOpts{})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "linear stacks are enabled")
 	require.Equal(t, "middle", eng.GetBranch("child").ParentOrTrunk())

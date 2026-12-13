@@ -2,10 +2,12 @@
 package branch
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/actions/modify"
 	"github.com/getstackit/stackit/internal/actions/restack"
 	"github.com/getstackit/stackit/internal/app"
@@ -89,7 +91,20 @@ Examples:
 						report(progress)
 					}
 					deps.PromptStageChanges = func(tracked, untracked int) (git.StagingOptions, error) {
-						return promptStaging(tracked, untracked, false)
+						target := into
+						if target == "" {
+							target = ctx.Engine.CurrentBranch(ctx.Context).Name()
+						}
+						graph := ctx.Engine.Graph(ctx.Context, engine.SortStrategyAlphabetical)
+						n := len(graph.Range(ctx.Engine.GetBranch(target), engine.StackRange{RecursiveChildren: true}))
+						title := "Amend " + target
+						if commit {
+							title = "Commit on " + target
+						}
+						if n > 0 {
+							title += fmt.Sprintf(" · restack %d %s", n, actions.Pluralize("descendant", n))
+						}
+						return promptStaging(ctx, title, tracked, untracked, false)
 					}
 				}
 				err = modify.Action(ctx.Context, deps, modify.Options{

@@ -186,7 +186,7 @@ Search also matches scopes and cached PR numbers such as `/#421`. Generated bran
 
 With an empty index and pending changes, interactive `st create` and plain
 `st modify` offer staging choices. You can stage everything, keep untracked
-files out of the commit, or select tracked hunks with Git. Only `create`
+files out of the commit, choose individual files with Space, or select tracked hunks with Git. Only `create`
 offers an empty branch. Esc or Ctrl+C cancels the staging prompt.
 
 ### 5. Submit your PRs

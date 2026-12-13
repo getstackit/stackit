@@ -13,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/getstackit/stackit/internal/errors"
 	"github.com/getstackit/stackit/internal/tui/style"
@@ -520,14 +521,15 @@ var defaultMultiSelectKeys = multiSelectKeyMap{
 
 // multiSelectModel is a multi-select prompt model
 type multiSelectModel struct {
-	title    string
-	options  []string
-	selected map[int]bool
-	cursor   int
-	done     bool
-	err      error
-	help     help.Model
-	keys     multiSelectKeyMap
+	width, height int
+	title         string
+	options       []string
+	selected      map[int]bool
+	cursor        int
+	done          bool
+	err           error
+	help          help.Model
+	keys          multiSelectKeyMap
 }
 
 func (m multiSelectModel) Init() tea.Cmd {
@@ -535,6 +537,10 @@ func (m multiSelectModel) Init() tea.Cmd {
 }
 
 func (m multiSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.width, m.height = size.Width, size.Height
+		m.help.SetWidth(max(1, m.width-4))
+	}
 	if msg, ok := msg.(tea.KeyPressMsg); ok {
 		switch {
 		case key.Matches(msg, m.keys.Up):
@@ -577,7 +583,17 @@ func (m multiSelectModel) View() tea.View {
 	var s strings.Builder
 	s.WriteString(headerStyles.Title.Render(m.title) + "\n\n")
 
-	for i, opt := range m.options {
+	start, end := 0, len(m.options)
+	if m.height > 0 {
+		rows := min(end, max(1, m.height-8))
+		start = min(max(0, m.cursor-rows/2), end-rows)
+		end = start + rows
+	}
+	for i := start; i < end; i++ {
+		opt := m.options[i]
+		if m.width > 0 {
+			opt = ansi.Truncate(opt, max(1, m.width-10), "…")
+		}
 		checkbox := "[ ]"
 		if m.selected[i] {
 			checkbox = selectionStyles.Selected.Render("[x]")

@@ -136,6 +136,7 @@ func (r *runner) DeleteRefs(ctx context.Context, refNames ...string) error {
 
 // StagingOptions defines which changes to stage
 type StagingOptions struct {
+	Paths  []string // exact repository-relative paths selected interactively
 	All    bool
 	Update bool
 	Patch  bool

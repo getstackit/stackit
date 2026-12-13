@@ -7,6 +7,7 @@ import (
 
 	"github.com/getstackit/stackit/internal/actions/create"
 	"github.com/getstackit/stackit/internal/actions/handler"
+	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
@@ -18,11 +19,11 @@ import (
 // The runner manages terminal state; the handler processes events.
 // Caller must defer runner.Cleanup() to restore terminal on exit.
 // Currently returns nil runner as there's no TUI component yet.
-func NewCreateUI(out output.Output, _ output.Logger) (*tui.Runner, create.Handler) {
+func NewCreateUI(ctx *app.Context, onto string) (*tui.Runner, create.Handler) {
 	if term.IsInteractive() {
-		return nil, NewInteractiveCreateHandler(out)
+		return nil, &InteractiveCreateHandler{SimpleCreateHandler: NewSimpleCreateHandler(ctx.Output), ctx: ctx, onto: onto}
 	}
-	return nil, NewSimpleCreateHandler(out)
+	return nil, NewSimpleCreateHandler(ctx.Output)
 }
 
 // SimpleCreateHandler provides streaming text output for create operations
@@ -98,13 +99,8 @@ func (h *SimpleCreateHandler) printStepCompleted(_ create.Step, _ string) {
 // InteractiveCreateHandler provides interactive prompts for create operations
 type InteractiveCreateHandler struct {
 	*SimpleCreateHandler
-}
-
-// NewInteractiveCreateHandler creates a new InteractiveCreateHandler
-func NewInteractiveCreateHandler(out output.Output) *InteractiveCreateHandler {
-	return &InteractiveCreateHandler{
-		SimpleCreateHandler: NewSimpleCreateHandler(out),
-	}
+	ctx  *app.Context
+	onto string
 }
 
 // IsInteractive returns true for interactive handler
@@ -119,7 +115,11 @@ func (h *InteractiveCreateHandler) Complete(result create.Result) {
 
 // PromptStageChanges prompts user to stage unstaged changes
 func (h *InteractiveCreateHandler) PromptStageChanges(tracked, untracked int) (git.StagingOptions, error) {
-	return promptStaging(tracked, untracked, true)
+	parent := h.onto
+	if parent == "" {
+		parent = h.parentBranch
+	}
+	return promptStaging(h.ctx, "Create on "+parent, tracked, untracked, true)
 }
 
 // PromptScope prompts user for a scope value when pattern contains {scope}

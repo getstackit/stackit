@@ -101,6 +101,7 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 		return err
 	}
 
+	var selectedPaths []string
 	if !opts.InteractiveRebase {
 		if err := validation.MustNotHaveRebaseInProgress(ctx, eng).Validate(); err != nil {
 			return err
@@ -118,6 +119,7 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 					return err
 				}
 				opts.All, opts.Update, opts.Patch = choice.All, choice.Update, choice.Patch
+				selectedPaths = choice.Paths
 			}
 		}
 	}
@@ -134,11 +136,9 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 	//
 	// modify amends the working tree into a commit before it restacks, so a
 	// rollback that dropped the working tree would delete the user's
-	// uncommitted work along with the commit. Only --all stages untracked
-	// files (git add -A); every other mode commits what is already in the
-	// index, which the tracked capture holds.
+	// uncommitted work along with the commit. Both --all and file selection can stage untracked files.
 	capture := engine.WorktreeCaptureTracked
-	if opts.All {
+	if opts.All || len(selectedPaths) > 0 {
 		capture = engine.WorktreeCaptureUntracked
 	}
 	snapshotOpts := actions.NewSnapshot("modify",
@@ -198,6 +198,7 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 
 	// Stage changes based on flags
 	stagingOpts := git.StagingOptions{
+		Paths:  selectedPaths,
 		All:    opts.All,
 		Update: opts.Update,
 		Patch:  opts.Patch,

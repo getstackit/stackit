@@ -30,6 +30,18 @@ func (r *runner) StageTracked(ctx context.Context) error {
 }
 
 func (r *runner) StageChanges(ctx context.Context, opts StagingOptions) error {
+	if len(opts.Paths) > 0 {
+		// Paths can contain literal globs, pathspec magic and leading dashes.
+		args := make([]string, 0, len(opts.Paths)+2)
+		args = append(args, "add", "--")
+		for _, name := range opts.Paths {
+			args = append(args, ":(top,literal)"+name)
+		}
+		if _, err := r.Run(ctx, args...); err != nil {
+			return fmt.Errorf("stage selected files: %w", err)
+		}
+		return nil
+	}
 	if opts.Patch && !opts.All {
 		return r.RunInteractive(ctx, "add", "-p")
 	}
@@ -328,4 +340,15 @@ func (r *runner) UnstageAll(ctx context.Context) error {
 		return fmt.Errorf("failed to unstage changes: %w", err)
 	}
 	return nil
+}
+
+// StagingPaths enumerates exact paths only when the interactive picker opens.
+// Disable rename detection so the two sides of a move are independent choices.
+func StagingPaths(ctx context.Context, r Runner) (tracked, untracked []string, err error) {
+	out, err := r.RunRaw(ctx, "diff", "--name-only", "-z", "--no-renames", "--")
+	if err != nil {
+		return nil, nil, fmt.Errorf("list unstaged paths: %w", err)
+	}
+	untracked, err = r.GetUntrackedFiles(ctx)
+	return splitNulTerminated(out), untracked, err
 }

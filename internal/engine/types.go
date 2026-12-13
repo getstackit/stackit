@@ -424,6 +424,7 @@ type RestackPlan struct {
 	ApplyMap       BranchNameSet
 	PlannedResults map[string]RestackBranchResult
 	Items          map[string]RestackPlanItem
+	ancestry       git.ReadResults[bool]
 }
 
 // ContinueRebaseSpec identifies the branch an in-progress rebase is replaying

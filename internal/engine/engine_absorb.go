@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,122 +12,104 @@ import (
 	"github.com/getstackit/stackit/internal/git"
 )
 
-// ApplyHunksToBranch applies multiple hunks to commits in a branch by recreating them.
-func (e *engineImpl) ApplyHunksToBranch(ctx context.Context, branch Branch, hunksByCommit map[string][]git.Hunk) error {
-	if len(hunksByCommit) == 0 {
-		return nil
-	}
+// AbsorbBranch binds the requested patches to the exact history reviewed
+// by the caller. Commits are newest first.
+type AbsorbBranch struct {
+	Branch  Branch
+	Commits []git.CommitNode
+	Hunks   map[string][]git.Hunk
+}
 
-	branchName := branch.Name()
-	oldTip, err := branch.Revision(ctx)
+// ApplyAbsorb prepares every replacement before moving any branch. A patch
+// assigned to an incompatible destination must not leave earlier fixes
+// half-applied. Publication and the follow-up restack are separate steps.
+func (e *engineImpl) ApplyAbsorb(ctx context.Context, plans []AbsorbBranch) (published bool, err error) {
+	original, err := e.git.GetCurrentBranch(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to get branch revision for %s: %w", branchName, err)
+		return false, err
 	}
-	worktrees, err := e.git.ListWorktrees(ctx)
-	if err != nil {
-		return fmt.Errorf("refusing to rewrite %s: cannot inspect worktrees: %w", branchName, err)
-	}
-	worktreePath := worktrees.PathForBranch(branchName)
-	if worktreePath != "" {
-		dirty, statusErr := e.git.WorktreeHasUncommittedChanges(ctx, worktreePath)
-		if statusErr != nil {
-			return fmt.Errorf("refusing to rewrite %s: cannot inspect worktree %s: %w", branchName, worktreePath, statusErr)
-		}
-		if dirty {
-			return fmt.Errorf("refusing to rewrite %s: worktree %s has uncommitted changes", branchName, worktreePath)
-		}
-	}
-
-	// Save current state to restore later
-	originalRef, _ := e.git.GetCurrentBranchOrSHA(ctx)
-	originalRef = strings.TrimSpace(originalRef)
-
-	// Cleanup function to restore state on error
-	cleanup := func() {
-		// Reset any unmerged/dirty state
-		_ = e.git.HardReset(ctx, "HEAD")
-		// Return to original ref
-		if originalRef != "" {
-			_ = e.git.CheckoutBranch(ctx, originalRef)
-		}
-	}
-
+	cleanupCtx := context.WithoutCancel(ctx)
 	defer func() {
-		// Always try to return to original ref, but don't reset if successful
-		if originalRef != "" {
-			_ = e.git.CheckoutBranch(ctx, originalRef)
-		}
+		err = errors.Join(err, e.git.CheckoutBranch(cleanupCtx, original))
 	}()
 
-	// Get all commits in the branch
-	commitSHAs, err := branch.CommitIDs(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to get commits for branch %s: %w", branchName, err)
-	}
-
-	if len(commitSHAs) == 0 {
-		return fmt.Errorf("branch %s has no commits", branchName)
-	}
-
-	// Get base revision (parent of the first commit in the branch)
-	meta, err := e.readMetadata(branchName)
-	if err != nil {
-		return fmt.Errorf("failed to read metadata for %s: %w", branchName, err)
-	}
-	if meta.GetParentBranchRevision() == nil {
-		return fmt.Errorf("branch %s has no parent revision", branchName)
-	}
-	currentBase := *meta.GetParentBranchRevision()
-
-	// Checkout base in detached HEAD
-	if err := e.git.CheckoutDetached(ctx, currentBase); err != nil {
-		return fmt.Errorf("failed to checkout base %s: %w", currentBase[:8], err)
-	}
-
-	// Recreate branch commit by commit (oldest to newest)
-	for _, commitSHA := range slices.Backward(commitSHAs) {
-		hunks, hasHunks := hunksByCommit[commitSHA]
-
-		// 1. Cherry-pick the original commit
-		if err := e.git.CherryPickSimple(ctx, commitSHA); err != nil {
-			_ = e.git.CherryPickAbort(ctx)
-			cleanup()
-			return fmt.Errorf("failed to cherry-pick %s: %w", commitSHA[:8], err)
+	updates := make([]git.RefUpdate, 0, len(plans))
+	for _, plan := range plans {
+		name := plan.Branch.Name()
+		if len(plan.Commits) == 0 {
+			return false, fmt.Errorf("branch %s has no commits", name)
 		}
+		tip, err := e.prepareAbsorb(ctx, plan)
+		if err != nil {
+			return false, fmt.Errorf("failed to apply hunks to branch %s: %w", name, err)
+		}
+		updates = append(updates, git.RefUpdate{RefName: git.BranchRefName(name), OldSHA: plan.Commits[0].SHA, NewSHA: tip})
+	}
 
-		if hasHunks {
-			// 2. Apply hunks to this commit
-			if err := e.applyHunksForCommit(ctx, commitSHA, hunks); err != nil {
-				cleanup()
-				return err
+	// While detached, only sibling worktrees can have a target checked out.
+	worktrees, err := e.git.ListWorktrees(ctx)
+	if err != nil {
+		return false, fmt.Errorf("cannot inspect worktrees: %w", err)
+	}
+	for _, plan := range plans {
+		name := plan.Branch.Name()
+		if path := worktrees.PathForBranch(name); path != "" {
+			dirty, err := e.git.WorktreeHasUncommittedChanges(ctx, path)
+			if err != nil {
+				return false, fmt.Errorf("cannot inspect worktree %s: %w", path, err)
+			}
+			if dirty {
+				return false, fmt.Errorf("refusing to rewrite %s: worktree %s has uncommitted changes", name, path)
 			}
 		}
 	}
-
-	// Get new tip
-	newTip, err := e.git.ReadRevisions(ctx, "HEAD").One()
-	if err != nil {
-		return fmt.Errorf("failed to get new tip: %w", err)
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
-	newTip = strings.TrimSpace(newTip)
-
-	// Update branch to point to new tip
-	if err := e.git.UpdateBranchRefCAS(ctx, git.BranchRefUpdate{Branch: branchName, NewRevision: newTip, ExpectedOld: oldTip}); err != nil {
-		return fmt.Errorf("failed to update branch %s: %w", branchName, err)
+	if err := e.git.UpdateRefs(cleanupCtx, updates, "stackit absorb"); err != nil {
+		return false, err
 	}
-	if worktreePath != "" {
-		if err := e.git.ResetWorktreeWorkingDir(ctx, worktreePath); err != nil {
-			return fmt.Errorf("updated %s but failed to reset clean worktree %s: %w", branchName, worktreePath, err)
+	for i, plan := range plans {
+		if path := worktrees.PathForBranch(plan.Branch.Name()); path != "" {
+			// Two-tree checkout refuses to overwrite edits made since the clean check.
+			if _, err := e.git.Run(cleanupCtx, "-C", path.String(), "read-tree", "-u", "-m", updates[i].OldSHA, updates[i].NewSHA); err != nil {
+				return true, fmt.Errorf("absorbed changes but could not refresh worktree %s: %w", path, err)
+			}
 		}
 	}
+	return true, nil
+}
 
-	return nil
+func (e *engineImpl) prepareAbsorb(ctx context.Context, plan AbsorbBranch) (string, error) {
+	meta, err := e.readMetadata(plan.Branch.Name())
+	if err != nil {
+		return "", err
+	}
+	if meta.GetParentBranchRevision() == nil {
+		return "", fmt.Errorf("branch %s has no parent revision", plan.Branch.Name())
+	}
+	if err := e.git.CheckoutDetached(ctx, *meta.GetParentBranchRevision()); err != nil {
+		return "", err
+	}
+	cleanupCtx := context.WithoutCancel(ctx)
+	for _, commit := range slices.Backward(plan.Commits) {
+		if err := e.git.CherryPickSimple(ctx, commit.SHA); err != nil {
+			_ = e.git.CherryPickAbort(cleanupCtx)
+			return "", fmt.Errorf("failed to cherry-pick %s: %w", commit.SHA[:8], err)
+		}
+		if hunks := plan.Hunks[commit.SHA]; len(hunks) > 0 {
+			if err := e.applyHunksForCommit(ctx, commit.SHA, hunks); err != nil {
+				return "", errors.Join(err, e.git.HardReset(cleanupCtx, "HEAD"))
+			}
+		}
+	}
+	return e.git.ReadRevisions(ctx, "HEAD").One()
 }
 
 // applyHunksForCommit writes hunks to a patch file, applies it to the current
 // worktree/index, and amends the current commit. The temp directory is scoped
 // to this call so it's cleaned up per commit instead of accumulating across
-// every commit in the branch until ApplyHunksToBranch returns.
+// every commit in the branch until ApplyAbsorb returns.
 func (e *engineImpl) applyHunksForCommit(ctx context.Context, commitSHA string, hunks []git.Hunk) error {
 	tmpDir, err := os.MkdirTemp("", fmt.Sprintf("stackit-absorb-%s-*", commitSHA[:8]))
 	if err != nil {

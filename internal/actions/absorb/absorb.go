@@ -20,9 +20,7 @@ import (
 	"github.com/getstackit/stackit/internal/output"
 )
 
-const (
-	unknown = "unknown"
-)
+const unknown = "unknown"
 
 // Options contains options for the absorb command
 type Options struct {
@@ -273,38 +271,37 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		}
 	}()
 
-	// Track the oldest modified branch to know where to start restacking from
-	var oldestModifiedBranch string
-	var modifiedBranches []string
-
-	// Get branches in topological order (bottom-up)
-	allBranches := eng.AllBranches()
-	sortedBranches := eng.SortBranchesTopologically(ctx, allBranches)
-
-	for _, branch := range sortedBranches {
-		branchHunks, ok := hunksByBranch[branch.Name()]
-		if !ok {
-			continue
-		}
-
-		if oldestModifiedBranch == "" {
-			oldestModifiedBranch = branch.Name()
-		}
-		modifiedBranches = append(modifiedBranches, branch.Name())
-
-		// Apply all hunks for this branch together
-		if err := eng.ApplyHunksToBranch(ctx, branch, branchHunks); err != nil {
-			return fmt.Errorf("failed to apply hunks to branch %s: %w", branch.Name(), err)
-		}
-
-		for commitSHA := range branchHunks {
-			out.Info("Absorbed changes into commit %s in %s", commitSHA[:8], output.BranchName(branch.Name()))
+	// Prepare in stack order against the reviewed histories. Only mark
+	// hunks consumed once the engine has published all branch refs together.
+	plans := make([]engine.AbsorbBranch, 0, len(hunksByBranch))
+	modifiedBranches := make([]string, 0, len(hunksByBranch))
+	for _, branch := range slices.Backward(downstackBranches) {
+		if assigned := hunksByBranch[branch.Name()]; len(assigned) > 0 {
+			history, err := commitsByBranch.Get(branch.Name())
+			if err != nil {
+				return err
+			}
+			plans = append(plans, engine.AbsorbBranch{Branch: branch, Commits: history, Hunks: assigned})
+			modifiedBranches = append(modifiedBranches, branch.Name())
 		}
 	}
-
-	// Preserve patch order even when multiple branches edited the same file.
-	for _, target := range absorbedTargets {
-		applied = append(applied, target.Hunk)
+	if len(plans) != len(hunksByBranch) {
+		return errors.New("absorb target outside the reviewed stack")
+	}
+	oldestModifiedBranch := modifiedBranches[0]
+	published, err := eng.ApplyAbsorb(ctx, plans)
+	if published {
+		for _, target := range absorbedTargets {
+			applied = append(applied, target.Hunk)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	for _, plan := range plans {
+		for commitSHA := range plan.Hunks {
+			out.Info("Absorbed changes into commit %s in %s", commitSHA[:8], output.BranchName(plan.Branch.Name()))
+		}
 	}
 
 	// Warn about unabsorbed hunks
@@ -317,7 +314,7 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		}
 	}
 
-	// Absorb rewrites history via raw git operations (cherry-pick + reset on
+	// Absorb rewrites history via raw git operations (cherry-pick + ref updates on
 	// every modified branch), which engine doesn't observe through its own
 	// mutation paths. Refresh reconciles cached ParentBranchRevision and branch
 	// tips with the post-rewrite state on disk. Only the branches we applied

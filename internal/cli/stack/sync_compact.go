@@ -101,6 +101,8 @@ func (h *InteractiveSyncHandler) compactRestack(e actions.RestackBranchEvent) {
 		}
 	case e.Result == actions.RestackConflict:
 		row.Message, row.Mark = "restack conflict", syncComponent.MarkWarn
+	case e.Result == actions.RestackBlocked && e.BlockedByError:
+		row.Message, row.Mark = "blocked by restack error", syncComponent.MarkWarn
 	case e.Result == actions.RestackBlocked:
 		row.Message, row.Mark = "blocked by conflict in stack", syncComponent.MarkWarn
 	case e.HeldBy != "":

@@ -178,15 +178,11 @@ func TestRestackAction(t *testing.T) {
 		require.ErrorContains(t, err, "beta-root")
 		require.ErrorContains(t, err, "create worktree engine")
 
-		// Every branch in a failed group must appear in the summary so users
-		// don't see "skipped=0" while entire stacks silently failed to start.
-		conflictBranches := recorder.branchesWith(RestackConflict)
-		require.ElementsMatch(t,
-			[]string{"alpha-root", "alpha-child", "beta-root"},
-			conflictBranches,
-		)
 		require.NotNil(t, recorder.summary)
-		require.ElementsMatch(t, conflictBranches, recorder.summary.Conflicts)
+		require.Empty(t, recorder.summary.Conflicts)
+		require.True(t, recorder.summary.Failed)
+		require.ElementsMatch(t, []string{"alpha-root", "alpha-child", "beta-root"}, recorder.summary.Blocked)
+		require.ElementsMatch(t, recorder.summary.Blocked, recorder.branchesWith(RestackBlocked))
 	})
 
 	t.Run("planning errors on a nonexistent branch", func(t *testing.T) {
@@ -350,6 +346,9 @@ func TestRestackAction(t *testing.T) {
 		require.NotErrorIs(t, err, stackiterrors.ErrConflictWorkflow)
 		require.Len(t, handler.completions, 1)
 		require.True(t, handler.completions[0].Failed)
+		require.Equal(t, []string{"feature"}, handler.summary.Blocked)
+		require.Len(t, handler.events, 1)
+		require.True(t, handler.events[0].BlockedByError)
 	})
 
 	t.Run("non-interactive conflict workflow handoff skips the completion", func(t *testing.T) {
@@ -430,4 +429,26 @@ func TestConflictedStack(t *testing.T) {
 	stack := conflictedStack(snapshot, []restackPlannedGroup{group}, "a-child")
 	require.Equal(t, []string{"a", "a-child"}, stack.Names())
 	require.Empty(t, conflictedStack(snapshot, []restackPlannedGroup{group}, "missing"))
+}
+
+func TestRestackAccountsForUnfinishedGroups(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack3()
+	branches := engine.BranchesFromNames(s.Engine, []string{"a", "b", "c"})
+	first, err := s.Engine.PlanRestack(t.Context(), branches[:1])
+	require.NoError(t, err)
+	handler := &recordingRestackHandler{}
+	outcome, err := RunRestack(s.Context, restackDepsFrom(s.Context), RestackRequest{
+		groups: []restackPlannedGroup{
+			{sortedBranches: branches[:1], enginePlan: first},
+			{sortedBranches: branches[1:2], enginePlan: &engine.RestackPlan{}},
+			{sortedBranches: branches[2:]},
+		},
+	}, handler)
+	require.ErrorContains(t, err, "incomplete restack plan for b")
+	require.True(t, outcome.Summary.Failed)
+	require.Equal(t, []string{"a"}, handler.branchesWith(RestackUnneeded))
+	require.Empty(t, outcome.Summary.Conflicts)
+	require.Equal(t, []string{"b", "c"}, outcome.Summary.Blocked)
+	require.Len(t, handler.events, len(branches))
 }

@@ -20,8 +20,7 @@ const (
 	RestackUnneeded RestackResult = "unneeded"
 	// RestackConflict indicates the branch had a conflict
 	RestackConflict RestackResult = "conflict"
-	// RestackBlocked indicates the branch was left untouched because another
-	// branch in its stack conflicted
+	// RestackBlocked indicates a conflict or error stopped the branch from being processed.
 	RestackBlocked RestackResult = "blocked"
 )
 
@@ -36,7 +35,7 @@ type RestackHandler interface {
 	OnRestackBranch(event RestackBranchEvent)
 
 	// OnRestackComplete is called when restack finishes. blocked lists
-	// branches left untouched because their stack contained a conflict.
+	// branches left behind by a conflict or an error.
 	OnRestackComplete(summary RestackSummary)
 }
 
@@ -87,6 +86,7 @@ type RestackConflictPrompter interface {
 type RestackBranchEvent struct {
 	Branch              string
 	Result              RestackResult
+	BlockedByError      bool // processing stopped before a branch outcome was available
 	NewRevision         string
 	PRNumber            *git.PRNumber
 	LockReason          engine.LockReason
@@ -177,19 +177,21 @@ type restackTally struct {
 	handler  RestackHandler
 	prNumber func(branch string) *git.PRNumber
 	summary  RestackSummary
+	reported map[string]bool
 }
 
 func newRestackTally(eng engine.BranchReader, handler RestackHandler, prNumber func(string) *git.PRNumber) *restackTally {
 	if prNumber == nil {
 		prNumber = func(branch string) *git.PRNumber { return PRNumberForBranch(eng, branch) }
 	}
-	return &restackTally{eng: eng, handler: handler, prNumber: prNumber}
+	return &restackTally{eng: eng, handler: handler, prNumber: prNumber, reported: make(map[string]bool)}
 }
 
 func (t *restackTally) record(p restack.Progress) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	t.reported[p.Branch] = true
 	event := RestackBranchEvent{
 		Branch:              p.Branch,
 		NewRevision:         p.NewRev,
@@ -224,6 +226,7 @@ func (t *restackTally) record(p restack.Progress) {
 	case engine.RestackBlocked:
 		t.summary.Blocked = append(t.summary.Blocked, p.Branch)
 		event.Result = RestackBlocked
+		event.BlockedByError = p.BlockedByError
 	}
 
 	t.handler.OnRestackBranch(event)
@@ -240,6 +243,19 @@ func (t *restackTally) parentName(p restack.Progress) string {
 		return ""
 	}
 	return br.ParentOrTrunk()
+}
+
+// blockUnreported runs after all workers have stopped. Keep completed
+// outcomes even when a later branch or a different worker failed.
+func (t *restackTally) blockUnreported(groups []restackPlannedGroup) {
+	for _, group := range groups {
+		for _, b := range group.sortedBranches {
+			if !t.reported[b.Name()] {
+				t.record(restack.Progress{Branch: b.Name(), StackRoot: group.rootBranch,
+					Result: engine.RestackBlocked, BlockedByError: true})
+			}
+		}
+	}
 }
 
 func (t *restackTally) result() RestackSummary {

@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -65,4 +66,35 @@ func TestRestackAppliesStacksAtomically(t *testing.T) {
 	require.Equal(t, b1Orig, sh.revParse("b1"),
 		"b1 must be held back: applying it without its conflicted child would split the stack")
 	require.Equal(t, b2Orig, sh.revParse("b2"), "conflicted b2 must not move")
+}
+
+func TestRestackPlanningFailureReportsBlockedScope(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.WriteFile("base.txt", "base").Run("create base -m base")
+	sh.WriteFile("child.txt", "child").Run("create child -m child")
+	// Replace the base with an unrelated history while keeping both branches tracked.
+	sh.Git("switch --orphan disconnected").Git("commit --allow-empty -m disconnected").
+		Git("branch -f base HEAD").Checkout("child")
+	base, child := sh.revParse("base"), sh.revParse("child")
+
+	sh.RunExpectError("restack --json")
+	var result struct {
+		Status        string
+		Error         string
+		Blocked       []string
+		Total         int `json:"total_count"`
+		BlockedCount  int `json:"blocked_count"`
+		ConflictCount int `json:"conflict_count"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(sh.Output()), &result), sh.Output())
+	require.Equal(t, "error", result.Status)
+	require.Contains(t, result.Error, "cannot plan restack for base")
+	require.Contains(t, result.Error, "merge base")
+	require.ElementsMatch(t, []string{"base", "child"}, result.Blocked)
+	require.Equal(t, 2, result.Total)
+	require.Equal(t, result.Total, result.BlockedCount)
+	require.Zero(t, result.ConflictCount)
+	require.Equal(t, base, sh.revParse("base"))
+	require.Equal(t, child, sh.revParse("child"))
 }

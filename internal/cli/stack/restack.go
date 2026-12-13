@@ -114,7 +114,7 @@ If conflicts are encountered, you will be prompted to resolve them via an intera
 					deps.Out = output.NewNullOutput()
 				}
 				plan, err := actions.PlanRestack(ctx, deps, opts)
-				if err != nil {
+				if err != nil && !jsonOutput {
 					return err
 				}
 
@@ -122,7 +122,9 @@ If conflicts are encountered, you will be prompted to resolve them via an intera
 				if jsonOutput {
 					cmd.SilenceErrors = true
 					jsonHandler := NewJSONRestackHandler()
-					err := actions.RestackAction(ctx, deps, plan, jsonHandler)
+					if err == nil {
+						err = actions.RestackAction(ctx, deps, plan, jsonHandler)
+					}
 
 					// Set error status if there was an error
 					if err != nil {

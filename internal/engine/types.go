@@ -348,8 +348,7 @@ const (
 	RestackUnneeded
 	// RestackConflict indicates a conflict occurred during restack
 	RestackConflict
-	// RestackBlocked indicates the branch was not restacked because another
-	// branch in its stack conflicted; it is untouched and needs a later pass
+	// RestackBlocked indicates a conflict or error interrupted the stack.
 	RestackBlocked
 )
 

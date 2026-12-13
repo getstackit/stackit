@@ -209,7 +209,7 @@ stackit merge          # Interactive wizard
 stackit merge next --wait  # Merge bottom PR, then restack
 stackit merge ship     # Consolidate into single PR and merge
 ```
-- `stackit merge` launches an interactive wizard to guide you through merging
+- `stackit merge` launches a wizard. Use Space to select stacks in merge order, Enter to review, and `b` to go back from stack selection or confirmation. Use `--dry-run` to preview.
 - `stackit merge next --wait` merges the bottom-most unmerged PR using GitHub automerge, then restacks remaining branches
 - `stackit merge ship` consolidates all branches into a single PR for atomic merging
 

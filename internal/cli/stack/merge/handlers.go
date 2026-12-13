@@ -27,7 +27,6 @@ func NewMergeUI(out output.Output, logger output.Logger) (*tui.Runner, mergeActi
 	if term.IsInteractive() {
 		model := mergeComponent.NewModel()
 		runner := tui.NewRunner(model, out, logger)
-		runner.Start()
 		return runner, NewInteractiveMergeEventHandler(runner, model, out)
 	}
 	return nil, NewSimpleMergeEventHandler(out)
@@ -117,6 +116,9 @@ func (h *InteractiveMergeEventHandler) Start(plan *mergeAction.Plan) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	// Only take over the terminal once an actual merge starts. Previews and
+	// multi-stack operations use ordinary output throughout.
+	h.runner.Start()
 	h.plan = plan
 
 	// Calculate groups for the TUI
@@ -260,12 +262,17 @@ func (h *InteractiveMergeEventHandler) PromptScope(availableScopes []string) (st
 		return "", errors.New("no branches with scopes found")
 	}
 
-	options := make([]tui.SelectOption, len(availableScopes))
+	options := make([]tui.SelectOption, len(availableScopes), len(availableScopes)+1)
 	for i, s := range availableScopes {
 		options[i] = tui.SelectOption{Label: s, Value: s}
 	}
 
-	return tui.PromptSelect("Select scope to merge:", options, 0)
+	options = append(options, tui.SelectOption{Label: "Back to merge targets"})
+	scope, err := tui.PromptSelect("Select scope to merge", options, 0)
+	if err == nil && scope == "" {
+		return "", sterrors.ErrBack
+	}
+	return scope, err
 }
 
 // PromptStacks implements InteractiveHandler.
@@ -282,49 +289,27 @@ func (h *InteractiveMergeEventHandler) PromptStacks(availableStacks []mergeActio
 		return []string{availableStacks[0].RootBranch}, nil
 	}
 
-	// Track selected stacks in order
-	var selectedStacks []string
-	selectedSet := make(map[string]bool)
-
-	// Loop-based multi-select
-	for {
-		var options []tui.SelectOption
-
-		// Add "Done" option if at least one stack is selected
-		if len(selectedStacks) > 0 {
-			doneLabel := fmt.Sprintf("✓ Done — Merge %d selected stack(s)", len(selectedStacks))
-			options = append(options, tui.SelectOption{Label: doneLabel, Value: mergeStrategyDone})
-		}
-
-		// Add unselected stacks
-		for _, stack := range availableStacks {
-			if !selectedSet[stack.RootBranch] {
-				label := "  " + stack.Label()
-				options = append(options, tui.SelectOption{Label: label, Value: stack.RootBranch})
-			}
-		}
-
-		// If all stacks selected, only show Done
-		if len(options) == 1 && len(selectedStacks) > 0 {
-			break
-		}
-
-		selected, err := tui.PromptSelect("Select a stack (or Done to proceed):", options, 0)
-		if err != nil {
-			// User canceled - always propagate the error, even if some stacks were selected
-			return nil, err
-		}
-
-		if selected == mergeStrategyDone {
-			break
-		}
-
-		// Add the selected stack
-		selectedStacks = append(selectedStacks, selected)
-		selectedSet[selected] = true
+	roots := make([]string, len(availableStacks))
+	for i, stack := range availableStacks {
+		roots[i] = stack.RootBranch
 	}
-
-	return selectedStacks, nil
+	names := style.NewBranchNameResolver(roots...)
+	labels := make([]string, len(roots))
+	counts := make([]int, len(roots))
+	for i, stack := range availableStacks {
+		stack.RootBranch = names.Short(stack.RootBranch)
+		labels[i] = stack.Label()
+		counts[i] = stack.PRCount
+	}
+	order, err := tui.PromptStackOrder(labels, counts)
+	if err != nil {
+		return nil, err
+	}
+	selected := make([]string, len(order))
+	for i, index := range order {
+		selected[i] = roots[index]
+	}
+	return selected, nil
 }
 
 // PromptStrategy implements InteractiveHandler.
@@ -332,23 +317,15 @@ func (h *InteractiveMergeEventHandler) PromptStrategy(plan *mergeAction.Plan, re
 	h.runner.Pause()
 	defer h.runner.Resume()
 
-	var strategyOptions []tui.SelectOption
-	var defaultIndex int
-
-	// Build options based on recommended strategy
-	if recommended == mergeAction.StrategyShip {
-		strategyOptions = []tui.SelectOption{
-			{Label: "🔀 Ship — Create single PR with all stack commits for atomic merge (recommended)", Value: mergeStrategyShip},
-			{Label: "🔄 Bottom-up — Merge PRs one at a time from bottom", Value: mergeStrategyBottomUp},
-		}
-		defaultIndex = 0
-	} else {
-		strategyOptions = []tui.SelectOption{
-			{Label: "🔄 Bottom-up — Merge PRs one at a time from bottom (recommended)", Value: mergeStrategyBottomUp},
-			{Label: "🔀 Ship — Create single PR with all stack commits for atomic merge", Value: mergeStrategyShip},
-		}
-		defaultIndex = 0
+	strategyOptions := []tui.SelectOption{
+		{Label: "Bottom-up — Merge each PR in order, starting at the base", Value: mergeStrategyBottomUp},
+		{Label: "Ship — Combine all commits into one PR and wait for checks", Value: mergeStrategyShip},
+		{Label: "Back to merge targets"},
 	}
+	if recommended == mergeAction.StrategyShip {
+		strategyOptions[0], strategyOptions[1] = strategyOptions[1], strategyOptions[0]
+	}
+	strategyOptions[0].Label += " (recommended)"
 
 	// Build prompt with branch count for context
 	prompt := "Select merge strategy:"
@@ -356,7 +333,7 @@ func (h *InteractiveMergeEventHandler) PromptStrategy(plan *mergeAction.Plan, re
 		prompt = fmt.Sprintf("Select merge strategy for %d branches:", len(plan.BranchesToMerge))
 	}
 
-	selectedStrategy, err := tui.PromptSelect(prompt, strategyOptions, defaultIndex)
+	selectedStrategy, err := tui.PromptSelect(prompt, strategyOptions, 0)
 	if err != nil {
 		return mergeAction.StrategyChoice{}, fmt.Errorf("strategy selection canceled: %w", err)
 	}
@@ -365,6 +342,8 @@ func (h *InteractiveMergeEventHandler) PromptStrategy(plan *mergeAction.Plan, re
 	var wait bool
 
 	switch selectedStrategy {
+	case "":
+		return mergeAction.StrategyChoice{}, sterrors.ErrBack
 	case mergeStrategyBottomUp:
 		strategy = mergeAction.StrategyBottomUp
 	case mergeStrategyShip:
@@ -381,7 +360,7 @@ func (h *InteractiveMergeEventHandler) PromptConfirm(message string, defaultYes 
 	h.runner.Pause()
 	defer h.runner.Resume()
 
-	return tui.PromptConfirm(message, defaultYes)
+	return tui.PromptWizardConfirm(message, defaultYes)
 }
 
 // ShowPlan implements InteractiveHandler.
@@ -448,7 +427,7 @@ func (h *InteractiveMergeEventHandler) PromptSimpleMergeConfirm(branch mergeActi
 	h.out.Info("Target: %s", baseBranch)
 	h.out.Newline()
 
-	return tui.PromptConfirm(fmt.Sprintf("Merge %s into %s?", branch.BranchName, baseBranch), false)
+	return tui.PromptWizardConfirm(fmt.Sprintf("Merge %s into %s?", branch.BranchName, baseBranch), false)
 }
 
 // Group represents a group of steps that should be displayed as a single line.

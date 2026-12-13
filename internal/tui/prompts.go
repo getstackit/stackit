@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/getstackit/stackit/internal/term"
@@ -159,12 +160,13 @@ func (m textInputModel) View() tea.View {
 
 // confirmModel is a simple yes/no confirmation prompt model
 type confirmModel struct {
-	prompt string
-	choice bool
-	done   bool
-	err    error
-	help   help.Model
-	keys   promptKeyMap
+	allowBack bool
+	prompt    string
+	choice    bool
+	done      bool
+	err       error
+	help      help.Model
+	keys      promptKeyMap
 }
 
 func (m confirmModel) Init() tea.Cmd {
@@ -173,6 +175,11 @@ func (m confirmModel) Init() tea.Cmd {
 
 func (m confirmModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if msg, ok := msg.(tea.KeyPressMsg); ok {
+		if m.allowBack && msg.String() == "b" {
+			m.done = true
+			m.err = errors.ErrBack
+			return m, tea.Quit
+		}
 		switch {
 		case key.Matches(msg, m.keys.Submit):
 			m.done = true
@@ -264,15 +271,25 @@ var PromptTextInput = func(prompt, defaultValue string) (string, error) {
 
 // PromptConfirm prompts the user for yes/no confirmation
 var PromptConfirm = func(prompt string, defaultValue bool) (bool, error) {
+	return promptConfirmation(prompt, defaultValue, false)
+}
+
+// PromptWizardConfirm lets the user revisit the target before execution.
+func PromptWizardConfirm(prompt string, defaultValue bool) (bool, error) {
+	return promptConfirmation(prompt+"  [b back]", defaultValue, true)
+}
+
+func promptConfirmation(prompt string, defaultValue, allowBack bool) (bool, error) {
 	if err := term.CheckInteractiveAllowed(); err != nil {
 		return false, err
 	}
 
 	m := confirmModel{
-		prompt: prompt,
-		choice: defaultValue,
-		help:   help.New(),
-		keys:   confirmPromptKeys,
+		allowBack: allowBack,
+		prompt:    prompt,
+		choice:    defaultValue,
+		help:      help.New(),
+		keys:      confirmPromptKeys,
 	}
 
 	p := tea.NewProgram(m, tea.WithInput(os.Stdin), tea.WithOutput(os.Stdout))
@@ -528,6 +545,9 @@ var defaultMultiSelectKeys = multiSelectKeyMap{
 
 // multiSelectModel is a multi-select prompt model
 type multiSelectModel struct {
+	ordered       bool
+	order         []int
+	prCounts      []int
 	width, height int
 	title         string
 	options       []string
@@ -558,13 +578,29 @@ func (m multiSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.cursor < len(m.options)-1 {
 				m.cursor++
 			}
+		case m.ordered && msg.String() == "b":
+			m.err = errors.ErrBack
+			m.done = true
+			return m, tea.Quit
 		case key.Matches(msg, m.keys.Toggle):
+			if m.ordered {
+				if m.selected[m.cursor] {
+					i := slices.Index(m.order, m.cursor)
+					m.order = slices.Delete(m.order, i, i+1)
+				} else {
+					m.order = append(m.order, m.cursor)
+				}
+			}
 			m.selected[m.cursor] = !m.selected[m.cursor]
 		case key.Matches(msg, m.keys.All):
 			for i := range m.options {
+				if m.ordered && !m.selected[i] {
+					m.order = append(m.order, i)
+				}
 				m.selected[i] = true
 			}
 		case key.Matches(msg, m.keys.None):
+			m.order = nil
 			m.selected = make(map[int]bool)
 		case key.Matches(msg, m.keys.Submit):
 			m.done = true
@@ -603,7 +639,11 @@ func (m multiSelectModel) View() tea.View {
 		}
 		checkbox := "[ ]"
 		if m.selected[i] {
-			checkbox = selectionStyles.Selected.Render("[x]")
+			mark := "x"
+			if m.ordered {
+				mark = fmt.Sprint(slices.Index(m.order, i) + 1)
+			}
+			checkbox = selectionStyles.Selected.Render("[" + mark + "]")
 		}
 
 		line := fmt.Sprintf("%s %s", checkbox, opt)
@@ -621,7 +661,15 @@ func (m multiSelectModel) View() tea.View {
 			count++
 		}
 	}
-	fmt.Fprintf(&s, "\n%d of %d selected\n", count, len(m.options))
+	if m.ordered {
+		prs := 0
+		for _, i := range m.order {
+			prs += m.prCounts[i]
+		}
+		fmt.Fprintf(&s, "\n%d of %d stacks selected · %d PRs · b back\n", count, len(m.options), prs)
+	} else {
+		fmt.Fprintf(&s, "\n%d of %d selected\n", count, len(m.options))
+	}
 	s.WriteString("\n" + m.help.View(m.keys))
 
 	return tea.NewView(layoutStyles.Container.Render(s.String()))
@@ -709,4 +757,25 @@ func PromptBranchSelection(message string, choices []BranchChoice, initialIndex 
 	}
 
 	return "", errors.New("unexpected model type")
+}
+
+// PromptStackOrder returns indices in selection order, preserving merge priority
+// even if two labels are identical.
+func PromptStackOrder(labels []string, prCounts []int) ([]int, error) {
+	if err := term.CheckInteractiveAllowed(); err != nil {
+		return nil, err
+	}
+	if len(labels) == 0 || len(labels) != len(prCounts) {
+		return nil, errors.New("invalid stack choices")
+	}
+	m := multiSelectModel{title: "Select stacks in merge order", options: labels, prCounts: prCounts, ordered: true, selected: map[int]bool{}, keys: defaultMultiSelectKeys, help: help.New()}
+	result, err := tea.NewProgram(m, tea.WithInput(os.Stdin), tea.WithOutput(os.Stdout)).Run()
+	if err != nil {
+		return nil, err
+	}
+	final, ok := result.(multiSelectModel)
+	if !ok {
+		return nil, errors.New("unexpected model type")
+	}
+	return final.order, final.err
 }

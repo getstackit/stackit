@@ -28,6 +28,16 @@ type WizardOptions struct {
 // It guides the user through selecting what to merge, the strategy,
 // and then executes the merge.
 func RunWizard(ctx context.Context, deps Deps, handler InteractiveHandler, opts WizardOptions) error {
+	for {
+		err := runWizard(ctx, deps, handler, opts)
+		if !errors.Is(err, sterrors.ErrBack) {
+			return err
+		}
+		opts.Scope, opts.TargetBranch, opts.Strategy = "", "", ""
+	}
+}
+
+func runWizard(ctx context.Context, deps Deps, handler InteractiveHandler, opts WizardOptions) error {
 	eng := deps.Engine
 	out := deps.Out
 
@@ -99,9 +109,30 @@ func RunWizard(ctx context.Context, deps Deps, handler InteractiveHandler, opts 
 					}
 				}
 			} else {
-				// Multiple stacks: use multi-stack merge
-				out.Debug("merge wizard: multiple stacks selected, delegating to ExecuteMultiStack")
-				_, err := ExecuteMultiStack(ctx, deps, MultiStackOptions{
+				// Combining stacks can push a branch and create a PR. Review
+				// the ordered plan before any validation worktree or remote writes.
+				out.Info("Combine %d stacks into one PR", len(selectedStacks))
+				for i, root := range selectedStacks {
+					out.Info("  %d. %s", i+1, root)
+				}
+				if opts.Wait {
+					out.Info("Wait for checks, then merge the consolidation PR.")
+				} else {
+					out.Info("Request auto-merge on the consolidation PR.")
+				}
+				if opts.DryRun {
+					out.Info("Dry run complete")
+					return nil
+				}
+				ok, err := handler.PromptConfirm("Proceed with consolidation and merge?", false)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					out.Info("Merge canceled")
+					return nil
+				}
+				_, err = ExecuteMultiStack(ctx, deps, MultiStackOptions{
 					SelectedStacks: selectedStacks,
 					Wait:           opts.Wait,
 				})

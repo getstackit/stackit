@@ -2,13 +2,14 @@ package navigation
 
 import (
 	"context"
-
-	"github.com/getstackit/stackit/internal/app/actiondeps"
+	"strings"
 
 	"github.com/getstackit/stackit/internal/actions/checkout"
 	"github.com/getstackit/stackit/internal/actions/navigation"
 	"github.com/getstackit/stackit/internal/app"
+	"github.com/getstackit/stackit/internal/app/actiondeps"
 	"github.com/getstackit/stackit/internal/errors"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/term"
 	"github.com/getstackit/stackit/internal/tui"
 )
@@ -51,8 +52,9 @@ func (h *InteractiveCheckoutHandler) SelectBranch(ctx context.Context, opts chec
 		}
 	}
 	branchName, err := tui.PromptTreeSelect(ctx, h.app.Engine, nil, tui.TreeOptions{
-		ShowUntracked: opts.ShowUntracked,
-		Header:        "Check out branch", FocusBranch: focus,
+		PreviousBranch: previousBranch(h.app),
+		ShowUntracked:  opts.ShowUntracked,
+		Header:         "Check out branch", FocusBranch: focus,
 		SkipEnrichment: true, // Skip GitHub/git enrichment for faster startup
 		Inline:         true, // Run inline without taking over the terminal
 		Logger:         h.app.Logger,
@@ -73,4 +75,17 @@ type SimpleCheckoutHandler struct{}
 // SelectBranch returns an error since interactive selection is not available in non-TTY mode
 func (h *SimpleCheckoutHandler) SelectBranch(context.Context, checkout.Options) (string, error) {
 	return "", errors.New("interactive branch selection is not available in non-interactive mode; please specify a branch name")
+}
+
+// Resolve Git's previous checkout only when requested. Detached HEADs and
+// deleted refs have no corresponding row in the picker.
+func previousBranch(ctx *app.Context) func() string {
+	return func() string {
+		ref, err := git.NewRunnerWithPath(ctx.RepoRoot, ctx.Logger).Run(ctx.Context, "rev-parse", "--symbolic-full-name", "--verify", "@{-1}")
+		name, ok := strings.CutPrefix(strings.TrimSpace(ref), "refs/heads/")
+		if err != nil || !ok {
+			return ""
+		}
+		return name
+	}
 }

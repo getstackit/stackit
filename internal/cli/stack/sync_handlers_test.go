@@ -266,6 +266,7 @@ func TestRestackHeldOutcome(t *testing.T) {
 			summary := messages[len(messages)-1].(syncComponent.CompleteMsg).Summary
 			require.Contains(t, summary, "⚠ Restack incomplete: held 1 (worktree)")
 			require.Contains(t, out.String(), summary)
+			require.Contains(t, summary, "st restack --branch feat/api")
 			require.NotContains(t, out.String(), "Everything is up to date")
 			require.NotContains(t, out.String(), "Summary:")
 		})

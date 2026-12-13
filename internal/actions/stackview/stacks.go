@@ -20,8 +20,14 @@ type Stacks []StackInfo
 
 // Label returns the display label for a stack.
 func (s StackInfo) Label() string {
-	label := fmt.Sprintf("%s (%d branches", s.RootBranch, len(s.AllBranches))
-	if s.PRCount > 0 {
+	unit := "branches"
+	if len(s.AllBranches) == 1 {
+		unit = "branch"
+	}
+	label := fmt.Sprintf("%s (%d %s", s.RootBranch, len(s.AllBranches), unit)
+	if s.PRCount == 1 {
+		label += ", 1 PR"
+	} else if s.PRCount > 0 {
 		label += fmt.Sprintf(", %d PRs", s.PRCount)
 	}
 	if s.Scope != "" {

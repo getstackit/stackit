@@ -2,6 +2,7 @@ package modify_test
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/getstackit/stackit/internal/app/actiondeps"
@@ -92,4 +93,21 @@ func TestModifyPromptsBeforeSnapshotAndRespectsPartialIndex(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, status.Untracked)
 	require.False(t, status.Staged)
+}
+
+func TestModifySelectedFiles(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+	s.CreateBranch("feature").CommitChange("file", "initial").TrackBranch("feature", "main")
+	for _, name := range []string{"selected", "other"} {
+		require.NoError(t, os.WriteFile(filepath.Join(s.Scene.Dir, name), []byte("new"), 0600))
+	}
+	d := deps(s)
+	d.PromptStageChanges = func(int, int) (git.StagingOptions, error) {
+		return git.StagingOptions{Paths: []string{"selected"}}, nil
+	}
+	require.NoError(t, modify.Action(t.Context(), d, modify.Options{NoEdit: true}))
+	files, err := s.Context.Engine.GetUntrackedFiles(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []string{"other"}, files)
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"time"
 
@@ -76,6 +75,8 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) (err 
 			dirtyAnchors = make(dirtyAnchorSet)
 		}
 		dirtyAnchors[hold.StackRoot] = true
+		summary.SkippedStacks = append(summary.SkippedStacks, hold.StackRoot)
+		summary.WorktreeHolds = append(summary.WorktreeHolds, actions.RestackHeldInfo{Branch: hold.StackRoot, Reason: hold.HeldBy()})
 		out.Warn("%s", hold.Warning())
 	}
 
@@ -207,14 +208,12 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) (err 
 	summary.TrunkUpdated = trunkSummary.TrunkUpdated
 	summary.TrunkRevision = trunkSummary.TrunkRevision
 	summary.HeldBranches = append(summary.HeldBranches, trunkSummary.HeldBranches...)
+	summary.WorktreeHolds = append(summary.WorktreeHolds, trunkSummary.WorktreeHolds...)
 
 	// GitHub failure aborts sync (per spec)
 	if githubErr != nil {
 		return githubErr
 	}
-
-	// Populate skipped stacks in summary
-	summary.SkippedStacks = slices.AppendSeq(summary.SkippedStacks, maps.Keys(dirtyAnchors))
 
 	// Process GitHub PR info results (sequential - depends on PR info)
 	if githubSyncResult != nil {
@@ -402,6 +401,8 @@ type Summary struct {
 	SkippedStacks     []string // Stacks skipped due to dirty worktrees
 	HeldBranches      []string // Branches (trunk included) a worktree held back
 
+	WorktreeHolds []actions.RestackHeldInfo // Reasons retained for recovery after progress closes.
+
 	// BranchesReparented counts parent changes during cleanup and restack.
 	BranchesReparented int
 }
@@ -421,9 +422,10 @@ func (s *Summary) Incomplete() bool {
 }
 
 // recordHold notes a branch a worktree held back, once per branch.
-func (s *Summary) recordHold(branch string) {
+func (s *Summary) recordHold(branch, reason string) {
 	if !slices.Contains(s.HeldBranches, branch) {
 		s.HeldBranches = append(s.HeldBranches, branch)
+		s.WorktreeHolds = append(s.WorktreeHolds, actions.RestackHeldInfo{Branch: branch, Reason: reason})
 	}
 }
 

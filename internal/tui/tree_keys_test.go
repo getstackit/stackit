@@ -6,8 +6,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/require"
 
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/tui/components/tree"
 	"github.com/getstackit/stackit/internal/tui/keys"
+	"github.com/getstackit/stackit/internal/tui/style"
 )
 
 func testNavigator(mode TreeMode) *TreeModel {
@@ -121,4 +123,50 @@ func TestSearchRevealsCollapsedResults(t *testing.T) {
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	require.True(t, m.hasSelection())
 	require.Equal(t, "feature-2", m.selectedBranch)
+}
+
+func TestNavigatorMetadataAndFocus(t *testing.T) {
+	t.Parallel()
+	m := testNavigator(TreeModeSelect)
+	m.previousBranch = func() string { return "feature-1" }
+	m.currentBranch = "feature-2"
+	n := git.PRNumber(42)
+	m.renderer.SetAnnotation("feature-1", tree.BranchAnnotation{PRNumber: &n})
+	m.renderer.SetAnnotation("feature-2", tree.BranchAnnotation{Scope: "CART-17"})
+	typeTreeText(m, "/#42")
+	require.Equal(t, "feature-1", m.selectedBranch)
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	typeTreeText(m, "/cart")
+	require.Equal(t, "feature-2", m.selectedBranch)
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	typeTreeText(m, "s")
+	require.Equal(t, m.currentBranch, m.startBranch())
+	typeTreeText(m, "s")
+	require.Equal(t, m.trunkName, m.startBranch())
+	_, cmd := m.Update(tea.KeyPressMsg{Code: '-', Text: "-"})
+	require.NotNil(t, cmd)
+	m.Update(cmd())
+	require.Equal(t, "feature-1", m.selectedBranch)
+}
+
+func TestCompactNavigatorKeepsFullSelection(t *testing.T) {
+	t.Parallel()
+	const ref = "dev/20261212131415/cart-api"
+	d := tree.NewMockTreeData()
+	d.ChildrenMap["main"] = []string{ref}
+	d.ParentsMap[ref] = "main"
+	d.FixedMap[ref] = true
+	m := testNavigator(TreeModeSelect)
+	m.Update(tea.WindowSizeMsg{Width: 52, Height: 10})
+	m.renderer = tree.NewRenderer(d)
+	m.renderer.DisplayName = style.NewBranchNameResolver(ref).Short
+	m.previousBranch = func() string { return ref }
+	m.invalidateTreeCache()
+	m.renderTree()
+	typeTreeText(m, "k")
+	require.Contains(t, m.View().Content, "cart-api")
+	require.NotContains(t, m.View().Content, ref)
+	require.Equal(t, ref, m.selectedBranch)
+	typeTreeText(m, "f")
+	require.Contains(t, m.View().Content, ref)
 }

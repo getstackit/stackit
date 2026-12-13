@@ -87,7 +87,7 @@ Examples:
 				}
 
 				// Create runner and handler
-				runner, handler := NewCreateUI(ctx.Output, ctx.Logger)
+				runner, handler := NewCreateUI(ctx, onto)
 				if runner != nil {
 					defer runner.Cleanup()
 				}

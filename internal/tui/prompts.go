@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/getstackit/stackit/internal/term"
@@ -13,6 +14,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/getstackit/stackit/internal/errors"
 	"github.com/getstackit/stackit/internal/tui/style"
@@ -158,12 +160,13 @@ func (m textInputModel) View() tea.View {
 
 // confirmModel is a simple yes/no confirmation prompt model
 type confirmModel struct {
-	prompt string
-	choice bool
-	done   bool
-	err    error
-	help   help.Model
-	keys   promptKeyMap
+	allowBack bool
+	prompt    string
+	choice    bool
+	done      bool
+	err       error
+	help      help.Model
+	keys      promptKeyMap
 }
 
 func (m confirmModel) Init() tea.Cmd {
@@ -172,6 +175,11 @@ func (m confirmModel) Init() tea.Cmd {
 
 func (m confirmModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if msg, ok := msg.(tea.KeyPressMsg); ok {
+		if m.allowBack && msg.String() == "b" {
+			m.done = true
+			m.err = errors.ErrBack
+			return m, tea.Quit
+		}
 		switch {
 		case key.Matches(msg, m.keys.Submit):
 			m.done = true
@@ -263,15 +271,25 @@ var PromptTextInput = func(prompt, defaultValue string) (string, error) {
 
 // PromptConfirm prompts the user for yes/no confirmation
 var PromptConfirm = func(prompt string, defaultValue bool) (bool, error) {
+	return promptConfirmation(prompt, defaultValue, false)
+}
+
+// PromptWizardConfirm lets the user revisit the target before execution.
+func PromptWizardConfirm(prompt string, defaultValue bool) (bool, error) {
+	return promptConfirmation(prompt+"  [b back]", defaultValue, true)
+}
+
+func promptConfirmation(prompt string, defaultValue, allowBack bool) (bool, error) {
 	if err := term.CheckInteractiveAllowed(); err != nil {
 		return false, err
 	}
 
 	m := confirmModel{
-		prompt: prompt,
-		choice: defaultValue,
-		help:   help.New(),
-		keys:   confirmPromptKeys,
+		allowBack: allowBack,
+		prompt:    prompt,
+		choice:    defaultValue,
+		help:      help.New(),
+		keys:      confirmPromptKeys,
 	}
 
 	p := tea.NewProgram(m, tea.WithInput(os.Stdin), tea.WithOutput(os.Stdout))
@@ -320,7 +338,7 @@ func (m promptListModel) Init() tea.Cmd {
 func (m promptListModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
-		if msg.String() == KeyCtrlC {
+		if msg.String() == KeyCtrlC || (msg.String() == KeyEsc && m.list.FilterState() == list.Unfiltered) {
 			m.err = errors.ErrCanceled
 			return m, tea.Quit
 		}
@@ -333,7 +351,7 @@ func (m promptListModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		h, _ := lipgloss.NewStyle().Margin(1, 2).GetFrameSize()
 		// Limit height to number of items + title + help (roughly 4 extra lines)
-		maxHeight := min(m.itemCount+4, msg.Height)
+		maxHeight := min(m.itemCount+4, max(1, msg.Height-4))
 		m.list.SetSize(msg.Width-h, maxHeight)
 	}
 
@@ -343,7 +361,14 @@ func (m promptListModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m promptListModel) View() tea.View {
-	return tea.NewView(lipgloss.NewStyle().Margin(1, 2).Render(m.list.View()))
+	if m.selected != "" || m.err != nil {
+		return tea.NewView("")
+	}
+	content := m.list.View()
+	if item, ok := m.list.SelectedItem().(listItem); ok && item.desc != "" {
+		content += "\n" + style.ColorDim("  "+item.desc)
+	}
+	return tea.NewView(lipgloss.NewStyle().Margin(1, 2).Render(content))
 }
 
 // selectionModel is a simple selection prompt model
@@ -422,7 +447,7 @@ func NewSelectModel(title string, options []SelectOption, defaultIndex int) tea.
 func NewBranchSelectModel(message string, choices []BranchChoice, initialIndex int) tea.Model {
 	items := make([]list.Item, len(choices))
 	for i, choice := range choices {
-		items[i] = listItem{title: choice.Display, value: choice.Value}
+		items[i] = listItem{title: choice.Display, value: choice.Value, desc: choice.Detail}
 	}
 
 	headerStyles := style.DefaultHeaderStyles()
@@ -520,14 +545,18 @@ var defaultMultiSelectKeys = multiSelectKeyMap{
 
 // multiSelectModel is a multi-select prompt model
 type multiSelectModel struct {
-	title    string
-	options  []string
-	selected map[int]bool
-	cursor   int
-	done     bool
-	err      error
-	help     help.Model
-	keys     multiSelectKeyMap
+	ordered       bool
+	order         []int
+	prCounts      []int
+	width, height int
+	title         string
+	options       []string
+	selected      map[int]bool
+	cursor        int
+	done          bool
+	err           error
+	help          help.Model
+	keys          multiSelectKeyMap
 }
 
 func (m multiSelectModel) Init() tea.Cmd {
@@ -535,6 +564,10 @@ func (m multiSelectModel) Init() tea.Cmd {
 }
 
 func (m multiSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.width, m.height = size.Width, size.Height
+		m.help.SetWidth(max(1, m.width-4))
+	}
 	if msg, ok := msg.(tea.KeyPressMsg); ok {
 		switch {
 		case key.Matches(msg, m.keys.Up):
@@ -545,13 +578,29 @@ func (m multiSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.cursor < len(m.options)-1 {
 				m.cursor++
 			}
+		case m.ordered && msg.String() == "b":
+			m.err = errors.ErrBack
+			m.done = true
+			return m, tea.Quit
 		case key.Matches(msg, m.keys.Toggle):
+			if m.ordered {
+				if m.selected[m.cursor] {
+					i := slices.Index(m.order, m.cursor)
+					m.order = slices.Delete(m.order, i, i+1)
+				} else {
+					m.order = append(m.order, m.cursor)
+				}
+			}
 			m.selected[m.cursor] = !m.selected[m.cursor]
 		case key.Matches(msg, m.keys.All):
 			for i := range m.options {
+				if m.ordered && !m.selected[i] {
+					m.order = append(m.order, i)
+				}
 				m.selected[i] = true
 			}
 		case key.Matches(msg, m.keys.None):
+			m.order = nil
 			m.selected = make(map[int]bool)
 		case key.Matches(msg, m.keys.Submit):
 			m.done = true
@@ -577,10 +626,24 @@ func (m multiSelectModel) View() tea.View {
 	var s strings.Builder
 	s.WriteString(headerStyles.Title.Render(m.title) + "\n\n")
 
-	for i, opt := range m.options {
+	start, end := 0, len(m.options)
+	if m.height > 0 {
+		rows := min(end, max(1, m.height-8))
+		start = min(max(0, m.cursor-rows/2), end-rows)
+		end = start + rows
+	}
+	for i := start; i < end; i++ {
+		opt := m.options[i]
+		if m.width > 0 {
+			opt = ansi.Truncate(opt, max(1, m.width-10), "…")
+		}
 		checkbox := "[ ]"
 		if m.selected[i] {
-			checkbox = selectionStyles.Selected.Render("[x]")
+			mark := "x"
+			if m.ordered {
+				mark = fmt.Sprint(slices.Index(m.order, i) + 1)
+			}
+			checkbox = selectionStyles.Selected.Render("[" + mark + "]")
 		}
 
 		line := fmt.Sprintf("%s %s", checkbox, opt)
@@ -598,7 +661,15 @@ func (m multiSelectModel) View() tea.View {
 			count++
 		}
 	}
-	fmt.Fprintf(&s, "\n%d of %d selected\n", count, len(m.options))
+	if m.ordered {
+		prs := 0
+		for _, i := range m.order {
+			prs += m.prCounts[i]
+		}
+		fmt.Fprintf(&s, "\n%d of %d stacks selected · %d PRs · b back\n", count, len(m.options), prs)
+	} else {
+		fmt.Fprintf(&s, "\n%d of %d selected\n", count, len(m.options))
+	}
 	s.WriteString("\n" + m.help.View(m.keys))
 
 	return tea.NewView(layoutStyles.Container.Render(s.String()))
@@ -660,6 +731,7 @@ func PromptMultiSelectWithDefaults(title string, options []string, preSelected [
 
 // BranchChoice represents a branch option in a selection prompt
 type BranchChoice struct {
+	Detail  string // optional selected path shown below the list
 	Display string // What to show (may include tree visualization)
 	Value   string // Actual branch name
 }
@@ -670,40 +742,7 @@ func PromptBranchSelection(message string, choices []BranchChoice, initialIndex 
 		return "", err
 	}
 
-	items := make([]list.Item, len(choices))
-	for i, choice := range choices {
-		items[i] = listItem{title: choice.Display, value: choice.Value}
-	}
-
-	// Use a custom delegate that doesn't add padding/styling that might break tree visualization
-	headerStyles := style.DefaultHeaderStyles()
-	d := list.NewDefaultDelegate()
-	d.ShowDescription = false
-	d.SetHeight(1)
-	d.SetSpacing(0)
-	// Remove border and use consistent padding with arrow indicator
-	d.Styles.SelectedTitle = lipgloss.NewStyle().
-		Border(lipgloss.NormalBorder(), false, false, false, false).
-		Foreground(lipgloss.Color(style.ColorPrimary)).
-		Bold(true).
-		PaddingLeft(2)
-	d.Styles.NormalTitle = lipgloss.NewStyle().
-		PaddingLeft(4)
-
-	l := list.New(items, d, 0, 0)
-	l.Title = message
-	l.SetShowStatusBar(false)
-	l.SetShowHelp(false)
-	l.SetShowPagination(false)
-	l.SetFilteringEnabled(true)
-	l.Styles.Title = headerStyles.Title
-
-	if initialIndex >= 0 && initialIndex < len(choices) {
-		l.Select(initialIndex)
-	}
-
-	m := promptListModel{list: l, itemCount: len(choices)}
-
+	m := NewBranchSelectModel(message, choices, initialIndex)
 	p := tea.NewProgram(m, tea.WithInput(os.Stdin), tea.WithOutput(os.Stdout))
 	model, err := p.Run()
 	if err != nil {
@@ -718,4 +757,25 @@ func PromptBranchSelection(message string, choices []BranchChoice, initialIndex 
 	}
 
 	return "", errors.New("unexpected model type")
+}
+
+// PromptStackOrder returns indices in selection order, preserving merge priority
+// even if two labels are identical.
+func PromptStackOrder(labels []string, prCounts []int) ([]int, error) {
+	if err := term.CheckInteractiveAllowed(); err != nil {
+		return nil, err
+	}
+	if len(labels) == 0 || len(labels) != len(prCounts) {
+		return nil, errors.New("invalid stack choices")
+	}
+	m := multiSelectModel{title: "Select stacks in merge order", options: labels, prCounts: prCounts, ordered: true, selected: map[int]bool{}, keys: defaultMultiSelectKeys, help: help.New()}
+	result, err := tea.NewProgram(m, tea.WithInput(os.Stdin), tea.WithOutput(os.Stdout)).Run()
+	if err != nil {
+		return nil, err
+	}
+	final, ok := result.(multiSelectModel)
+	if !ok {
+		return nil, errors.New("unexpected model type")
+	}
+	return final.order, final.err
 }

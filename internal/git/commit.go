@@ -8,6 +8,7 @@ import (
 
 // CommitOptions contains options for creating a commit
 type CommitOptions struct {
+	Quiet       bool // suppress the Git summary when the caller reports the change
 	Message     string
 	Amend       bool
 	NoEdit      bool
@@ -20,6 +21,9 @@ type CommitOptions struct {
 func (r *runner) CommitWithOptions(ctx context.Context, opts CommitOptions) error {
 	args := []string{"commit"}
 
+	if opts.Quiet {
+		args = append(args, "--quiet")
+	}
 	if opts.Amend {
 		args = append(args, "--amend")
 	}

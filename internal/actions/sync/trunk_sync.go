@@ -25,12 +25,13 @@ func syncFetchedTrunk(ctx context.Context, deps Deps, opts *Options, handler Han
 		if !ok {
 			return fmt.Errorf("failed to update trunk from remote: %w", err)
 		}
-		summary.recordHold(held.Branch)
+		reason := fmt.Sprintf("worktree %s %s", held.WorktreePath, held.Reason)
+		summary.recordHold(held.Branch, reason)
 		handler.EmitEvent(Event{
 			Phase:  PhaseTrunk,
 			Type:   EventCompleted,
 			Branch: held.Branch,
-			HeldBy: fmt.Sprintf("worktree %s %s", held.WorktreePath, held.Reason),
+			HeldBy: reason,
 		})
 		return nil
 	}

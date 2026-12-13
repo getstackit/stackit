@@ -58,10 +58,10 @@ func TestRestackWorktreeHoldHeldBy(t *testing.T) {
 	t.Parallel()
 
 	branch := RestackWorktreeHold{Scope: RestackWorktreeHoldBranch, Branch: "y", WorktreePath: "/tmp/y", Reason: "uncommitted changes"}
-	require.Equal(t, "worktree /tmp/y has uncommitted changes", branch.heldBy())
+	require.Equal(t, "worktree /tmp/y has uncommitted changes", branch.HeldBy())
 
 	stack := RestackWorktreeHold{Scope: RestackWorktreeHoldStack, StackRoot: "x", WorktreePath: "/tmp/x", Reason: "rebase in progress"}
-	require.Equal(t, "worktree /tmp/x has a rebase in progress (holds the stack rooted at x)", stack.heldBy())
+	require.Equal(t, "worktree /tmp/x has a rebase in progress (holds the stack rooted at x)", stack.HeldBy())
 }
 
 func TestRestackWorktreeHoldReportBlocks(t *testing.T) {

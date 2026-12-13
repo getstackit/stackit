@@ -158,6 +158,7 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 	if err != nil {
 		return Result{}, fmt.Errorf("failed to read working tree status: %w", err)
 	}
+	var selectedPaths []string
 	if !opts.All && !opts.Update && !opts.Patch && !opts.AllowEmpty && !status.Staged && status.HasUnstagedChanges() && h.IsInteractive() {
 		// A canceled prompt must leave the branch, index and undo history alone.
 		choice, err := actions.ChooseStaging(ctx, status, eng.GetUntrackedFiles, h.PromptStageChanges)
@@ -165,14 +166,14 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 			return Result{}, err
 		}
 		opts.All, opts.Update, opts.Patch = choice.All, choice.Update, choice.Patch
+		selectedPaths = choice.Paths
 	}
 
 	// create commits the staged working tree onto a new branch, so a rollback
 	// must hand those changes back rather than delete them with the branch.
-	// Untracked files only become part of that commit when create itself runs
-	// `git add -A` — anything the user staged is already in the tracked capture.
+	// Untracked files can enter that commit via --all or explicit file selection — anything the user staged is already in the tracked capture.
 	capture := engine.WorktreeCaptureTracked
-	if opts.All {
+	if opts.All || len(selectedPaths) > 0 {
 		capture = engine.WorktreeCaptureUntracked
 	}
 
@@ -195,9 +196,10 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 	// Handle staging first if we might need the message to name the branch
 	hasStaged := status.Staged
 	// Stage changes based on flags or prompt
-	if opts.All || opts.Update || opts.Patch {
+	if opts.All || opts.Update || opts.Patch || len(selectedPaths) > 0 {
 		h.OnStep(StepStaging, handler.StatusStarted, "Staging changes")
 		stagingOpts := git.StagingOptions{
+			Paths:  selectedPaths,
 			All:    opts.All,
 			Update: opts.Update,
 			Patch:  opts.Patch,
@@ -316,7 +318,7 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 	// Commit if there are staged changes
 	if hasStaged {
 		h.OnStep(StepCommit, handler.StatusStarted, "Committing changes")
-		if err := eng.Commit(ctx, git.CommitOptions{Message: commitMessage, Verbose: opts.Verbose, NoVerify: !deps.Verify}); err != nil {
+		if err := eng.Commit(ctx, git.CommitOptions{Quiet: h.IsInteractive(), Message: commitMessage, Verbose: opts.Verbose, NoVerify: !deps.Verify}); err != nil {
 			// Restore the original branch before deleting the new one so that
 			// DeleteBranch doesn't fall back to trunk when cleaning up the
 			// currently-checked-out branch (e.g. a git pre-commit hook failure).

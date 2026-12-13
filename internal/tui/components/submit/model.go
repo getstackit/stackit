@@ -15,6 +15,7 @@ import (
 // Model is the bubbletea model for submit progress.
 // It embeds core.BaseModel for standard lifecycle handling.
 type Model struct {
+	waiting        bool
 	core.BaseModel // Embedded for ReadySignaler interface
 	Activity       string
 	Items          []Item
@@ -67,8 +68,9 @@ func NewModel(items []Item) *Model {
 // Init initializes the model.
 func (m *Model) Init() tea.Cmd {
 	// Signal that the program is ready to receive messages via BaseModel
+	m.waiting = true
 	m.SignalReady()
-	return m.spinner.Tick
+	return core.StartProgressTimer()
 }
 
 // Update handles messages and updates the model.
@@ -86,6 +88,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg := msg.(type) {
+	case core.ShowProgressMsg:
+		m.waiting = false
+		return m, m.spinner.Tick
 	case ActivityMsg:
 		m.Activity = msg.Message
 		return m, nil
@@ -115,7 +120,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				break
 			}
 		}
-		return m, m.spinner.Tick
+		return m, nil
 
 	case ProgressCompleteMsg:
 		m.Done = true
@@ -195,17 +200,17 @@ func markSubmitFailed(summary string) string {
 
 // View renders the model as a string.
 func (m *Model) View() tea.View {
-	if m.Done {
+	if m.Done || (m.waiting && !m.Canceling) {
 		return tea.NewView("")
 	}
 	if m.Canceling {
 		return tea.NewView("Canceling…")
 	}
-	return tea.NewView(m.content() + "\n")
+	return tea.NewView(m.content(m.Height) + "\n")
 }
 
 // content renders the header and per-branch progress rows.
-func (m *Model) content() string {
+func (m *Model) content(height int) string {
 	var b strings.Builder
 
 	header := m.header()
@@ -218,13 +223,31 @@ func (m *Model) content() string {
 	if width == 0 {
 		width = defaultSubmitWidth
 	}
-	for i, item := range m.Items {
+	items := m.Items
+	// Reserve the header, spacing and trailing newline. Keep the in-flight
+	// branch visible and leave the complete list for the final summary.
+	if height > 0 && len(items) > max(1, height-4-len(m.Warnings)) {
+		count := max(1, height-4-len(m.Warnings))
+		focus := len(items) - 1
+		for i, item := range items {
+			if item.Status == StatusSubmitting || item.Status == StatusSyncing {
+				focus = i
+				break
+			}
+			if item.Status == StatusPending && focus == len(items)-1 {
+				focus = i
+			}
+		}
+		start := min(max(0, focus-count/2), len(items)-count)
+		items = items[start : start+count]
+	}
+	for i, item := range items {
 		if m.Solo {
 			b.WriteString(FormatSoloRow(item, m.spinner.View(), m.Styles))
 		} else {
 			b.WriteString(FormatCompactRow(item, width, m.spinner.View(), m.Styles))
 		}
-		if i < len(m.Items)-1 {
+		if i < len(items)-1 {
 			b.WriteString("\n")
 		}
 	}
@@ -258,7 +281,7 @@ func (m *Model) completionSummary() string {
 		summary = FormatFinalList(m.Items)
 	}
 	if summary == "" {
-		return m.content()
+		return m.content(0)
 	}
 	if len(m.Warnings) > 0 {
 		summary += "\n\n" + strings.Join(m.Warnings, "\n")

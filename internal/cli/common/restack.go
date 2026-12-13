@@ -156,7 +156,7 @@ func FormatRestackOutcome(summary actions.RestackSummary, upToDate int, indent s
 		prefix = "⚠ Restack incomplete: "
 	}
 	line := strings.TrimSuffix(prefix+FormatRestackSummary(summary, upToDate), ": ")
-	return WithResolveHints(line, summary.Conflicts, indent)
+	return WithResolveHints(line+WorktreeHints(summary.Held, "st restack", indent), summary.Conflicts, indent)
 }
 
 // WithResolveHints appends a resolve-and-continue line for every conflict.
@@ -171,5 +171,44 @@ func WithResolveHints(line string, conflicts []string, indent string) string {
 
 // FormatRestackResolveHint renders the follow-up command for a conflicted branch.
 func FormatRestackResolveHint(branch string) string {
-	return fmt.Sprintf("Run %s to resolve and continue", style.ColorCyan("st restack --branch "+branch))
+	return fmt.Sprintf("Run %s to resolve and continue", style.ColorCyan("st restack --branch "+branchArgument(branch)))
+}
+
+// WorktreeHints groups branches held by the same checkout. The user may
+// need to visit that checkout before retrying from the original directory.
+func WorktreeHints(holds []actions.RestackHeldInfo, retry, indent string) string {
+	var b strings.Builder
+	seen := make(map[string]bool)
+	for _, hold := range holds {
+		if seen[hold.Reason] {
+			continue
+		}
+		seen[hold.Reason] = true
+		reason, _, _ := strings.Cut(hold.Reason, " (holds the stack rooted at ")
+		action := "Inspect the worktree and resolve the hold"
+		switch {
+		case strings.HasSuffix(reason, "uncommitted changes"):
+			action = "Commit or stash the changes there"
+		case strings.HasSuffix(reason, "rebase in progress"):
+			action = "Finish the rebase there"
+		case strings.Contains(reason, "would be overwritten"):
+			action = "Move or commit the untracked file there"
+		}
+		fmt.Fprintf(&b, "\n%s%s — %s\n%s%s", indent, hold.Branch, hold.Reason, indent, action)
+	}
+	if len(holds) > 0 {
+		if retry == "st restack" && len(holds) == 1 {
+			retry += " --branch " + branchArgument(holds[0].Branch)
+		}
+		fmt.Fprintf(&b, "\n%sThen retry %s", indent, style.ColorCyan(retry))
+	}
+	return b.String()
+}
+
+// Keep ordinary refs readable and quote shell metacharacters in recovery commands.
+func branchArgument(name string) string {
+	if strings.Trim(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_/+.") == "" {
+		return name
+	}
+	return "'" + strings.ReplaceAll(name, "'", "'\\''") + "'"
 }

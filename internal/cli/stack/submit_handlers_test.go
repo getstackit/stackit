@@ -282,7 +282,7 @@ func TestSimpleSubmitHandlerMergesPlanIntoStackList(t *testing.T) {
 	got := ansi.Strip(out.String())
 	require.Contains(t, got, "Submit plan → main")
 	require.Contains(t, got, "Will submit (1)")
-	require.Contains(t, got, "● "+current+" [CORE] → create")
+	require.Contains(t, got, "● "+current+" [CORE] → main  create")
 	require.Contains(t, got, "No changes (1)")
 	// Small skip groups list their names even when there is active work.
 	require.Contains(t, got, "skipped-branch")
@@ -406,22 +406,22 @@ func TestPlanPrinterShowsPRNumbersAndEmptyAnnotation(t *testing.T) {
 		TrunkBranch: "main",
 	}})
 	handler.OnEvent(submitAction.BranchPlanEvent{
-		BranchName: "update-me",
-		Action:     "update",
-		PRNumber:   &prNumber,
+		BranchName: "update-me", Base: "main", PreviousBase: "old",
+		Action:   "update",
+		PRNumber: &prNumber,
 	})
 	handler.OnEvent(submitAction.BranchPlanEvent{
-		BranchName: "empty-one",
-		Action:     "create",
-		Empty:      true,
+		BranchName: "empty-one", Base: "update-me", Draft: true,
+		Action: "create",
+		Empty:  true,
 	})
 	handler.OnEvent(submitAction.PlanningCompleteEvent{})
 
 	got := ansi.Strip(out.String())
 	require.Contains(t, got, "Submit plan → main")
 	require.Contains(t, got, "Will submit (2)")
-	require.Contains(t, got, "update-me → update #1189")
-	require.Contains(t, got, "empty-one → create")
+	require.Contains(t, got, "update-me → main  update #1189 (base was old)")
+	require.Contains(t, got, "empty-one → update-me  create (draft)")
 	require.Contains(t, got, "(empty)")
 }
 

@@ -2,10 +2,14 @@
 package branch
 
 import (
+	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/actions/modify"
 	"github.com/getstackit/stackit/internal/actions/restack"
 	"github.com/getstackit/stackit/internal/app"
@@ -14,6 +18,7 @@ import (
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/term"
+	"github.com/getstackit/stackit/internal/tui/core"
 	"github.com/getstackit/stackit/internal/tui/style"
 )
 
@@ -72,16 +77,33 @@ Examples:
 				}
 				var restacked []string
 				if term.IsInteractive() {
-					deps.OnCommit = func(branch string, created bool) {
+					deps.OnCommit = func(branch, previous string, created bool) {
 						verb := "Amended"
 						if created {
 							verb = "Created a commit on"
 						}
-						ctx.Output.Info("%s %s %s", style.MarkSuccess(), verb, style.ColorBranchName(style.DisplayBranchName(branch)))
-						showBranchStats(ctx, branch)
+						line := fmt.Sprintf("%s %s %s", style.MarkSuccess(), verb, style.ColorBranchName(style.DisplayBranchName(branch)))
+						if previous != "" {
+							r := git.NewRunnerWithPath(ctx.RepoRoot, ctx.Logger)
+							diff, err := r.ReadDiffs(ctx.Context, git.DiffStats, git.RevRange{Base: previous, Head: "HEAD"}).One()
+							if err == nil && !diff.Empty {
+								line += " · " + formatDiffStats(len(diff.Files), diff.Added, diff.Deleted)
+							}
+						}
+						ctx.Output.Info("%s", line)
+					}
+					var stopNotice func()
+					deps.OnRestackStart = func(count int) func() {
+						stopNotice = delayedRestackNotice(core.ProgressDelay, func() {
+							ctx.Output.Info("%s Restacking %d %s…", style.MarkProgress(), count, actions.Pluralize("descendant", count))
+						})
+						return stopNotice
 					}
 					report := deps.Restack.Executor.Report
 					deps.Restack.Executor.Report = func(progress restack.Progress) {
+						if stopNotice != nil {
+							stopNotice()
+						}
 						if progress.Result == engine.RestackDone && !progress.Reparented && progress.RerereResolvedCount == 0 {
 							restacked = append(restacked, style.DisplayBranchName(progress.Branch))
 							return
@@ -89,7 +111,20 @@ Examples:
 						report(progress)
 					}
 					deps.PromptStageChanges = func(tracked, untracked int) (git.StagingOptions, error) {
-						return promptStaging(tracked, untracked, false)
+						target := into
+						if target == "" {
+							target = ctx.Engine.CurrentBranch(ctx.Context).Name()
+						}
+						graph := ctx.Engine.Graph(ctx.Context, engine.SortStrategyAlphabetical)
+						n := len(graph.Range(ctx.Engine.GetBranch(target), engine.StackRange{RecursiveChildren: true}))
+						title := "Amend " + target
+						if commit {
+							title = "Commit on " + target
+						}
+						if n > 0 {
+							title += fmt.Sprintf(" · restack %d %s", n, actions.Pluralize("descendant", n))
+						}
+						return promptStaging(ctx, title, tracked, untracked, false)
 					}
 				}
 				err = modify.Action(ctx.Context, deps, modify.Options{
@@ -132,4 +167,15 @@ Examples:
 	_ = cmd.RegisterFlagCompletionFunc("into", common.CompleteBranches)
 
 	return cmd
+}
+
+// Stop also waits for an in-flight notice before printing a result or prompt.
+func delayedRestackNotice(delay time.Duration, show func()) func() {
+	done := make(chan struct{})
+	timer := time.AfterFunc(delay, func() { defer close(done); show() })
+	return sync.OnceFunc(func() {
+		if !timer.Stop() {
+			<-done
+		}
+	})
 }

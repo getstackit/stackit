@@ -179,11 +179,14 @@ out in the checkout picker. Esc clears the search.
 | `Space` | Collapse or expand descendants |
 | `.` / `t` / `]` | Jump to the current branch, trunk, or next stack root |
 | `c` / `o` | From the tree, check out the selected branch or open its PR |
+| `f` / `s` / `-` | Show the full ref, toggle current stack/all, or jump to the previous checkout |
 | `?` | Toggle shortcut help |
+
+Search also matches scopes and cached PR numbers such as `/#421`. Generated branch names are shortened when unique. Selection always uses the exact ref.
 
 With an empty index and pending changes, interactive `st create` and plain
 `st modify` offer staging choices. You can stage everything, keep untracked
-files out of the commit, or select tracked hunks with Git. Only `create`
+files out of the commit, choose individual files with Space, or select tracked hunks with Git. Only `create`
 offers an empty branch. Esc or Ctrl+C cancels the staging prompt.
 
 ### 5. Submit your PRs
@@ -206,7 +209,7 @@ stackit merge          # Interactive wizard
 stackit merge next --wait  # Merge bottom PR, then restack
 stackit merge ship     # Consolidate into single PR and merge
 ```
-- `stackit merge` launches an interactive wizard to guide you through merging
+- `stackit merge` launches a wizard. Use Space to select stacks in merge order, Enter to review, and `b` to go back from stack selection or confirmation. Use `--dry-run` to preview.
 - `stackit merge next --wait` merges the bottom-most unmerged PR using GitHub automerge, then restacks remaining branches
 - `stackit merge ship` consolidates all branches into a single PR for atomic merging
 
@@ -331,7 +334,7 @@ stack-submit --stack         # Creates/updates all PRs in the stack
 | `stackit worktree create <name>` | Create a new worktree (auto-cd with shell integration; use `--no-open` to skip) |
 | `stackit worktree list` | List all managed worktrees |
 | `stackit worktree remove <stack>` | Remove an empty managed worktree and delete its hidden anchor (`--force` discards dirty files only) |
-| `stackit worktree open <stack>` | Open a worktree (auto-cd with shell integration, or print path for `cd $(...)`) |
+| `stackit worktree open [stack]` | Search managed worktrees or open one directly (auto-cd with shell integration, or print path for `cd $(...)`) |
 | `stackit worktree attach <branch>` | Move an existing stack into a managed worktree by inserting a hidden anchor above it |
 | `stackit worktree detach <name>` | Remove a managed worktree but keep and reparent its real branches |
 | `stackit worktree prune` | Clean up empty or stale managed worktrees |

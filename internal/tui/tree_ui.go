@@ -83,6 +83,8 @@ type TreeModel struct {
 	// Search state
 	currentBranch   string
 	showHelp        bool
+	showRef         bool
+	previousBranch  func() string
 	requestedAction TreeAction
 	searchOrigin    string
 	searchQuery     string
@@ -162,6 +164,9 @@ func NewTreeModel(ctx context.Context, eng TreeEngine, ghClient github.Client, o
 		}
 	}
 	renderer.SetAnnotations(annotations)
+	if opts.PreviousBranch != nil {
+		renderer.DisplayName = style.NewBranchNameResolver(allBranches.Names()...).Short
+	}
 	treeDebug("Minimal annotations with worktree completed in %v", time.Since(start))
 
 	// Set initial selection
@@ -199,6 +204,7 @@ func NewTreeModel(ctx context.Context, eng TreeEngine, ghClient github.Client, o
 		validateSelection: opts.ValidateSelection,
 		collapsed:         make(map[string]bool),
 		currentBranch:     selectedBranch,
+		previousBranch:    opts.PreviousBranch,
 		mode:              TreeModeView,
 	}
 
@@ -377,6 +383,10 @@ func (m *TreeModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 
 	switch msg := msg.(type) {
+	case previousBranchMsg:
+		if !m.inSearchMode && m.selectedBranch == msg.origin {
+			return m, m.jump(msg.name)
+		}
 	case tea.KeyPressMsg:
 		// Navigation owns these keys. Passing them on to viewport.Update
 		// scrolls a second time after we have positioned the cursor.
@@ -584,6 +594,9 @@ func (m *TreeModel) View() tea.View {
 		unit = "branch"
 	}
 	header := fmt.Sprintf(" %s · %d %s", title, len(m.branches), unit)
+	if m.focusBranch != "" && m.focusBranch != m.trunkName {
+		header += " · stack"
+	}
 	if m.inSearchMode {
 		label := "matches"
 		if len(m.searchMatches) == 1 {
@@ -709,7 +722,8 @@ type SelectionValidation struct {
 // TreeOptions repeated here to avoid circular dependency if needed,
 // but we'll probably use actions.TreeOptions
 type TreeOptions struct {
-	FocusBranch         string // Render only ancestors and descendants of this branch.
+	PreviousBranch      func() string // Enables navigation shortcuts in tree and checkout only.
+	FocusBranch         string        // Render only ancestors and descendants of this branch.
 	Style               string
 	ShowUntracked       bool
 	Exclude             map[string]bool                  // Branches to exclude from selection
@@ -748,6 +762,12 @@ func (m *TreeModel) footer() string {
 			help += "\n c checkout   o PR"
 		}
 		help += "\n j/k move   space collapse   . current   t trunk   ] next stack"
+		if m.previousBranch != nil {
+			help += "\n f full ref   s stack/all   - previous   / branch, #PR or scope"
+		}
+	}
+	if m.showRef && m.selectedBranch != "" {
+		help = " " + m.selectedBranch + "\n" + help
 	}
 	if m.inSearchMode {
 		help = " ↑↓ matches   enter jump   esc clear"

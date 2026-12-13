@@ -2,6 +2,7 @@ package create
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/getstackit/stackit/internal/app/actiondeps"
@@ -460,4 +461,21 @@ func TestCreateStageTrackedOnly(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, status.Untracked)
 	require.False(t, status.Unstaged)
+}
+
+func TestCreateStagesLiteralPathsOnly(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+	for _, name := range []string{"*.txt", "other.txt", ":!other.txt"} {
+		require.NoError(t, os.WriteFile(filepath.Join(s.Scene.Dir, name), []byte("new"), 0600))
+	}
+	h := &chooseStageHandler{prompt: func(int, int) (git.StagingOptions, error) {
+		return git.StagingOptions{Paths: []string{"*.txt", ":!other.txt"}}, nil
+	}}
+	result, err := Action(t.Context(), deps(s), Options{BranchName: "feature", Message: "selected"}, h)
+	require.NoError(t, err)
+	require.True(t, result.HasCommit)
+	files, err := s.Context.Engine.GetUntrackedFiles(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []string{"other.txt"}, files)
 }

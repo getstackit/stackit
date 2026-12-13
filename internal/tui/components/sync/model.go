@@ -67,6 +67,7 @@ func (d DetailMark) glyph() string {
 // arrives. CompleteMsg queues the summary behind the pending lines and quits
 // only once the queue has drained, so no row is reordered or lost.
 type Model struct {
+	waiting        bool
 	core.BaseModel // Embedded for ReadySignaler interface
 	CurrentPhase   Phase
 	CurrentDetail  string // Current operation being performed
@@ -180,8 +181,10 @@ func NewModel() *Model {
 // Init initializes the model
 func (m *Model) Init() tea.Cmd {
 	// Signal that the program is ready to receive messages via BaseModel
+	m.started = time.Now()
+	m.waiting = true
 	m.SignalReady()
-	return m.spinner.Tick
+	return core.StartProgressTimer()
 }
 
 // Update handles messages
@@ -201,6 +204,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg := msg.(type) {
+	case core.ShowProgressMsg:
+		m.waiting = false
+		return m, m.spinner.Tick
 	case PhaseStartMsg:
 		// Mark the phase active (drives the live spinner) and remember its
 		// header, but don't commit it to scrollback yet — the header prints
@@ -209,7 +215,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.CurrentPhase = msg.Phase
 		m.CurrentDetail = ""
 		m.phaseHeaders[msg.Phase] = msg.Message
-		m.headers.Start(msg.Phase)
+		if msg.Message != "" {
+			m.headers.Start(msg.Phase)
+		}
 		return m, nil
 
 	case PhaseCompleteMsg:
@@ -300,7 +308,7 @@ func (m *Model) flush() tea.Cmd {
 // View renders the model - shows only the active progress (package-manager pattern)
 // Completed items are printed above through the ordered scrollback queue.
 func (m *Model) View() tea.View {
-	if m.Done {
+	if m.Done || (m.waiting && !m.Canceling) {
 		// The summary prints through the scrollback queue after CompleteMsg.
 		return tea.NewView("")
 	}

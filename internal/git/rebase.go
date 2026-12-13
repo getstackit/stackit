@@ -39,41 +39,48 @@ type RebaseSpec struct {
 
 func (r *runner) Rebase(ctx context.Context, spec RebaseSpec) (RebaseOutcome, error) {
 	branchName := spec.Branch
-	outcome := RebaseOutcome{Result: RebaseDone}
 	oldRev, err := r.ReadRevisions(ctx, branchName).One()
 	if err != nil {
 		return RebaseOutcome{Result: RebaseConflict}, fmt.Errorf("failed to get revision before rebase: %w", err)
 	}
 
-	// Use detached HEAD to avoid "already used by worktree" errors
-	// We use branchName~0 to force a detached checkout of the branch tip
-	_, err = r.Run(ctx, "rebase", "--onto", spec.Onto, spec.OldBase, branchName+"~0")
-	if err != nil {
-		if r.IsRebaseInProgress(ctx) {
-			autoOutcome, autoErr := r.continueRerereResolvedRebase(ctx, err)
-			if autoErr != nil || autoOutcome.Result == RebaseConflict {
-				return autoOutcome, autoErr
-			}
-			outcome = autoOutcome
-		} else {
-			// Abort rebase if it failed for other reasons
-			_, _ = r.Run(ctx, "rebase", "--abort")
-
-			return RebaseOutcome{Result: RebaseConflict}, err
-		}
+	outcome, newRev, _, err := RebaseDetached(ctx, r, spec)
+	if err != nil || outcome.Result == RebaseConflict {
+		return outcome, err
 	}
-
-	// Since we rebased in detached HEAD, we must manually update the branch ref
-	newRev, err := r.ReadRevisions(ctx, "HEAD").One()
-	if err != nil {
-		return RebaseOutcome{Result: RebaseConflict, RerereResolvedCount: outcome.RerereResolvedCount}, fmt.Errorf("failed to get revision after rebase: %w", err)
-	}
-
 	if err := r.UpdateBranchRefCAS(ctx, BranchRefUpdate{Branch: branchName, NewRevision: newRev, ExpectedOld: oldRev}); err != nil {
 		return RebaseOutcome{Result: RebaseConflict, RerereResolvedCount: outcome.RerereResolvedCount}, fmt.Errorf("failed to update branch ref %s: %w", branchName, err)
 	}
 
 	return outcome, nil
+}
+
+// RebaseDetached replays commits onto a detached HEAD. The caller owns
+// publication of the resulting SHA and any checkout restoration. A conflict
+// leaves the rebase in progress and returns the remaining unmerged paths.
+func RebaseDetached(ctx context.Context, r Runner, spec RebaseSpec) (RebaseOutcome, string, []string, error) {
+	outcome := RebaseOutcome{Result: RebaseDone}
+	// ~0 detaches HEAD. Also disable automatic movement of any other refs
+	// inside the replay range, including when enabled in the user's config.
+	_, err := r.Run(ctx, "-c", "rebase.updateRefs=false", "rebase", "--onto", spec.Onto, spec.OldBase, spec.Branch+"~0")
+	if err != nil {
+		if !r.IsRebaseInProgress(ctx) {
+			_, _ = r.Run(ctx, "rebase", "--abort")
+			return RebaseOutcome{Result: RebaseConflict}, "", nil, err
+		}
+		var conflicts []string
+		outcome, conflicts, err = AutoContinueRerereRebase(ctx, r, err)
+		if err != nil || outcome.Result == RebaseConflict {
+			return outcome, "", conflicts, err
+		}
+	}
+
+	sha, err := r.ReadRevisions(ctx, "HEAD").One()
+	if err != nil {
+		outcome.Result = RebaseConflict
+		return outcome, "", nil, fmt.Errorf("failed to get revision after rebase: %w", err)
+	}
+	return outcome, sha, nil, nil
 }
 
 func (r *runner) rebaseContinueOnce(ctx context.Context) error {

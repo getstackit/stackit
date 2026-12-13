@@ -12,6 +12,36 @@ import (
 	"github.com/getstackit/stackit/testhelpers"
 )
 
+func TestRebaseDetachedLeavesAllBranchRefsAlone(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	scene := testhelpers.NewSceneParallel(t, testhelpers.InitialCommitSceneSetup)
+	r := git.NewRunnerWithPath(scene.Dir, nil)
+	base, err := r.ReadRevisions(ctx, "main").One()
+	require.NoError(t, err)
+	require.NoError(t, scene.Repo.CreateAndCheckoutBranch("topic"))
+	require.NoError(t, scene.Repo.CreateChangeAndCommit("one", "first"))
+	require.NoError(t, scene.Repo.RunGitCommand("branch", "midpoint"))
+	require.NoError(t, scene.Repo.CreateChangeAndCommit("two", "second"))
+	require.NoError(t, scene.Repo.CheckoutBranch("main"))
+	require.NoError(t, scene.Repo.CreateChangeAndCommit("advance", "advance"))
+	require.NoError(t, scene.Repo.RunGitCommand("config", "rebase.updateRefs", "true"))
+
+	refs := []string{"main", "topic", "midpoint"}
+	before := r.ReadRevisions(ctx, refs...).Values()
+	require.Len(t, before, len(refs))
+	outcome, tip, conflicts, err := git.RebaseDetached(ctx, r, git.RebaseSpec{Branch: "topic", Onto: "main", OldBase: base})
+	require.NoError(t, err)
+	require.Equal(t, git.RebaseDone, outcome.Result)
+	require.Empty(t, conflicts)
+	require.NotEqual(t, before["topic"], tip)
+	require.Equal(t, before, r.ReadRevisions(ctx, refs...).Values())
+	head, err := r.ReadRevisions(ctx, "HEAD").One()
+	require.NoError(t, err)
+	require.Equal(t, tip, head)
+	require.NoError(t, scene.Repo.RunGitCommand("merge-base", "--is-ancestor", "main", tip))
+}
+
 func TestRebase(t *testing.T) {
 	t.Parallel()
 	t.Run("rebases branch onto parent", func(t *testing.T) {

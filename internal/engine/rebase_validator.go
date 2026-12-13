@@ -48,6 +48,10 @@ type RebaseSpec struct {
 	OldUpstream string // Current base to replay commits from
 }
 
+func (s RebaseSpec) commitRange() git.RevRange {
+	return git.RevRange{Base: s.OldUpstream, Head: s.Branch}
+}
+
 // RebaseProgress reports live validation activity. Finished means the check
 // ended; success or conflict remains part of RebaseValidation.
 type RebaseProgress struct {
@@ -199,6 +203,15 @@ type validationResult struct {
 	rerereResolved int
 }
 
+// validationState is local to one validation. Original commit ranges are
+// independent of replay order. Only the new parent tips depend on earlier levels.
+type validationState struct {
+	commits       git.ReadResults[[]git.CommitMetadata]
+	rebasedByName sync.Map    // branch name -> new SHA
+	rebasedBySHA  sync.Map    // old SHA -> new SHA
+	originalTips  RevisionMap // written by the result collector only
+}
+
 // ValidateRebases tests if a sequence of rebases will succeed by performing them
 // in isolated temporary worktrees. This allows checking for conflicts before
 // modifying any state in the main repository.
@@ -249,9 +262,14 @@ func (e *engineImpl) ValidateRebases(ctx context.Context, specs []RebaseSpec, op
 		RerereResolved: make(map[string]int),
 	}
 
-	// Thread-safe maps for tracking rebased SHAs across parallel executions
-	rebasedByName := &sync.Map{} // branch name -> new SHA
-	rebasedBySHA := &sync.Map{}  // old SHA -> new SHA
+	ranges := make([]git.RevRange, 0, len(specs))
+	for _, spec := range specs {
+		ranges = append(ranges, spec.commitRange())
+	}
+	state := &validationState{
+		commits:      e.git.ReadCommitRanges(ctx, ranges...),
+		originalTips: make(RevisionMap),
+	}
 
 	// Maximum number of concurrent worktrees
 	maxConcurrency := e.getMaxConcurrency()
@@ -288,12 +306,27 @@ func (e *engineImpl) ValidateRebases(ctx context.Context, specs []RebaseSpec, op
 		if len(runnable) == 0 {
 			continue
 		}
-		failures := e.processValidationLevel(ctx, validationLevel{depth: level.depth, specs: runnable}, maxConcurrency, pool, result, rebasedByName, rebasedBySHA, opts.Progress)
+		failures := e.processValidationLevel(ctx, validationLevel{depth: level.depth, specs: runnable}, maxConcurrency, pool, result, state, opts.Progress)
 		for _, f := range failures {
 			failedOrBlocked[f.Branch] = true
 		}
 	}
 
+	// A branch can advance while earlier levels are replaying. Verify the
+	// input tips together before handing any results to callers. Application
+	// still takes its own snapshot and uses compare-and-swap ref updates.
+	if len(state.originalTips) > 0 {
+		current := e.git.ReadRevisions(ctx, slices.Collect(maps.Keys(state.originalTips))...)
+		for branch, tip := range state.originalTips {
+			rev, err := current.Get(branch)
+			if err != nil {
+				return nil, fmt.Errorf("failed to verify %s after rebase validation: %w", branch, err)
+			}
+			if rev != tip {
+				return nil, fmt.Errorf("branch %s changed during rebase validation", branch)
+			}
+		}
+	}
 	return result, nil
 }
 
@@ -441,8 +474,7 @@ func (e *engineImpl) processValidationLevel(
 	maxConcurrency int,
 	pool *validationWorktreePool,
 	result *RebaseValidation,
-	rebasedByName *sync.Map,
-	rebasedBySHA *sync.Map,
+	state *validationState,
 	progress RebaseProgressFunc,
 ) []FailedRebase {
 	// Within each level, validate specs in parallel
@@ -453,7 +485,7 @@ func (e *engineImpl) processValidationLevel(
 	for _, spec := range level.specs {
 		wg.Go(func() {
 			valResult, started := runValidationSlot(ctx, spec, semaphore, progress, func() validationResult {
-				return e.validateSingleSpec(ctx, spec, pool, rebasedByName, rebasedBySHA)
+				return e.validateSingleSpec(ctx, spec, pool, state)
 			})
 			if started {
 				// Reported after the worktree slot is released so a slow
@@ -491,9 +523,10 @@ func (e *engineImpl) processValidationLevel(
 		if valResult.rerereResolved > 0 {
 			result.RerereResolved[valResult.spec.Branch] = valResult.rerereResolved
 		}
-		rebasedByName.Store(valResult.spec.Branch, valResult.newSHA)
+		state.rebasedByName.Store(valResult.spec.Branch, valResult.newSHA)
 		if valResult.oldSHA != "" {
-			rebasedBySHA.Store(valResult.oldSHA, valResult.newSHA)
+			state.rebasedBySHA.Store(valResult.oldSHA, valResult.newSHA)
+			state.originalTips[valResult.spec.Branch] = valResult.oldSHA
 		}
 	}
 
@@ -519,16 +552,15 @@ func (e *engineImpl) validateSingleSpec(
 	ctx context.Context,
 	spec RebaseSpec,
 	pool *validationWorktreePool,
-	rebasedByName *sync.Map,
-	rebasedBySHA *sync.Map,
+	state *validationState,
 ) validationResult {
 	// Resolve NewParent to handle rebased parents: try branch name first, then SHA lookup.
 	resolvedParent := spec.NewParent
-	if val, ok := rebasedByName.Load(spec.NewParent); ok {
+	if val, ok := state.rebasedByName.Load(spec.NewParent); ok {
 		if str, ok := val.(string); ok {
 			resolvedParent = str
 		}
-	} else if val, ok := rebasedBySHA.Load(spec.NewParent); ok {
+	} else if val, ok := state.rebasedBySHA.Load(spec.NewParent); ok {
 		if str, ok := val.(string); ok {
 			resolvedParent = str
 		}
@@ -536,13 +568,14 @@ func (e *engineImpl) validateSingleSpec(
 
 	// Fast path: skip worktree creation for linear branches where the
 	// parent and branch changes touch disjoint file sets (conflict impossible).
-	if newSHA, ok := e.tryConflictFreeReplay(ctx, spec, resolvedParent); ok {
-		oldSHA, _ := e.git.ReadRevisions(ctx, spec.Branch).One()
+	// A missing or failed range yields no commits and takes the worktree path.
+	commits, _ := state.commits.Get(spec.commitRange().String())
+	if newSHA, ok := e.tryConflictFreeReplay(ctx, spec, resolvedParent, commits); ok {
 		return validationResult{
 			spec:    spec,
 			success: true,
 			newSHA:  newSHA,
-			oldSHA:  oldSHA,
+			oldSHA:  commits[0].SHA,
 		}
 	}
 
@@ -632,9 +665,9 @@ func (e *engineImpl) tryConflictFreeReplay(
 	ctx context.Context,
 	spec RebaseSpec,
 	resolvedParent string,
+	commits []git.CommitMetadata,
 ) (string, bool) {
-	commits, err := e.git.ReadCommitRanges(ctx, git.RevRange{Base: spec.OldUpstream, Head: spec.Branch}).One()
-	if err != nil || len(commits) == 0 {
+	if len(commits) == 0 {
 		return "", false
 	}
 	if !commitRangeIsLinear(commits, spec.OldUpstream) {
@@ -644,7 +677,7 @@ func (e *engineImpl) tryConflictFreeReplay(
 	// Read both comparisons together: the old base is shared, and resolving
 	// trees and diffing the two pairs each costs one subprocess.
 	parentRange := git.RevRange{Base: spec.OldUpstream, Head: resolvedParent}
-	branchRange := git.RevRange{Base: spec.OldUpstream, Head: spec.Branch}
+	branchRange := git.RevRange{Base: spec.OldUpstream, Head: commits[0].SHA}
 	diffs := e.git.ReadDiffs(ctx, git.DiffNames, parentRange, branchRange)
 	parentDiff, err := diffs.Get(parentRange.String())
 	if err != nil {

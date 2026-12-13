@@ -23,7 +23,7 @@ type fastPathGit struct {
 	commits []string
 	// parent lists keyed by commit SHA, as returned by git log --format=%P.
 	parents map[string]string
-	// changed files keyed by the diff head ("new-parent" / branch name).
+	// changed files keyed by the diff head ("new-parent" / branch tip SHA).
 	changedFiles map[string][]string
 
 	// recorded calls, in order.
@@ -34,11 +34,7 @@ type fastPathGit struct {
 	commitTreeN int
 }
 
-func (g *fastPathGit) ReadCommitRanges(_ context.Context, ranges ...git.RevRange) git.ReadResults[[]git.CommitMetadata] {
-	require.Len(g.t, ranges, 1)
-	rr := ranges[0]
-	require.Equal(g.t, "old-base", rr.Base)
-	require.Equal(g.t, "feature", rr.Head)
+func (g *fastPathGit) commitRange() []git.CommitMetadata {
 	commits := make([]git.CommitMetadata, 0, len(g.commits))
 	for _, sha := range g.commits {
 		commits = append(commits, git.CommitMetadata{
@@ -47,9 +43,7 @@ func (g *fastPathGit) ReadCommitRanges(_ context.Context, ranges ...git.RevRange
 			AuthorDate: "2026-06-01T12:00:00-04:00", Message: "subject " + sha + "\n",
 		})
 	}
-	var result git.ReadResults[[]git.CommitMetadata]
-	result.Set(rr.String(), commits)
-	return result
+	return commits
 }
 
 func (g *fastPathGit) ReadDiffs(_ context.Context, mode git.DiffReadMode, ranges ...git.RevRange) git.ReadResults[git.DiffSummary] {
@@ -90,8 +84,8 @@ func TestTryConflictFreeReplaySingleCommitUsesMergeTreeWithExplicitMergeBase(t *
 			"feature-commit": "old-base",
 		},
 		changedFiles: map[string][]string{
-			"new-parent": {"parent.txt"},
-			"feature":    {"feature.txt"},
+			"new-parent":     {"parent.txt"},
+			"feature-commit": {"feature.txt"},
 		},
 	}
 	eng := &engineImpl{git: fakeGit}
@@ -100,7 +94,7 @@ func TestTryConflictFreeReplaySingleCommitUsesMergeTreeWithExplicitMergeBase(t *
 		Branch:      "feature",
 		NewParent:   "new-parent",
 		OldUpstream: "old-base",
-	}, "new-parent")
+	}, "new-parent", fakeGit.commitRange())
 
 	require.True(t, ok)
 	require.Equal(t, "new-sha-1", newSHA)
@@ -132,8 +126,8 @@ func TestTryConflictFreeReplayUsesFastPathWhenParentChangedNoFiles(t *testing.T)
 			"feature-commit": "old-base",
 		},
 		changedFiles: map[string][]string{
-			"new-parent": {},
-			"feature":    {"feature.txt"},
+			"new-parent":     {},
+			"feature-commit": {"feature.txt"},
 		},
 	}
 	eng := &engineImpl{git: fakeGit}
@@ -142,7 +136,7 @@ func TestTryConflictFreeReplayUsesFastPathWhenParentChangedNoFiles(t *testing.T)
 		Branch:      "feature",
 		NewParent:   "new-parent",
 		OldUpstream: "old-base",
-	}, "new-parent")
+	}, "new-parent", fakeGit.commitRange())
 
 	require.True(t, ok)
 	require.Equal(t, "new-sha-1", newSHA)
@@ -162,7 +156,7 @@ func TestTryConflictFreeReplayMultiCommitChainsEachCommit(t *testing.T) {
 		},
 		changedFiles: map[string][]string{
 			"new-parent": {"parent.txt"},
-			"feature":    {"a.txt", "b.txt", "c.txt"},
+			"c3":         {"a.txt", "b.txt", "c.txt"},
 		},
 	}
 	eng := &engineImpl{git: fakeGit}
@@ -171,7 +165,7 @@ func TestTryConflictFreeReplayMultiCommitChainsEachCommit(t *testing.T) {
 		Branch:      "feature",
 		NewParent:   "new-parent",
 		OldUpstream: "old-base",
-	}, "new-parent")
+	}, "new-parent", fakeGit.commitRange())
 
 	require.True(t, ok)
 	// The returned SHA is the rebased tip (third commit-tree result).

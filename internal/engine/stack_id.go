@@ -16,6 +16,26 @@ const stackFallbackName = "stack"
 // Used by stack-ID generation, stack metadata creation, and worktree registration.
 var timeNow = time.Now
 
+// ReadStackDescriptions reads the requested stack refs as one batch.
+func (e *engineImpl) ReadStackDescriptions(ctx context.Context, ids []string) map[string]git.StackDescription {
+	return e.metadata.ReadStackDescriptions(ctx, ids)
+}
+
+// StackID resolves an explicit ID or the inherited ID of a legacy branch.
+func (s *StackSnapshot) StackID(name string) string {
+	b := s.nodes[name]
+	if b == nil || b.Parent == "" {
+		return ""
+	}
+	if b.StackID != "" {
+		return b.StackID
+	}
+	if root := s.nodes[b.stackRoot]; root != nil {
+		return root.StackID
+	}
+	return ""
+}
+
 // GetStackDescription returns the stack description for a branch's stack.
 // It reads from the stack ref using the branch's StackID.
 // Returns nil for untracked branches or if the stack has no description.
@@ -329,19 +349,39 @@ func (e *engineImpl) syncStackIDFromParent(ctx context.Context, branch Branch) e
 	return e.propagateStackID(ctx, branch.Name(), parentStackID)
 }
 
-// GetStackIDsForBranches returns the unique stack IDs for the given branches.
-// This is used to determine which stack refs need to be pushed to remote.
-func (e *engineImpl) GetStackIDsForBranches(branches Branches) []string {
-	seen := make(map[string]bool)
-	var stackIDs []string
-
-	for _, branch := range branches {
-		stackID := e.GetStackID(branch)
-		if stackID != "" && !seen[stackID] {
-			seen[stackID] = true
-			stackIDs = append(stackIDs, stackID)
+// GetStackIDsForBranches reads the metadata being published in one batch.
+// Capture topology after the writes. Include roots outside the submission
+// so legacy branches without explicit IDs can inherit the root's ID.
+func (e *engineImpl) GetStackIDsForBranches(ctx context.Context, branches Branches) []string {
+	if len(branches) == 0 {
+		return nil
+	}
+	topology := e.StackSnapshot(ctx, SortStrategyAlphabetical)
+	names := branches.Names()
+	refs := BranchNames(names).Set()
+	for _, name := range names {
+		if root := topology.StackRoot(name); root != "" && !refs[root] {
+			refs[root] = true
+			names = append(names, root)
 		}
 	}
-
-	return stackIDs
+	metadata, _ := e.metadata.ReadMetadata(ctx, names...).Split()
+	seen := make(map[string]bool)
+	var ids []string
+	for _, branch := range branches {
+		name := branch.Name()
+		meta := metadata[name]
+		if name == topology.TrunkName() || getStringValue(meta.GetParentBranchName()) == "" {
+			continue
+		}
+		id := getStringValue(meta.GetStackID())
+		if id == "" {
+			id = getStringValue(metadata[topology.StackRoot(name)].GetStackID())
+		}
+		if id != "" && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }

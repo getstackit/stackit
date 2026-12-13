@@ -11,8 +11,7 @@ import (
 	"github.com/getstackit/stackit/internal/workpool"
 )
 
-// PRSyncEngine lists the engine methods PRSync calls. pr.ComposeBody and
-// pr.CreateNavigationComment read the stack through engine.BranchReader.
+// PRSyncEngine lists the engine methods PRSync and pr.Navigation use.
 type PRSyncEngine interface {
 	engine.BranchReader
 	MetadataPushEngine
@@ -44,9 +43,10 @@ func (s PRSync) UpdateStack(ctx context.Context, branches []string) {
 	// Fetch every PR's current title/body in one GraphQL query instead of one
 	// GetPullRequest per branch, then update each in parallel.
 	current := s.FetchContent(ctx, branches)
+	navigation := pr.NewNavigation(ctx, s.Engine, branches)
 
 	workpool.Run(branches, func(name string) {
-		s.UpdateBranch(ctx, name, current)
+		s.UpdateBranch(ctx, name, current, navigation)
 	})
 }
 
@@ -79,7 +79,7 @@ func (s PRSync) FetchContent(ctx context.Context, branches []string) map[git.PRN
 // branch, using PR content pre-fetched in bulk by FetchContent. If
 // the branch's PR is not present in current (a batch miss or fetch failure), it
 // falls back to a direct GetPullRequest so the freshness guarantee is preserved.
-func (s PRSync) UpdateBranch(ctx context.Context, name string, current map[git.PRNumber]github.PRContent) {
+func (s PRSync) UpdateBranch(ctx context.Context, name string, current map[git.PRNumber]github.PRContent, navigation *pr.Navigation) {
 	branch := s.Engine.GetBranch(name)
 	prInfo, err := branch.PrInfo()
 	if err != nil || prInfo == nil || prInfo.Number() == nil {
@@ -101,14 +101,14 @@ func (s PRSync) UpdateBranch(ctx context.Context, name string, current map[git.P
 	}
 
 	// Calculate updates
-	scope := s.Engine.GetScope(branch)
+	scope := navigation.Scope(name)
 	currentTitle := content.Title
 	currentBody := content.Body
 
 	updatedTitle := scope.ApplyToTitle(currentTitle)
 
 	navOpts := s.Nav
-	updatedBody := pr.ComposeBody(ctx, currentBody, name, s.Engine, navOpts)
+	updatedBody := navigation.ComposeBody(currentBody, name, navOpts)
 
 	// Don't update body if:
 	// - It would become empty when adding navigation (preserve existing body instead)
@@ -159,7 +159,7 @@ func (s PRSync) UpdateBranch(ctx context.Context, name string, current map[git.P
 		}
 	case config.NavigationLocationComment:
 		// Create/update navigation comment
-		s.updateNavigationComment(ctx, name, prNumber, navOpts)
+		s.updateNavigationComment(ctx, name, prNumber, navigation.Comment(name, navOpts))
 	}
 }
 
@@ -204,8 +204,7 @@ func (s PRSync) deleteNavigationComment(ctx context.Context, branchName string, 
 // updateNavigationComment manages the navigation comment on a PR.
 // Creates, updates, or deletes the comment as needed based on navigation options.
 // Uses cached comment ID when available to avoid API search.
-func (s PRSync) updateNavigationComment(ctx context.Context, branchName string, prNumber git.PRNumber, navOpts pr.NavigationOptions) {
-	commentBody := pr.CreateNavigationComment(ctx, branchName, s.Engine, navOpts)
+func (s PRSync) updateNavigationComment(ctx context.Context, branchName string, prNumber git.PRNumber, commentBody string) {
 	branch := s.Engine.GetBranch(branchName)
 
 	// If navigation should be hidden, delete existing comment

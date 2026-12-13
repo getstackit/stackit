@@ -126,9 +126,24 @@ type submitPlan struct {
 
 func (handler *submission) execute(ctx context.Context, deps Deps, opts Options) error {
 	start := time.Now()
-	branches, err := handler.selectBranches(ctx, deps, opts)
-	if err != nil || len(branches) == 0 {
+	target, err := handler.resolveTarget(ctx, deps, opts)
+	if err != nil || target == "" {
 		return err
+	}
+	// Tracking can change the stack. Capture selection and display together
+	// only after the target is tracked.
+	graph := deps.Engine.Graph(ctx, engine.SortStrategyAlphabetical)
+	branches := getBranchesToSubmit(graph, deps.Engine.GetBranch(target), opts.StackRange)
+	if len(branches) == 0 {
+		if opts.Branch == "" && target == graph.TrunkName() {
+			handler.complete(CompletionEvent{
+				Outcome: OutcomeOnTrunk,
+				Message: fmt.Sprintf("You're on %s — nothing to submit from here.", target),
+			})
+		} else {
+			handler.complete(CompletionEvent{Outcome: OutcomeNothingToSubmit, Message: "No branches to submit"})
+		}
+		return nil
 	}
 	// Reserve rows before validation so that a pruned subtree or an early
 	// failure still has one outcome per selected branch in the original order.
@@ -136,11 +151,11 @@ func (handler *submission) execute(ctx context.Context, deps Deps, opts Options)
 		handler.branch(b.Name()).Status = string(StatusPending)
 	}
 	deps.Log.Info("submit started branchCount=%v dryRun=%v", len(branches), opts.DryRun)
-	topology := deps.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+	topology := graph.Snapshot()
 	if err := displayAndRestack(ctx, deps, opts, handler, branches, topology); err != nil {
 		return err
 	}
-	plan, err := preparePlan(ctx, deps, opts, handler, branches, topology.CurrentBranch())
+	plan, err := preparePlan(ctx, deps, opts, handler, branches, graph)
 	if err != nil {
 		return err
 	}
@@ -171,30 +186,26 @@ func (handler *submission) execute(ctx context.Context, deps Deps, opts Options)
 	return nil
 }
 
-func (handler *submission) selectBranches(ctx context.Context, deps Deps, opts Options) (engine.Branches, error) {
-	// Validate flags
+func (handler *submission) resolveTarget(ctx context.Context, deps Deps, opts Options) (string, error) {
 	if opts.Draft && opts.Publish {
-		return nil, errors.New("can't use both --publish and --draft flags in one command")
+		return "", errors.New("can't use both --publish and --draft flags in one command")
 	}
 	eng := deps.Engine
-
-	// Determine target branch (explicit --branch flag or current branch)
-	var targetBranch engine.Branch
-	if opts.Branch != "" {
-		targetBranch = eng.GetBranch(opts.Branch)
-	} else if cb := eng.CurrentBranch(ctx); cb != nil {
-		targetBranch = *cb
+	name, err := actions.ResolveBranchName(ctx, eng, opts.Branch)
+	if err != nil {
+		return "", err
 	}
+	targetBranch := eng.GetBranch(name)
 
 	// Check if target branch is untracked
-	if targetBranch.Name() != "" && !targetBranch.IsTracked() && !targetBranch.IsTrunk() {
+	if !targetBranch.IsTracked() && !targetBranch.IsTrunk() {
 		branchName := targetBranch.Name()
 		if !handler.IsInteractive() {
 			// Non-interactive: inform and exit gracefully
 			deps.Out.Info("Branch %s is not tracked by stackit.", branchName)
 			deps.Out.Tip("Run 'stackit track' to track this branch, then try again.")
 			handler.complete(CompletionEvent{Outcome: OutcomeNothingToSubmit, Message: "Branch not tracked"})
-			return nil, nil
+			return "", nil
 		}
 
 		// Interactive: prompt to track
@@ -202,45 +213,22 @@ func (handler *submission) selectBranches(ctx context.Context, deps Deps, opts O
 			branchName, eng.Trunk().Name())
 		shouldTrack, err := handler.Confirm(message, true)
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		if !shouldTrack {
 			deps.Out.Info("Skipping. Use 'stackit track --parent <branch>' for a different parent.")
 			handler.complete(CompletionEvent{Outcome: OutcomeNothingToSubmit, Message: "Tracking declined"})
-			return nil, nil
+			return "", nil
 		}
 
 		// Track the branch
 		if err := eng.TrackBranch(ctx, branchName, eng.Trunk().Name()); err != nil {
-			return nil, fmt.Errorf("failed to track branch: %w", err)
+			return "", fmt.Errorf("failed to track branch: %w", err)
 		}
 		deps.Out.Info("Tracked %s with parent %s.", branchName, eng.Trunk().Name())
 	}
 
-	// Get branches to submit
-	branches, err := getBranchesToSubmit(ctx, eng, opts)
-	if err != nil {
-		return nil, err
-	}
-	if len(branches) == 0 {
-		// Standing on trunk is the most common reason there is nothing in scope:
-		// submit defaults to downstack, and downstack from trunk is just trunk
-		// (filtered out above). Surface a distinct outcome so the adapter can
-		// point the user at creating or checking out a branch rather than
-		// printing a bare "nothing to submit".
-		if opts.Branch == "" {
-			if cb := eng.CurrentBranch(ctx); cb != nil && cb.IsTrunk() {
-				handler.complete(CompletionEvent{
-					Outcome: OutcomeOnTrunk,
-					Message: fmt.Sprintf("You're on %s — nothing to submit from here.", cb.Name()),
-				})
-				return nil, nil
-			}
-		}
-		handler.complete(CompletionEvent{Outcome: OutcomeNothingToSubmit, Message: "No branches to submit"})
-		return nil, nil
-	}
-	return engine.BranchesFromNames(eng, branches), nil
+	return name, nil
 }
 
 func displayAndRestack(ctx context.Context, deps Deps, opts Options, handler Handler, branchObjs engine.Branches, topology *engine.StackSnapshot) error {
@@ -252,6 +240,7 @@ func displayAndRestack(ctx context.Context, deps Deps, opts Options, handler Han
 	statuses := eng.ReadBranchStatuses(ctx, branchObjs)
 
 	fixedMap := make(map[string]bool)
+	parentMap := make(map[string]string, len(branches))
 	scopeMap := make(map[string]string)
 	worktreeMap := make(map[string]engine.WorktreePath)
 
@@ -271,6 +260,7 @@ func displayAndRestack(ctx context.Context, deps Deps, opts Options, handler Han
 		fixedMap[branchName] = statuses.IsUpToDate(branch)
 		facts, _ := topology.Branch(branchName)
 		scopeMap[branchName] = facts.Scope.String()
+		parentMap[branchName] = topology.PRBase(branchName)
 
 		// Check if this branch belongs to a stack with a managed worktree.
 		stackRoot := topology.StackRoot(branchName)
@@ -279,12 +269,10 @@ func displayAndRestack(ctx context.Context, deps Deps, opts Options, handler Han
 		}
 	}
 
-	stackSnapshot := buildStackSnapshot(eng, branchObjs, topology.CurrentBranch(), topology.TrunkName(), fixedMap, scopeMap, worktreeMap)
-
-	// Display the stack
-	handler.OnEvent(StackDisplayEvent{
-		Stack: stackSnapshot,
-	})
+	handler.OnEvent(StackDisplayEvent{Stack: StackSnapshot{
+		Branches: branches, CurrentBranch: topology.CurrentBranch(), TrunkBranch: topology.TrunkName(),
+		ParentMap: parentMap, FixedMap: fixedMap, ScopeMap: scopeMap, WorktreeMap: worktreeMap,
+	}})
 
 	// Restack if requested
 	if opts.Restack {
@@ -315,7 +303,7 @@ func displayAndRestack(ctx context.Context, deps Deps, opts Options, handler Han
 	return nil
 }
 
-func preparePlan(ctx context.Context, deps Deps, opts Options, handler *submission, selected engine.Branches, currentBranchName string) (*submitPlan, error) {
+func preparePlan(ctx context.Context, deps Deps, opts Options, handler *submission, selected engine.Branches, graph *engine.StackGraph) (*submitPlan, error) {
 	eng := deps.Engine
 	nativeStackMode := nativeStackSyncModeFor(deps.Config, opts)
 	// Validate and prepare branches
@@ -338,10 +326,21 @@ func preparePlan(ctx context.Context, deps Deps, opts Options, handler *submissi
 		}()
 	}
 
-	branches, err := handler.validateBranches(ctx, deps, selected.Names())
+	names := selected.Names()
+	refreshed, err := refreshPRInfo(ctx, deps, names)
 	if err != nil {
 		return nil, fmt.Errorf("validation failed: %w", err)
 	}
+	// Validation, native chain selection and revision planning share one
+	// topology. Neither a restack nor a metadata refresh may reuse old facts.
+	if opts.Restack || refreshed {
+		graph = eng.Graph(ctx, engine.SortStrategyAlphabetical)
+	}
+	branches, err := handler.validateBaseRevisions(ctx, names, eng, graph.Snapshot(), deps.Out)
+	if err != nil {
+		return nil, fmt.Errorf("validation failed: %w", err)
+	}
+	warnMergedOrClosedBranches(branches, eng, deps.Out)
 	branchObjs := engine.BranchesFromNames(eng, branches)
 	// Resolve native Stack chains from the final branch list. Submit validation
 	// can prune stale descendants, so resolving earlier could let a one-PR list
@@ -350,7 +349,7 @@ func preparePlan(ctx context.Context, deps Deps, opts Options, handler *submissi
 	var nativeStackPlan nativeStackSyncPlan
 	if nativeStackMode != nativeStackSyncDisabled {
 		var err error
-		nativeStackPlan, err = planNativeStackSync(ctx, deps.Config, eng, branchObjs)
+		nativeStackPlan, err = planNativeStackSync(deps.Config, graph, branchObjs)
 		if err != nil {
 			if nativeStackMode.IsExplicit() {
 				return nil, err
@@ -385,7 +384,7 @@ func preparePlan(ctx context.Context, deps Deps, opts Options, handler *submissi
 	emptyMap := eng.BatchIsBranchEmpty(ctx, branches)
 
 	// Prepare branches for submit (show planning phase with current indicator)
-	submissionInfos, err := prepareBranchesForSubmit(ctx, deps, branchObjs, opts, currentBranchName, remoteStatuses, emptyMap, handler)
+	submissionInfos, err := prepareBranchesForSubmit(ctx, deps, branchObjs, opts, graph.Snapshot(), remoteStatuses, emptyMap, handler)
 	if err != nil {
 		return nil, fmt.Errorf("failed to prepare branches: %w", err)
 	}
@@ -525,6 +524,9 @@ func (p *submitPlan) finalize(ctx context.Context, deps Deps, opts Options, hand
 	// content in one GraphQL query up front (instead of a GET per branch), then
 	// apply each footer/title update in parallel.
 	if opts.SubmitFooter {
+		// The earlier plan predates the PR writes. Newly assigned numbers
+		// must be visible to every footer in this batch.
+		navigation := pr.NewNavigation(ctx, deps.Engine, branches)
 		prContent := deps.PRSync.FetchContent(ctx, branches)
 		if opts.regenerate() {
 			overlaySentContent(prContent, p.infos)
@@ -534,7 +536,7 @@ func (p *submitPlan) finalize(ctx context.Context, deps Deps, opts Options, hand
 				BranchName: name,
 				Status:     StatusSyncing,
 			})
-			deps.PRSync.UpdateBranch(ctx, name, prContent)
+			deps.PRSync.UpdateBranch(ctx, name, prContent, navigation)
 			handler.OnEvent(BranchProgressEvent{
 				BranchName: name,
 				Status:     StatusDone,
@@ -562,39 +564,7 @@ func (p *submitPlan) finalize(ctx context.Context, deps Deps, opts Options, hand
 	return nil
 }
 
-// buildStackSnapshot captures the stack relationships and metadata that submit
-// adapters need for rendering.
-func buildStackSnapshot(
-	nav engine.StackNavigator,
-	branches []engine.Branch,
-	currentBranchName string,
-	trunkBranchName string,
-	fixedMap map[string]bool,
-	scopeMap map[string]string,
-	worktreeMap map[string]engine.WorktreePath,
-) StackSnapshot {
-	parentMap := make(map[string]string, len(branches))
-	branchNames := make([]string, len(branches))
-	for i, branch := range branches {
-		branchName := branch.Name()
-		branchNames[i] = branchName
-		parentMap[branchName] = resolveSubmitParent(nav, branch).Name()
-	}
-
-	return StackSnapshot{
-		Branches:      branchNames,
-		CurrentBranch: currentBranchName,
-		TrunkBranch:   trunkBranchName,
-		ParentMap:     parentMap,
-		FixedMap:      fixedMap,
-		ScopeMap:      scopeMap,
-		WorktreeMap:   worktreeMap,
-	}
-}
-
-// submitBranch creates or updates the PR for a single branch. The branch has
-// already been pushed as part of the batched push in Action; pushResults carries
-// that branch's push outcome.
+// submitBranch creates or updates one PR using its batched push outcome.
 func submitBranch(ctx context.Context, deps Deps, info Info, opts Options, handler Handler, pushResults map[string]error) (string, error) {
 	handler.OnEvent(BranchProgressEvent{
 		BranchName: info.BranchName,
@@ -1021,7 +991,7 @@ func pushMetadataRefs(ctx context.Context, deps Deps, branches engine.Branches) 
 	}
 
 	// Push stack metadata refs for any stacks that have branches being submitted
-	stackIDs := eng.GetStackIDsForBranches(branches)
+	stackIDs := eng.GetStackIDsForBranches(ctx, branches)
 	if len(stackIDs) > 0 {
 		if err := eng.PushStackMetadata(ctx, stackIDs); err != nil {
 			deps.Out.Debug("Failed to push stack metadata refs: %v", err)
@@ -1085,9 +1055,18 @@ func composeRegeneratedBodies(ctx context.Context, deps Deps, opts Options, info
 	if opts.SubmitFooter {
 		navOpts = deps.PRSync.Nav
 	}
+	var navigation *pr.Navigation
 	for _, info := range infos {
-		if info.Action == engine.SubmitActionUpdate && info.Metadata != nil {
-			info.Metadata.Body = pr.ComposeBody(ctx, info.Metadata.Body, info.BranchName, deps.Engine, navOpts)
+		if info.Action != engine.SubmitActionUpdate || info.Metadata == nil {
+			continue
 		}
+		if navOpts.Location != config.NavigationLocationBody {
+			info.Metadata.Body = pr.ComposeBodyWithoutFooter(info.Metadata.Body, info.BranchName, deps.Engine)
+			continue
+		}
+		if navigation == nil {
+			navigation = pr.NewNavigation(ctx, deps.Engine, infoNames(infos))
+		}
+		info.Metadata.Body = navigation.ComposeBody(info.Metadata.Body, info.BranchName, navOpts)
 	}
 }

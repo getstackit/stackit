@@ -483,24 +483,6 @@ func (h *NullHandler) PromptBranchDeletions(branches map[string]string, unpushed
 	return confirmed, nil
 }
 
-// stackRootResolver resolves the stack a branch belongs to.
-type stackRootResolver interface {
-	GetBranch(name string) engine.Branch
-	GetStackRootForBranch(branch engine.Branch) string
-}
-
 // dirtyAnchorSet is the set of stack-anchor branches whose worktrees have
 // uncommitted changes; sync skips every branch in those stacks.
 type dirtyAnchorSet map[string]bool
-
-// includes returns true if the branch belongs to a dirty worktree's stack.
-// A branch is in a dirty stack if its stack root (first ancestor whose parent is trunk)
-// matches the anchor branch of a dirty worktree.
-func (d dirtyAnchorSet) includes(eng stackRootResolver, branchName string) bool {
-	if len(d) == 0 {
-		return false
-	}
-	branch := eng.GetBranch(branchName)
-	stackRoot := eng.GetStackRootForBranch(branch)
-	return d[stackRoot]
-}

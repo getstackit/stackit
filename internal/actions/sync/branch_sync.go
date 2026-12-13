@@ -42,6 +42,10 @@ func syncStackBranches(ctx context.Context, deps Deps, dirtyAnchors dirtyAnchorS
 
 	// Pass 1: collect branches that are behind their remote, applying the same
 	// skip rules as before (trunk / untracked / locked / frozen / dirty stack).
+	var topology *engine.StackSnapshot
+	if len(dirtyAnchors) > 0 {
+		topology = eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+	}
 	var behind engine.Branches
 	for _, branch := range allBranches {
 		// Check for context cancellation
@@ -72,7 +76,7 @@ func syncStackBranches(ctx context.Context, deps Deps, dirtyAnchors dirtyAnchorS
 		}
 
 		// Skip branches in dirty stacks
-		if dirtyAnchors.includes(eng, branchName) {
+		if topology != nil && dirtyAnchors[topology.StackRoot(branchName)] {
 			continue
 		}
 

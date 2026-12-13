@@ -180,7 +180,7 @@ func PushParentsToGitHub(ctx context.Context, deps Deps, result *GitHubSyncResul
 	out := deps.Out
 	githubClient := deps.GitHub()
 
-	allBranches := eng.AllBranches()
+	topology := eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
 
 	type baseUpdate struct {
 		branchName      string
@@ -190,25 +190,25 @@ func PushParentsToGitHub(ctx context.Context, deps Deps, result *GitHubSyncResul
 	}
 
 	var pending []baseUpdate
-	for _, branch := range allBranches {
-		if branch.IsTrunk() {
+	for _, name := range topology.BranchNames() {
+		if name == topology.TrunkName() {
 			continue
 		}
 
 		// Skip branches in dirty stacks
-		if dirtyAnchors.includes(eng, branch.Name()) {
+		if dirtyAnchors[topology.StackRoot(name)] {
 			continue
 		}
 
 		// Get the PR info we just fetched from GitHub
-		prInfo, ok := result.PRInfos[branch.Name()]
+		prInfo, ok := result.PRInfos[name]
 		if !ok || prInfo == nil || prInfo.Number == 0 {
 			// No PR for this branch
 			continue
 		}
 
 		// Get local parent
-		localParentName := githubParentName(eng, branch)
+		localParentName := topology.PRBase(name)
 
 		if prInfo.Base == localParentName {
 			continue
@@ -224,7 +224,7 @@ func PushParentsToGitHub(ctx context.Context, deps Deps, result *GitHubSyncResul
 		}
 
 		pending = append(pending, baseUpdate{
-			branchName:      branch.Name(),
+			branchName:      name,
 			prNumber:        prInfo.Number,
 			oldBase:         prInfo.Base,
 			localParentName: localParentName,
@@ -261,23 +261,4 @@ func PushParentsToGitHub(ctx context.Context, deps Deps, result *GitHubSyncResul
 	return &ParentsToGitHubResult{
 		BranchesUpdated: updated,
 	}, nil
-}
-
-// githubParentName skips hidden worktree anchors: they are local bookkeeping
-// branches and can never be valid GitHub PR bases.
-func githubParentName(nav engine.StackNavigator, branch engine.Branch) string {
-	parent := branch.Parent()
-	visited := make(map[string]bool)
-	for parent != nil {
-		name := parent.Name()
-		if visited[name] {
-			break
-		}
-		visited[name] = true
-		if !parent.IsWorktreeAnchor() {
-			return name
-		}
-		parent = parent.Parent()
-	}
-	return nav.Trunk().Name()
 }

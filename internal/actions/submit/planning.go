@@ -15,7 +15,7 @@ import (
 // snapshot; otherwise it asks the engine for lazily batched status so create-only
 // dry runs do not read remote state. empty flags branches with no commits so
 // plan output can surface them.
-func prepareBranchesForSubmit(ctx context.Context, deps Deps, branches engine.Branches, opts Options, currentBranch string, remoteStatuses engine.BranchRemoteStatuses, empty map[string]bool, handler Handler) ([]Info, error) {
+func prepareBranchesForSubmit(ctx context.Context, deps Deps, branches engine.Branches, opts Options, topology *engine.StackSnapshot, remoteStatuses engine.BranchRemoteStatuses, empty map[string]bool, handler Handler) ([]Info, error) {
 	submissionInfos := make([]Info, 0, len(branches))
 	eng := deps.Engine
 
@@ -23,7 +23,7 @@ func prepareBranchesForSubmit(ctx context.Context, deps Deps, branches engine.Br
 	// and base SHAs below are map lookups, not a git rev-parse per branch.
 	revBranches := make(engine.Branches, 0, len(branches)*2)
 	for _, branch := range branches {
-		revBranches = append(revBranches, branch, resolveSubmitParent(eng, branch))
+		revBranches = append(revBranches, branch, eng.GetBranch(topology.PRBase(branch.Name())))
 	}
 	revisions := eng.BatchRevisions(ctx, revBranches)
 
@@ -74,7 +74,7 @@ func prepareBranchesForSubmit(ctx context.Context, deps Deps, branches engine.Br
 		status := statuses[branchName]
 
 		action, prNumber := effectiveSubmitAction(status)
-		isCurrent := branchName == currentBranch
+		isCurrent := branchName == topology.CurrentBranch()
 
 		if reason, skip := submissionSkipReason(status, action, opts); skip {
 			handler.OnEvent(BranchPlanEvent{
@@ -104,14 +104,15 @@ func prepareBranchesForSubmit(ctx context.Context, deps Deps, branches engine.Br
 			ConfigAssignees: opts.ConfigAssignees,
 		}
 
-		metadata, err := PreparePRMetadata(ctx, deps, branch, metadataOpts, current)
+		facts, _ := topology.Branch(branchName)
+		metadata, err := preparePRMetadata(ctx, deps, branch, metadataOpts, current, facts.Scope)
 		if err != nil {
 			return nil, fmt.Errorf("failed to prepare metadata for %s: %w", branchName, err)
 		}
 		prUpdates[branchName] = pendingPrInfo(branch, metadata)
 
 		// Get SHAs from the batched revisions resolved above.
-		parentBranchName := resolveSubmitParent(eng, branch).Name()
+		parentBranchName := topology.PRBase(branchName)
 		headSHA := revisions[branchName]
 		baseSHA := revisions[parentBranchName]
 
@@ -205,38 +206,13 @@ func confirmPrompt(infos []Info) string {
 	}
 }
 
-// getBranchesToSubmit returns the list of branches to submit based on options
-func getBranchesToSubmit(ctx context.Context, nav engine.StackNavigator, opts Options) ([]string, error) {
-	// Get branch scope
-	branchName, err := resolveBranchNameFromNav(ctx, nav, opts.Branch)
-	if err != nil {
-		return nil, err
+// Range visits each branch once in parent-first order.
+func getBranchesToSubmit(graph *engine.StackGraph, target engine.Branch, scope engine.StackRange) engine.Branches {
+	if !scope.RecursiveParents && !scope.IncludeCurrent && !scope.RecursiveChildren {
+		scope = engine.StackRangeDownstack(engine.IncludeCurrentBranch)
 	}
-
-	stackRange := opts.StackRange
-	// Default to downstack if StackRange is zero value (all fields false)
-	if !stackRange.RecursiveParents && !stackRange.IncludeCurrent && !stackRange.RecursiveChildren {
-		stackRange = engine.StackRangeDownstack(engine.IncludeCurrentBranch)
-	}
-	graph := nav.Graph(ctx, engine.SortStrategyAlphabetical)
-	stackBranches := graph.Range(nav.GetBranch(branchName), stackRange)
-	allBranches := stackBranches.Names()
-
-	// Remove duplicates, trunk, and worktree anchor branches (which are not submittable)
-	branches := []string{}
-	branchSet := make(map[string]bool)
-	for _, b := range allBranches {
-		branchObj := nav.GetBranch(b)
-		if !branchObj.IsTrunk() && !branchObj.IsWorktreeAnchor() && !branchSet[b] {
-			branches = append(branches, b)
-			branchSet[b] = true
-		}
-	}
-
-	return branches, nil
-}
-
-// resolveBranchNameFromNav resolves a branch name, defaulting to current branch if empty.
-func resolveBranchNameFromNav(ctx context.Context, nav engine.StackNavigator, branchName string) (string, error) {
-	return actions.ResolveBranchName(ctx, nav, branchName)
+	return graph.Range(target, scope).Filter(func(branch engine.Branch) bool {
+		facts, _ := graph.Snapshot().Branch(branch.Name())
+		return branch.Name() != graph.TrunkName() && !facts.IsWorktreeAnchor()
+	})
 }

@@ -1,11 +1,14 @@
 package sync
 
 import (
+	"context"
 	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/getstackit/stackit/internal/actions"
+	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
@@ -101,4 +104,62 @@ func TestCleanBranchesInteractiveDoesNotAutoDeleteUnpushedUtilityBranch(t *testi
 	require.Contains(t, handler.promptedBranches, "util-branch")
 	require.True(t, handler.promptedUnpushed["util-branch"])
 	require.True(t, s.Engine.GetBranch("util-branch").IsTracked())
+}
+
+type cleanupReads struct {
+	engine.Engine
+	snapshots, graphs, walks int
+}
+
+func (e *cleanupReads) StackSnapshot(ctx context.Context, strategy engine.SortStrategy) *engine.StackSnapshot {
+	e.snapshots++
+	return e.Engine.StackSnapshot(ctx, strategy)
+}
+
+func (e *cleanupReads) Graph(ctx context.Context, strategy engine.SortStrategy) *engine.StackGraph {
+	e.graphs++
+	return e.Engine.Graph(ctx, strategy)
+}
+
+func (e *cleanupReads) GetStackRootForBranch(branch engine.Branch) string {
+	e.walks++
+	return e.Engine.GetStackRootForBranch(branch)
+}
+
+func TestCleanupSnapshotLifetime(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithStack(map[string]string{
+		"a": "main", "b": "a", "child": "b", "sibling": "b", "other": "main",
+	})
+	s.Checkout("main").RunGit("merge", "b").Rebuild()
+	eng := &cleanupReads{Engine: s.Engine}
+	deps := DepsFrom(s.Context)
+	deps.Engine, deps.Cleanup.Engine = eng, eng
+	for i, name := range []string{"a", "b"} {
+		require.NoError(t, eng.UpsertPrInfo(ctx, eng.GetBranch(name), testhelpers.NewTestPrInfoMerged(git.PRNumber(i+1), "main")))
+	}
+	options := Options{Force: true}
+	preview, err := PlanDryRun(ctx, deps, options)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"a", "b"}, preview.Result().WouldClean)
+	require.ElementsMatch(t, []string{"child", "sibling"}, preview.Result().WouldRestack)
+	require.Equal(t, 1, eng.snapshots)
+	require.Zero(t, eng.graphs)
+
+	dirty, err := planCleanup(ctx, deps, &options, dirtyAnchorSet{"a": true}, nil)
+	require.NoError(t, err)
+	require.Empty(t, dirty.BranchesToDelete)
+	require.Zero(t, eng.walks)
+
+	plan, err := planCleanup(ctx, deps, &options, nil, nil)
+	require.NoError(t, err)
+	// A child moved while the user was confirming the deletion. Only its
+	// sibling should still be reparented by execution.
+	require.NoError(t, eng.SetParent(ctx, eng.GetBranch("child"), eng.GetBranch("other"), engine.DivergenceRecompute))
+	result, err := actions.ExecuteBranchDeletions(ctx, deps.Cleanup, plan, nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"sibling"}, result.BranchesWithNewParents)
+	require.Equal(t, "other", eng.GetBranch("child").ParentOrTrunk())
+	require.Equal(t, "main", eng.GetBranch("sibling").ParentOrTrunk())
 }

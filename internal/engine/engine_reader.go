@@ -246,7 +246,12 @@ func (e *engineImpl) SortBranchesTopologically(ctx context.Context, branches Bra
 		return branches
 	}
 
-	snapshot := e.StackSnapshot(ctx, SortStrategyAlphabetical)
+	return e.StackSnapshot(ctx, SortStrategyAlphabetical).SortBranchesTopologically(branches)
+}
+
+// SortBranchesTopologically returns a copy in depth order, breaking ties
+// alphabetically. Multiple groups can share the same depth index.
+func (snapshot *StackSnapshot) SortBranchesTopologically(branches Branches) Branches {
 	result := slices.Clone(branches)
 	slices.SortFunc(result, func(a, b Branch) int {
 		if c := cmp.Compare(snapshot.depth(a.Name()), snapshot.depth(b.Name())); c != 0 {

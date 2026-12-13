@@ -48,6 +48,7 @@ type snapshotNode struct {
 	children      BranchNames
 	componentRoot string
 	stackRoot     string
+	prBase        string
 	visit         visitState
 	active        bool
 }
@@ -143,6 +144,10 @@ func (s *StackSnapshot) indexBranch(b *snapshotNode) {
 	b.Depth = 0
 	b.Scope = b.ExplicitScope
 	parent := s.nodes[b.Parent]
+	b.prBase = b.Parent
+	if parent != nil && parent.IsWorktreeAnchor() {
+		b.prBase = parent.prBase
+	}
 	if parent == nil {
 		s.top = append(s.top, b.Name)
 		b.componentRoot = b.Name
@@ -207,6 +212,15 @@ func (s *StackSnapshot) parent(name string) string {
 		return b.Parent
 	}
 	return ""
+}
+
+// PRBase skips local worktree anchors. Preserve a missing parent name so a
+// caller can diagnose the broken edge instead of silently targeting trunk.
+func (s *StackSnapshot) PRBase(name string) string {
+	if b := s.nodes[name]; b != nil && b.prBase != "" {
+		return b.prBase
+	}
+	return s.trunk
 }
 
 // Generation identifies the branch list and metadata version within one

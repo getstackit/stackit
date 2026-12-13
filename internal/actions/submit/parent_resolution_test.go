@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
@@ -22,8 +23,8 @@ func TestResolveSubmitParentNameSkipsWorktreeAnchors(t *testing.T) {
 	err := s.Engine.SetBranchType(t.Context(), s.Engine.GetBranch("wt-anchor"), git.BranchTypeWorktreeAnchor)
 	require.NoError(t, err)
 
-	parent := resolveSubmitParent(s.Engine, s.Engine.GetBranch("feature"))
-	require.Equal(t, "main", parent.Name())
+	parent := s.Engine.StackSnapshot(t.Context(), engine.SortStrategyAlphabetical).PRBase("feature")
+	require.Equal(t, "main", parent)
 }
 
 func TestResolveSubmitParentNamePreservesNormalParents(t *testing.T) {
@@ -35,8 +36,8 @@ func TestResolveSubmitParentNamePreservesNormalParents(t *testing.T) {
 			"child":  "parent",
 		})
 
-	parent := resolveSubmitParent(s.Engine, s.Engine.GetBranch("child"))
-	require.Equal(t, "parent", parent.Name())
+	parent := s.Engine.StackSnapshot(t.Context(), engine.SortStrategyAlphabetical).PRBase("child")
+	require.Equal(t, "parent", parent)
 }
 
 func TestResolveSubmitParentNameSkipsNestedWorktreeAnchors(t *testing.T) {
@@ -56,6 +57,6 @@ func TestResolveSubmitParentNameSkipsNestedWorktreeAnchors(t *testing.T) {
 	err = s.Engine.SetBranchType(t.Context(), s.Engine.GetBranch("anchor2"), git.BranchTypeWorktreeAnchor)
 	require.NoError(t, err)
 
-	parent := resolveSubmitParent(s.Engine, s.Engine.GetBranch("feature"))
-	require.Equal(t, "main", parent.Name())
+	parent := s.Engine.StackSnapshot(t.Context(), engine.SortStrategyAlphabetical).PRBase("feature")
+	require.Equal(t, "main", parent)
 }

@@ -50,6 +50,10 @@ func BuildStackGraph(ctx context.Context, eng StackView, strategy SortStrategy, 
 	return &StackGraph{snapshot: s, lookup: eng}
 }
 
+// Snapshot returns the immutable topology backing this graph, including any
+// filtering applied at construction. Capture a new graph after mutations.
+func (g *StackGraph) Snapshot() *StackSnapshot { return g.snapshot }
+
 // Graph constructs a full StackGraph for the current engine state.
 func (e *engineImpl) Graph(ctx context.Context, strategy SortStrategy) *StackGraph {
 	return BuildStackGraph(ctx, e, strategy, nil)
@@ -153,14 +157,19 @@ func (g *StackGraph) DepthGroupsSeq() iter.Seq[DepthGroup] {
 // GetRelativeStack implementation: ancestors (oldest to nearest), current, then descendants.
 // Descendants are traversed depth-first using the graph's pre-sorted children.
 func (g *StackGraph) Range(branch Branch, rng StackRange) Branches {
-	start := branch.Name()
-	if g.snapshot.nodes[start] == nil {
+	return g.resolve(g.snapshot.Range(branch.Name(), rng))
+}
+
+// Range lists related branch names in parent-first order without resolving
+// live handles. Ancestors exclude trunk and descendants exclude siblings.
+func (s *StackSnapshot) Range(start string, rng StackRange) BranchNames {
+	if s.nodes[start] == nil {
 		return nil
 	}
 
 	var names BranchNames
 	if rng.RecursiveParents {
-		for p := g.snapshot.parent(start); p != "" && p != g.snapshot.trunk; p = g.snapshot.parent(p) {
+		for p := s.parent(start); p != "" && p != s.trunk; p = s.parent(p) {
 			names = append(names, p)
 		}
 		slices.Reverse(names)
@@ -169,9 +178,9 @@ func (g *StackGraph) Range(branch Branch, rng StackRange) Branches {
 		names = append(names, start)
 	}
 	if rng.RecursiveChildren {
-		names = append(names, g.snapshot.Subtree(start)[1:]...)
+		names = append(names, s.Subtree(start)[1:]...)
 	}
-	return g.resolve(names)
+	return names
 }
 
 // IsLeaf returns true if the branch has no children in the graph.

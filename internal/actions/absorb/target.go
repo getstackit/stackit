@@ -2,6 +2,7 @@ package absorb
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
@@ -14,7 +15,7 @@ type targetMatcher struct {
 	changes []map[string][]git.Hunk
 }
 
-func (m *targetMatcher) find(ctx context.Context, h git.Hunk) (string, int, error) {
+func (m *targetMatcher) find(ctx context.Context, h git.Hunk) (string, error) {
 	edits := h.Edits()
 	for i, commit := range m.commits {
 		if i == len(m.changes) {
@@ -22,11 +23,11 @@ func (m *targetMatcher) find(ctx context.Context, h git.Hunk) (string, int, erro
 			if len(commit.Parents) > 0 {
 				diff, err := m.eng.GetDiffBetween(ctx, git.RevRange{Base: commit.Parents[0], Head: commit.SHA})
 				if err != nil {
-					return "", -1, err
+					return "", err
 				}
 				hunks, err := git.ParseDiffOutput(diff)
 				if err != nil {
-					return "", -1, err
+					return "", err
 				}
 				for _, change := range hunks {
 					byPath[change.File] = append(byPath[change.File], change.Edits()...)
@@ -50,7 +51,7 @@ func (m *targetMatcher) find(ctx context.Context, h git.Hunk) (string, int, erro
 				}
 				if edit.OldStart < end || (edit.OldCount == 0 && edit.OldStart == end) {
 					if edit.OldStart < start || edit.OldStart+edit.OldCount > end {
-						return "", -1, nil
+						return "", nil
 					}
 					matches++
 					break
@@ -61,10 +62,51 @@ func (m *targetMatcher) find(ctx context.Context, h git.Hunk) (string, int, erro
 		}
 		if matches > 0 {
 			if matches != len(edits) {
-				return "", -1, nil
+				return "", nil
 			}
-			return commit.SHA, i, nil
+			return commit.SHA, nil
 		}
 	}
-	return "", -1, nil
+	return "", nil
+}
+
+// Destination is a branch tip eligible for manual assignment.
+type Destination struct {
+	Branch string
+	SHA    string
+}
+
+// Proposal holds the suggested commit, or the reason an edit stays staged.
+type Proposal struct {
+	Hunk   git.Hunk
+	SHA    string
+	Reason UnabsorbableReason
+}
+
+func (m *targetMatcher) propose(ctx context.Context, hunks []git.Hunk, explicit string) ([]Proposal, error) {
+	proposals := make([]Proposal, len(hunks))
+	for i, h := range hunks {
+		p := &proposals[i]
+		p.Hunk = h
+		switch {
+		case h.Binary:
+			p.Reason = ReasonBinary
+		case h.IsDeletedFile:
+			p.Reason = ReasonDeletedFile
+		case explicit != "":
+			p.SHA = explicit
+		case h.IsNewFile:
+			p.Reason = ReasonNewFile
+		default:
+			sha, err := m.find(ctx, h)
+			if err != nil {
+				return nil, fmt.Errorf("matching %s: %w", h.File, err)
+			}
+			p.SHA = sha
+			if sha == "" {
+				p.Reason = ReasonCommutesWithAll
+			}
+		}
+	}
+	return proposals, nil
 }

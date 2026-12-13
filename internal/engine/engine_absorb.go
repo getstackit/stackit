@@ -135,27 +135,7 @@ func (e *engineImpl) applyHunksForCommit(ctx context.Context, commitSHA string, 
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	patchFile := filepath.Join(tmpDir, "hunks.patch")
-	var patchContent strings.Builder
-	hunksByFile := make(map[string][]git.Hunk)
-	for _, hunk := range hunks {
-		hunksByFile[hunk.File] = append(hunksByFile[hunk.File], hunk)
-	}
-	for file, fileHunks := range hunksByFile {
-		fmt.Fprintf(&patchContent, "diff --git a/%s b/%s\n", file, file)
-		// Include index line if available (needed for --3way merge)
-		if len(fileHunks) > 0 && fileHunks[0].IndexLine != "" {
-			patchContent.WriteString(fileHunks[0].IndexLine + "\n")
-		}
-		fmt.Fprintf(&patchContent, "--- a/%s\n", file)
-		fmt.Fprintf(&patchContent, "+++ b/%s\n", file)
-		for _, hunk := range fileHunks {
-			patchContent.WriteString(hunk.Content)
-			if !strings.HasSuffix(hunk.Content, "\n") {
-				patchContent.WriteString("\n")
-			}
-		}
-	}
-	if err := os.WriteFile(patchFile, []byte(patchContent.String()), 0600); err != nil {
+	if err := os.WriteFile(patchFile, []byte(git.Hunks(hunks).Patch()), 0600); err != nil {
 		return fmt.Errorf("failed to write hunks patch: %w", err)
 	}
 

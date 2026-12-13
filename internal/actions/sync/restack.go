@@ -95,7 +95,7 @@ func restackBranches(ctx context.Context, deps Deps, branchesToRestack []string,
 	summary.ConflictBranches = append(summary.ConflictBranches, outcome.Summary.Conflicts...)
 	summary.BranchesBlocked += len(outcome.Summary.Blocked)
 	for _, held := range outcome.Summary.Held {
-		summary.recordHold(held.Branch)
+		summary.recordHold(held.Branch, held.Reason)
 	}
 	deps.Log.Info("restack branches completed durationMs=%d branchCount=%d", time.Since(restackStart).Milliseconds(), len(sortedBranches))
 

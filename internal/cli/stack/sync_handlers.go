@@ -556,7 +556,7 @@ func formatSyncSummary(summary syncAction.Summary, indent string) string {
 			lines = append(lines, indent+"Compare "+issue.Branch+" with its remote before reconciling changes")
 		}
 	}
-	return common.WithResolveHints(strings.Join(lines, "\n"), summary.ConflictBranches, indent)
+	return common.WithResolveHints(strings.Join(lines, "\n")+common.WorktreeHints(summary.WorktreeHolds, "st sync", indent), summary.ConflictBranches, indent)
 }
 
 // OnRestackActivity reports checks before the engine applies validated results.
@@ -582,8 +582,8 @@ func (h *InteractiveSyncHandler) OnRestackStart(branchCount int) {
 	// Update model with total ops and start restack phase
 	h.runner.Send(syncComponent.ProgressTickMsg{Completed: 0, Total: branchCount})
 	h.runner.Send(syncComponent.PhaseStartMsg{
-		Phase:   syncComponent.Phase(syncAction.PhaseRestack),
-		Message: phaseMessages[syncAction.PhaseRestack],
+		Phase: syncComponent.Phase(syncAction.PhaseRestack),
+		// The standalone command has already printed its scope.
 	})
 }
 
@@ -806,7 +806,7 @@ func (h *InteractiveSyncHandler) PromptBranchDeletions(branches map[string]strin
 
 // formatRestackSummary formats the restack summary
 func (h *InteractiveSyncHandler) formatRestackSummary(summary actions.RestackSummary) string {
-	return common.FormatRestackOutcome(summary, h.restackUpToDate, "   ")
+	return common.FormatRestackOutcome(summary, h.restackUpToDate, "  ")
 }
 
 // formatSyncSummaryParts returns the sync summary parts, shared between

@@ -132,7 +132,7 @@ func (r RestackWorktreeHoldReport) Filter(eng engine.Engine, branches engine.Bra
 	kept := branches.Filter(func(branch engine.Branch) bool {
 		hold, ok := r.holdFor(branch.Name(), eng.GetStackRootForBranch(branch))
 		if ok {
-			held = append(held, RestackHeldInfo{Branch: branch.Name(), Reason: hold.heldBy()})
+			held = append(held, RestackHeldInfo{Branch: branch.Name(), Reason: hold.HeldBy()})
 		}
 		return !ok
 	})
@@ -185,9 +185,9 @@ func (h RestackWorktreeHold) Warning() string {
 	}
 }
 
-// heldBy renders the hold as the per-branch reason carried in restack results
+// HeldBy renders the hold as the per-branch reason carried in restack results
 // (the same "worktree <path> …" shape sync and the engine report).
-func (h RestackWorktreeHold) heldBy() string {
+func (h RestackWorktreeHold) HeldBy() string {
 	var reason string
 	switch h.Reason {
 	case restackWorktreeHoldReasonRebase:

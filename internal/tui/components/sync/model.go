@@ -209,7 +209,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.CurrentPhase = msg.Phase
 		m.CurrentDetail = ""
 		m.phaseHeaders[msg.Phase] = msg.Message
-		m.headers.Start(msg.Phase)
+		if msg.Message != "" {
+			m.headers.Start(msg.Phase)
+		}
 		return m, nil
 
 	case PhaseCompleteMsg:

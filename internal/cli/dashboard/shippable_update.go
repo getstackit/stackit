@@ -517,32 +517,8 @@ func (m *shippableModel) startSubmit() (tea.Model, tea.Cmd) {
 			Restack:    true, // Restack before submitting
 		}
 
-		submitted := 0
-		handler := &dashboardSubmitHandler{onSubmit: func() { submitted++ }}
 		quietCtx := m.quietCtx()
-		if err := submit.Action(quietCtx.Context, common.SubmitDeps(quietCtx), opts, handler); err != nil {
-			return submitCompleteMsg{err: err}
-		}
-
-		return submitCompleteMsg{submitted: submitted}
+		result, err := submit.Run(quietCtx.Context, common.SubmitDeps(quietCtx), opts, nil)
+		return submitCompleteMsg{submitted: len(result.Submitted()), err: err}
 	}
-}
-
-// dashboardSubmitHandler is a minimal handler for submit events in the dashboard.
-type dashboardSubmitHandler struct {
-	onSubmit func()
-}
-
-func (h *dashboardSubmitHandler) OnEvent(event submit.Event) {
-	if e, ok := event.(submit.BranchProgressEvent); ok && e.Status == submit.StatusDone {
-		h.onSubmit()
-	}
-}
-
-func (h *dashboardSubmitHandler) Confirm(_ string, defaultYes bool) (bool, error) {
-	return defaultYes, nil
-}
-
-func (h *dashboardSubmitHandler) IsInteractive() bool {
-	return false
 }

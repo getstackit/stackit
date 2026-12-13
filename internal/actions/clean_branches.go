@@ -154,6 +154,26 @@ func PlanBranchDeletions(ctx context.Context, deps CleanBranchesDeps, opts Clean
 // The branchesToDelete parameter allows filtering which branches from the plan to actually delete.
 // If nil, all planned branches are deleted.
 func ExecuteBranchDeletions(ctx context.Context, deps CleanBranchesDeps, plannedDeletion *BranchDeletionPlan, branchesToDelete map[string]bool) (*CleanBranchesResult, error) {
+	result, deleted, moves := resolveDeletions(ctx, deps, plannedDeletion, branchesToDelete, removeWorktreeIfCheckedOut)
+	if err := applyReparentMoves(ctx, deps, moves, deleted); err != nil {
+		return nil, err
+	}
+	if err := executeDeletions(ctx, deps, deleted); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// PreviewBranchDeletions consumes the plan using read-only checkout checks.
+// A veto holds its ancestors just as it does when freeing real checkouts.
+func PreviewBranchDeletions(ctx context.Context, deps CleanBranchesDeps, plan *BranchDeletionPlan, selected map[string]bool) *CleanBranchesResult {
+	result, _, _ := resolveDeletions(ctx, deps, plan, selected, inspectDeletionCheckout)
+	return result
+}
+
+type checkDeletionCheckout func(context.Context, string, git.WorktreeList, engine.Engine, output.Output) (engine.WorktreePath, error)
+
+func resolveDeletions(ctx context.Context, deps CleanBranchesDeps, plannedDeletion *BranchDeletionPlan, branchesToDelete map[string]bool, check checkDeletionCheckout) (*CleanBranchesResult, []string, []plannedReparentMove) {
 	plan := plannedDeletion.plan
 	branchesWithNewParents := plannedDeletion.BranchesWithNewParents
 	reparentMoves := plannedDeletion.reparentMoves
@@ -183,7 +203,7 @@ func ExecuteBranchDeletions(ctx context.Context, deps CleanBranchesDeps, planned
 	// Selection consumes the plan. A checkout can veto a deletion and block
 	// its ancestors, so resolve the whole batch before moving any children.
 	candidates := maps.Clone(plan.branches)
-	deleted, skippedCheckedOut := prepareDeletions(ctx, deps, plan)
+	deleted, skippedCheckedOut := prepareDeletions(ctx, deps, plan, check)
 	var blocked []string
 	deletedBranches := make(map[string]string, len(deleted))
 	for _, name := range deleted {
@@ -199,13 +219,6 @@ func ExecuteBranchDeletions(ctx context.Context, deps CleanBranchesDeps, planned
 		_, branchesWithNewParents, reparentMoves = buildDeletionPlan(ctx, deps, selected)
 	}
 
-	if err := applyReparentMoves(ctx, deps, reparentMoves, deleted); err != nil {
-		return nil, err
-	}
-	if err := executeDeletions(ctx, deps, deleted); err != nil {
-		return nil, err
-	}
-
 	return &CleanBranchesResult{
 		DeletedBranches:        deletedBranches,
 		BranchesWithNewParents: branchesWithNewParents,
@@ -213,7 +226,7 @@ func ExecuteBranchDeletions(ctx context.Context, deps CleanBranchesDeps, planned
 		SkippedInWorktree:      plannedDeletion.SkippedInWorktree,
 		SkippedCheckedOut:      skippedCheckedOut,
 		BlockedDeletions:       blocked,
-	}, nil
+	}, deleted, reparentMoves
 }
 
 // identifyBranchesToDelete pre-calculates deletion status for all tracked branches.
@@ -384,7 +397,7 @@ var errMainWorktreeCheckout = errors.New("checked out in the main working tree")
 
 // prepareDeletions frees linked worktrees and selects a children-first batch.
 // The second result lists branches held by the main working tree.
-func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletionPlan) ([]string, []string) {
+func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletionPlan, check checkDeletionCheckout) ([]string, []string) {
 	if len(plan.branches) == 0 {
 		return nil, nil
 	}
@@ -410,7 +423,7 @@ func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletio
 	worktreesFailed := 0
 	var skippedCheckedOut []string
 	branchNames := selectBranchesForDeletion(plan, func(name string) bool {
-		removed, removeErr := removeWorktreeIfCheckedOut(c, name, worktrees, eng, out)
+		removed, removeErr := check(c, name, worktrees, eng, out)
 		switch {
 		case errors.Is(removeErr, errMainWorktreeCheckout):
 			// Drop just this branch. Keeping it would fail the atomic ref
@@ -644,16 +657,8 @@ func reparented(moves []plannedReparentMove) []ReparentedBranch {
 	return result
 }
 
-// removeWorktreeIfCheckedOut removes the worktree if the branch is checked out in one.
-// Returns the worktree path that was removed (or empty string if none), and any error.
-//
-// The caller passes a precomputed WorktreeList so we don't re-invoke
-// `git worktree list` per branch when cleaning a batch.
-//
-// Error handling strategy:
-//   - Errors when *removing* a worktree are returned because they indicate a real problem
-//     that would prevent the branch from being deleted cleanly.
-func removeWorktreeIfCheckedOut(ctx context.Context, branchName string, worktrees git.WorktreeList, eng engine.Engine, out output.Output) (engine.WorktreePath, error) {
+// deletionCheckout returns the linked checkout which would need to be removed.
+func deletionCheckout(branchName string, worktrees git.WorktreeList, eng engine.Engine, out output.Output) (engine.WorktreePath, error) {
 	worktreePath := worktrees.PathForBranch(branchName)
 	if worktreePath == "" {
 		return "", nil // Branch not in any worktree
@@ -680,6 +685,29 @@ func removeWorktreeIfCheckedOut(ctx context.Context, branchName string, worktree
 		return "", errMainWorktreeCheckout
 	}
 
+	return worktreePath, nil
+}
+
+func inspectDeletionCheckout(ctx context.Context, name string, worktrees git.WorktreeList, eng engine.Engine, out output.Output) (engine.WorktreePath, error) {
+	path, err := deletionCheckout(name, worktrees, eng, out)
+	if err != nil || path == "" {
+		return "", err
+	}
+	dirty, err := eng.WorktreeHasUncommittedChanges(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	if dirty {
+		return "", fmt.Errorf("worktree %s has uncommitted changes", path)
+	}
+	return "", nil
+}
+
+func removeWorktreeIfCheckedOut(ctx context.Context, branchName string, worktrees git.WorktreeList, eng engine.Engine, out output.Output) (engine.WorktreePath, error) {
+	worktreePath, err := deletionCheckout(branchName, worktrees, eng, out)
+	if err != nil || worktreePath == "" {
+		return "", err
+	}
 	out.Debug("Removing worktree at %s for branch %s", worktreePath, branchName)
 
 	if err := eng.RemoveWorktree(ctx, worktreePath); err != nil {

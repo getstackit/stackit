@@ -33,6 +33,7 @@ type Options struct {
 	All          bool
 	Force        bool
 	Restack      bool // Explicitly restack the full current stack (opt-in)
+	AllStacks    bool // Expand --restack across independent stacks
 	NoRestack    bool // Skip all restacking entirely
 	DryRun       bool
 	RestackScope []string // When non-nil, only restack these branches (skip current-branch expansion)
@@ -222,8 +223,6 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) (err 
 		}
 	}
 
-	branchesToRestack := []string{}
-
 	// Process remote metadata (sequential - depends on fetch)
 	if err := processRemoteMetadata(ctx, deps, &opts, handler); err != nil {
 		return err
@@ -260,29 +259,8 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) (err 
 		out.Warn("Stack metadata cleanup: %s", errMsg)
 	}
 
-	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-
-	// Add branches with new parents to restack list (skip dirty stacks)
-	for _, branchName := range cleanResult.BranchesWithNewParents {
-		if dirtyAnchors.includes(eng, branchName) {
-			continue
-		}
-		branch := eng.GetBranch(branchName)
-		upstack := graph.Range(branch, engine.StackRange{
-			RecursiveChildren: true,
-		})
-		for _, b := range upstack {
-			branchesToRestack = append(branchesToRestack, b.Name())
-		}
-		branchesToRestack = append(branchesToRestack, branchName)
-	}
-
-	// Phase 4: Restack branches
-	// --no-restack: skip all restacking
-	// --restack: expand to full current stack (old default behavior)
-	// default (neither flag): only restack reparented branches
-	if opts.NoRestack {
-		// Check if everything was up to date
+	// Resolve scope after cleanup, against the actual surviving topology.
+	if opts.NoRestack || (!opts.Restack && opts.RestackScope == nil && len(cleanResult.BranchesWithNewParents) == 0) {
 		if !summary.HasChanges() {
 			summary.UpToDate = true
 		}
@@ -290,20 +268,9 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) (err 
 		return nil
 	}
 
-	expandScope := opts.Restack
-
-	// Skip restack phase entirely if no branches need restacking and not expanding
-	if !expandScope && len(branchesToRestack) == 0 && opts.RestackScope == nil {
-		if !summary.HasChanges() {
-			summary.UpToDate = true
-		}
-		complete()
-		return nil
-	}
-
-	handler.EmitEvent(Event{Phase: PhaseRestack, Type: EventStarted})
-
-	outcome, err := restackBranches(ctx, deps, branchesToRestack, opts.RestackScope, expandScope, dirtyAnchors, cleanResult.BlockedDeletions, handler, summary)
+	snapshot := eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+	names := restackCandidates(snapshot, opts, dirtyAnchors, cleanResult)
+	outcome, err := restackBranches(ctx, deps, engine.BranchesFromNames(eng, names), handler, summary)
 	if outcome.EnteredConflictWorkflow {
 		// The user chose to resolve a conflict now; sync hands off to the
 		// conflict workflow and does not report a finished summary.

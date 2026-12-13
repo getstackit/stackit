@@ -5,4 +5,4 @@ Would restack:
   feat-ui on feat-api
 
 Summary: would restack 2
-Run stackit sync to apply.
+Run stackit sync --restack to apply.

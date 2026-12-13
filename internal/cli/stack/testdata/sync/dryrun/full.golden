@@ -14,4 +14,4 @@ Skipped (worktree has uncommitted changes):
   feat-wip
 
 Summary: would pull trunk, delete 1, restack 2, skip 1 stack
-Run stackit sync to apply.
+Run stackit sync --restack to apply.

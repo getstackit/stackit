@@ -23,6 +23,7 @@ func NewSyncCmd() *cobra.Command {
 	var (
 		all        bool
 		force      bool
+		allStacks  bool
 		restack    bool
 		noRestack  bool
 		dryRun     bool
@@ -39,6 +40,9 @@ If trunk cannot be fast-forwarded to match remote, overwrites trunk with the rem
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Validate --json requires --dry-run
+			if allStacks && !restack {
+				return errors.New("--all-stacks requires --restack")
+			}
 			if jsonOutput && !dryRun {
 				return errors.New("--json requires --dry-run")
 			}
@@ -48,6 +52,7 @@ If trunk cannot be fast-forwarded to match remote, overwrites trunk with the rem
 					All:       all,
 					Force:     force,
 					Restack:   restack,
+					AllStacks: allStacks,
 					NoRestack: noRestack,
 					DryRun:    dryRun,
 				}
@@ -58,8 +63,11 @@ If trunk cannot be fast-forwarded to match remote, overwrites trunk with the rem
 				// or pushed to GitHub. This is the whole contract of --dry-run.
 				if dryRun {
 					remoteCtx, cancelRemote := ctx.RemoteOperationContext()
-					plan := sync.PlanDryRun(remoteCtx, ctx.Engine, sync.PlanRequest{Restack: restack})
+					plan, err := sync.PlanDryRun(remoteCtx, common.SyncDeps(ctx), opts)
 					cancelRemote()
+					if err != nil {
+						return err
+					}
 					if jsonOutput {
 						return renderSyncDryRunJSON(ctx.Output, plan.Result())
 					}
@@ -93,10 +101,12 @@ If trunk cannot be fast-forwarded to match remote, overwrites trunk with the rem
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "Sync branches across all configured trunks")
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "Don't prompt for confirmation before overwriting or deleting a branch")
 	cmd.Flags().BoolVar(&restack, "restack", false, "Restack all branches in the current stack")
+	cmd.Flags().BoolVar(&allStacks, "all-stacks", false, "Expand --restack across all stacks on the current trunk")
 	cmd.Flags().BoolVar(&noRestack, "no-restack", false, "Skip restacking branches entirely")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview what sync would do without making any changes")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output in JSON format (requires --dry-run)")
 
+	cmd.MarkFlagsMutuallyExclusive("restack", "no-restack")
 	return cmd
 }
 
@@ -182,10 +192,16 @@ func renderSyncDryRunText(out output.Output, plan sync.DryRunPlan) {
 	if summary := dryRunSummaryLine(plan); summary != "" {
 		out.Info("Summary: %s", summary)
 	}
-	if !plan.RestackRequested {
-		out.Info("%s", style.ColorDim("Restacking is previewed only with --restack."))
+	apply := "stackit sync"
+	if plan.RestackRequested {
+		apply += " --restack"
+		if plan.AllStacks {
+			apply += " --all-stacks"
+		}
+	} else if plan.NoRestack {
+		apply += " --no-restack"
 	}
-	out.Info("Run %s to apply.", style.ColorCyan("stackit sync"))
+	out.Info("Run %s to apply.", style.ColorCyan(apply))
 }
 
 // dryRunSummaryLine renders the one-line "would …" tally that mirrors the live

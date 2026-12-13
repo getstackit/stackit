@@ -58,7 +58,7 @@ func TestRetryRewrittenToSameContent(t *testing.T) {
 		"retry-fails":       git.ErrStaleRemoteInfo,
 		"someone-else":      git.ErrStaleRemoteInfo,
 	}
-	handler := NewJSONHandler()
+	handler := newSubmission(nil)
 
 	retryRewrittenToSameContent(t.Context(), Deps{Engine: eng, Out: output.NewNullOutput()}, "origin", results, git.PushOptions{}, handler)
 
@@ -71,8 +71,8 @@ func TestRetryRewrittenToSameContent(t *testing.T) {
 	require.ErrorIs(t, results["someone-else"], git.ErrStaleRemoteInfo, "a real content change must still be refused")
 	require.NoError(t, results["pushed"])
 
-	require.Len(t, handler.Result.Branches, 1, "only a successful retry is reported")
-	branch := handler.Result.Branches[0]
+	require.Len(t, handler.result.Branches, 1, "only a successful retry is reported")
+	branch := handler.result.Branches[0]
 	require.Equal(t, "rebased-by-github", branch.Branch)
 	require.Len(t, branch.Warnings, 1)
 	require.Contains(t, branch.Warnings[0], "rewritten with identical content")

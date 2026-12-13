@@ -11,6 +11,7 @@ import (
 type Progress struct {
 	Branch              string               // the branch being processed
 	Result              engine.RestackResult // Done, Unneeded, Conflict, or Blocked
+	BlockedByError      bool                 // stopped by an error outside the conflict workflow
 	NewRev              string               // new revision if restacked (empty otherwise)
 	RerereResolvedCount int                  // number of rebase continuations handled by git rerere
 	Conflict            bool                 // true if this is a conflict

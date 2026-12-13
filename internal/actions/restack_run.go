@@ -153,6 +153,9 @@ func runRestack(ctx context.Context, deps RestackDeps, req RestackRequest, handl
 			newWorktreeEngine = engine.NewEngineForWorktree
 		}
 		err := restackGroupsParallel(ctx, deps, req.Jobs, groups, tally, activity, newWorktreeEngine)
+		if err != nil {
+			tally.blockUnreported(groups)
+		}
 		summary := tally.result()
 		deps.Log.Info("restack completed (parallel) restacked=%v conflicts=%v blocked=%v", summary.Restacked, len(summary.Conflicts), len(summary.Blocked))
 		return RestackOutcome{Summary: summary}, true, err
@@ -169,6 +172,9 @@ func runRestack(ctx context.Context, deps RestackDeps, req RestackRequest, handl
 			tally.record(p)
 		}
 		if err := restackWithPlan(ctx, deps, group.sortedBranches, group.enginePlan, progress, mode, activity); err != nil {
+			if !errors.Is(err, stackErrors.ErrConflictWorkflow) && !errors.Is(err, stackErrors.ErrCanceled) {
+				tally.blockUnreported(groups)
+			}
 			return RestackOutcome{Summary: tally.result()}, true, err
 		}
 	}
@@ -259,22 +265,6 @@ func restackGroupsParallel(
 	// Snapshot the parent engine state once — each worktree engine gets a copy.
 	snapshot := eng.SnapshotForWorktree()
 
-	// recordGroupFailure attributes every branch in a failed group to the
-	// handler as a conflict so the final summary reflects what the worker did
-	// not process. Without this a worktree/engine setup failure silently shows
-	// "skipped=0" while an entire stack failed to start.
-	recordGroupFailure := func(group restackPlannedGroup, err error) error {
-		for _, b := range group.sortedBranches {
-			tally.record(restack.Progress{
-				Branch:    b.Name(),
-				Result:    engine.RestackConflict,
-				Conflict:  true,
-				StackRoot: group.rootBranch,
-			})
-		}
-		return err
-	}
-
 	err := workpool.RunAll(groups, numJobs, func(group restackPlannedGroup) error {
 		// Create a temporary worktree for this group. PruneSkip because we
 		// pruned once above and don't want N workers racing on prune.
@@ -282,7 +272,7 @@ func restackGroupsParallel(
 		if err != nil {
 			wrappedErr := fmt.Errorf("stack %s: create worktree: %w", group.rootBranch, err)
 			deps.Log.Warn("failed to create worktree for parallel restack: %v", wrappedErr)
-			return recordGroupFailure(group, wrappedErr)
+			return wrappedErr
 		}
 		defer cleanup()
 
@@ -294,7 +284,7 @@ func restackGroupsParallel(
 		if err != nil {
 			wrappedErr := fmt.Errorf("stack %s: create worktree engine: %w", group.rootBranch, err)
 			deps.Log.Warn("failed to create worktree engine: %v", wrappedErr)
-			return recordGroupFailure(group, wrappedErr)
+			return wrappedErr
 		}
 
 		// Copy the deps, swapping in the worktree engine and root.
@@ -311,8 +301,6 @@ func restackGroupsParallel(
 		// Parallel mode always reports conflicts via callback: the interactive conflict
 		// workflow writes rebase state into the worktree, which defer cleanup() tears
 		// down, so entering it would silently destroy what the user needs to resolve.
-		// Per-branch outcomes reach the tally through the callback before any
-		// error surfaces, so only the error itself needs recording.
 		if err := restackWithPlan(ctx, wtDeps, group.sortedBranches, nil, progress, restack.ConflictContinue, activity); err != nil {
 			wrappedErr := fmt.Errorf("stack %s: %w", group.rootBranch, err)
 			deps.Log.Warn("parallel restack group failed: %v", wrappedErr)

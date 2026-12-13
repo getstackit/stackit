@@ -30,16 +30,20 @@ func NewSubmitHandler(reg *registry.Registry) *SubmitHandler {
 }
 
 type submitResponse struct {
-	Success  bool           `json:"success"`
-	Message  string         `json:"message"`
-	Branches []branchResult `json:"branches,omitempty"`
+	Success          bool                     `json:"success"`
+	Message          string                   `json:"message"`
+	Outcome          submit.CompletionOutcome `json:"outcome"`
+	GitHubStackSkips []string                 `json:"githubStackSkips,omitempty"`
+	Branches         []branchResult           `json:"branches,omitempty"`
 }
 
 type branchResult struct {
-	Name   string `json:"name"`
-	Status string `json:"status"`
-	URL    string `json:"url,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Name       string   `json:"name"`
+	Status     string   `json:"status"`
+	URL        string   `json:"url,omitempty"`
+	Error      string   `json:"error,omitempty"`
+	Warnings   []string `json:"warnings,omitempty"`
+	SkipReason string   `json:"skipReason,omitempty"`
 }
 
 // ServeHTTP handles the submit request.
@@ -108,55 +112,30 @@ func (h *SubmitHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		StackRange: engine.StackRangeUpstack(engine.IncludeCurrentBranch),
 	}
 
-	handler := submit.NewChannelHandler(64)
-	var branches []branchResult
-	var completionMsg string
-	var success bool
-
-	done := make(chan error, 1)
-	go func() {
-		err := submit.Action(ctx.Context, deps, opts, handler)
-		handler.Close()
-		done <- err
-	}()
-
-	for event := range handler.Events() {
-		switch e := event.(type) {
-		case submit.BranchProgressEvent:
-			br := branchResult{
-				Name:   e.BranchName,
-				Status: string(e.Status),
-				URL:    e.URL,
-			}
-			if e.Error != nil {
-				br.Error = e.Error.Error()
-			}
-			branches = append(branches, br)
-		case submit.CompletionEvent:
-			success = e.Success()
-			completionMsg = e.Message
-		}
-	}
-
-	if err := <-done; err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		if encErr := json.NewEncoder(w).Encode(submitResponse{
-			Success:  false,
-			Message:  err.Error(),
-			Branches: branches,
-		}); encErr != nil {
-			http.Error(w, encErr.Error(), http.StatusInternalServerError)
-		}
-		return
-	}
-
+	result, err := submit.Run(ctx.Context, deps, opts, nil)
+	response := submitResponseFrom(result)
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(submitResponse{
-		Success:  success,
-		Message:  completionMsg,
-		Branches: branches,
-	}); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
 	}
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		slog.Warn("writing submit response", "error", err)
+	}
+}
+
+func submitResponseFrom(result submit.Result) submitResponse {
+	response := submitResponse{
+		Success: result.Success(), Message: result.Message,
+		Outcome: result.Outcome, GitHubStackSkips: result.GitHubStackSkips,
+	}
+	if result.Error != "" {
+		response.Message = result.Error
+	}
+	for _, b := range result.Branches {
+		response.Branches = append(response.Branches, branchResult{
+			Name: b.Branch, Status: b.Status, URL: b.URL,
+			Error: b.Error, Warnings: b.Warnings, SkipReason: b.SkipReason,
+		})
+	}
+	return response
 }

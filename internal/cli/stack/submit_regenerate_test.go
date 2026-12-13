@@ -18,7 +18,7 @@ func TestSubmitRegeneratePreview(t *testing.T) {
 	for _, command := range []string{"submit", "ss"} {
 		output, err := s.RunCliAndGetOutput(command, "--regenerate", "--no-edit", "--dry-run", "--json")
 		require.NoError(t, err, output)
-		var result submit.JSONResult
+		var result submit.Result
 		require.NoError(t, json.Unmarshal([]byte(output), &result))
 		require.Equal(t, submit.OutcomeDryRun, result.Outcome)
 		require.Len(t, result.Branches, 1)

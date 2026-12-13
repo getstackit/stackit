@@ -136,6 +136,19 @@ paths:
       responses:
         "200":
           description: Submit result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitResponse"
+        "500":
+          description: Submission failed. Completed PRs are included when available.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitResponse"
+            text/plain:
+              schema:
+                type: string
         "404":
           description: Stack not found.
         "405":
@@ -293,6 +306,32 @@ components:
       schema:
         type: string
   schemas:
+    SubmitResponse:
+      type: object
+      required: [success, message, outcome]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        outcome:
+          type: string
+          enum: [complete, up-to-date, dry-run, canceled, nothing-to-submit, on-trunk, failed]
+        githubStackSkips:
+          type: array
+          items: { type: string }
+        branches:
+          type: array
+          items:
+            type: object
+            required: [name, status]
+            properties:
+              name: { type: string }
+              status: { type: string, enum: [pending, done, error, skipped] }
+              url: { type: string }
+              error: { type: string }
+              skipReason: { type: string }
+              warnings:
+                type: array
+                items: { type: string }
     ViewResponse:
       type: object
       required: [repo, stacks]

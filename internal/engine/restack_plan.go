@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/getstackit/stackit/internal/git"
 )
@@ -9,6 +10,8 @@ import (
 // PlanRestack builds the rebase specs and branch decisions for a restack.
 // Branches that are locked or provably up to date are reported in
 // PlannedResults so callers can skip validation worktrees for them.
+// Every requested branch gets a decision. A failed inspection invalidates
+// the whole plan because later branches may depend on the missing decision.
 func (e *engineImpl) PlanRestack(ctx context.Context, branches Branches) (*RestackPlan, error) {
 	plan := &RestackPlan{
 		Specs:          make([]RebaseSpec, 0, len(branches)),
@@ -63,9 +66,12 @@ func (e *engineImpl) PlanRestack(ctx context.Context, branches Branches) (*Resta
 		remoteRevisions: remoteRevs, landed: landed,
 	}
 	for _, branch := range branches {
-		item, ok := planner.branch(ctx, branch)
-		if !ok {
-			continue
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		item, err := planner.branch(ctx, branch)
+		if err != nil {
+			return nil, fmt.Errorf("cannot plan restack for %s: %w", branch.Name(), err)
 		}
 		planner.add(ctx, item)
 	}
@@ -119,7 +125,7 @@ func (p *restackPlanner) add(ctx context.Context, item RestackPlanItem) {
 		if parentItem, ok := p.plan.Items[item.NewParent]; ok && parentItem.TargetRev != "" {
 			specNewParent = parentItem.TargetRev
 		} else if p.engine.IsWorktreeAnchor(p.engine.GetBranch(item.NewParent)) && item.ParentRev != "" {
-			if parentRev, ok := p.engine.planRev(ctx, p.revisions, item.NewParent); ok && parentRev != item.ParentRev {
+			if parentRev, err := p.engine.planRev(ctx, p.revisions, item.NewParent); err == nil && parentRev != item.ParentRev {
 				specNewParent = item.ParentRev
 			}
 		}
@@ -147,7 +153,7 @@ func frozenRestack(branch, parent, parentRevision, remoteRevision string) Restac
 }
 
 // branch derives one decision without mutating the plan's indexes.
-func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlanItem, bool) {
+func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlanItem, error) {
 	e := p.engine
 	branchName := branch.Name()
 	item := RestackPlanItem{Branch: branchName, Action: RestackPlanApplyValidated}
@@ -157,7 +163,7 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 		return skippedRestack(branchName, RestackBranchResult{
 			Result:     RestackUnneeded,
 			LockReason: lockReason,
-		}), true
+		}), nil
 	}
 
 	parent := branch.Parent()
@@ -170,7 +176,7 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 	}
 	if parent != nil {
 		parentName = parent.Name()
-		if _, ok := e.planRev(ctx, p.revisions, parentName); !ok {
+		if _, err := e.planRev(ctx, p.revisions, parentName); err != nil {
 			if ancestors, ancestorErr := e.FindMostRecentTrackedAncestors(ctx, branchName); ancestorErr == nil && len(ancestors) > 0 {
 				parentName = ancestors[0]
 			} else {
@@ -187,18 +193,18 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 	// ranges, tree commit counts and diffs) drifts further from reality with
 	// each trunk advance.
 	if branch.IsWorktreeAnchor() {
-		trunkRev, ok := e.planRev(ctx, p.revisions, e.trunk)
-		if !ok {
-			return item, false
+		trunkRev, err := e.planRev(ctx, p.revisions, e.trunk)
+		if err != nil {
+			return item, fmt.Errorf("resolve %s: %w", e.trunk, err)
 		}
-		anchorRev, ok := e.planRev(ctx, p.revisions, branchName)
-		if !ok {
-			return item, false
+		anchorRev, err := e.planRev(ctx, p.revisions, branchName)
+		if err != nil {
+			return item, fmt.Errorf("resolve %s: %w", branchName, err)
 		}
 		if anchorRev == trunkRev {
-			return skippedRestack(branchName, RestackBranchResult{Result: RestackUnneeded}), true
+			return skippedRestack(branchName, RestackBranchResult{Result: RestackUnneeded}), nil
 		}
-		return anchorRestack(branchName, e.trunk, trunkRev), true
+		return anchorRestack(branchName, e.trunk, trunkRev), nil
 	}
 
 	// If this branch has already landed, do not rebase it during restack. This
@@ -206,26 +212,28 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 	// rebase, and multi-commit squash histories on trunk even when the merged
 	// branch has no stackit PR metadata.
 	if p.landed(branchName, parentName) {
-		return skippedRestack(branchName, RestackBranchResult{Result: RestackUnneeded}), true
+		return skippedRestack(branchName, RestackBranchResult{Result: RestackUnneeded}), nil
 	}
 
 	if branch.IsFrozen() {
-		parentRev, ok := e.planRev(ctx, p.revisions, parentName)
-		if !ok {
-			return item, false
+		parentRev, err := e.planRev(ctx, p.revisions, parentName)
+		if err != nil {
+			return item, fmt.Errorf("resolve %s: %w", parentName, err)
 		}
-		remoteSha, err := p.remoteRevisions.Get(e.git.GetRemote(ctx) + "/" + branchName)
-		if err != nil || remoteSha == "" {
-			return skippedRestack(branchName, RestackBranchResult{Result: RestackUnneeded, Frozen: true}), true
+		// A frozen branch without a remote tip stays put. Failed reads
+		// yield the zero value, including an unpublished branch.
+		remoteSha, _ := p.remoteRevisions.Get(e.git.GetRemote(ctx) + "/" + branchName)
+		if remoteSha == "" {
+			return skippedRestack(branchName, RestackBranchResult{Result: RestackUnneeded, Frozen: true}), nil
 		}
-		localSha, ok := e.planRev(ctx, p.revisions, branchName)
-		if !ok {
-			return item, false
+		localSha, err := e.planRev(ctx, p.revisions, branchName)
+		if err != nil {
+			return item, fmt.Errorf("resolve %s: %w", branchName, err)
 		}
 		if localSha == remoteSha {
-			return skippedRestack(branchName, RestackBranchResult{Result: RestackUnneeded, Frozen: true}), true
+			return skippedRestack(branchName, RestackBranchResult{Result: RestackUnneeded, Frozen: true}), nil
 		}
-		return frozenRestack(branchName, parentName, parentRev, remoteSha), true
+		return frozenRestack(branchName, parentName, parentRev, remoteSha), nil
 	}
 
 	e.mu.RLock()
@@ -243,7 +251,7 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 		var err error
 		meta, err = e.metadata.ReadMetadata(ctx, branchName).One()
 		if err != nil {
-			return item, false
+			return item, fmt.Errorf("read metadata: %w", err)
 		}
 	}
 
@@ -276,29 +284,26 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 			isAncestor = false
 		}
 		if !isAncestor {
-			mergeBase, err := e.git.GetMergeBase(ctx, branchName, rebaseBase)
-			if err != nil {
-				return item, false
-			}
-			oldParentRev = mergeBase
+			oldParentRev = ""
 		}
-	} else {
+	}
+	if oldParentRev == "" {
 		mergeBase, err := e.git.GetMergeBase(ctx, branchName, rebaseBase)
 		if err != nil {
-			return item, false
+			return item, err
 		}
 		oldParentRev = mergeBase
 	}
 	item.OldUpstream = oldParentRev
 
-	parentRev, ok := e.planRev(ctx, p.revisions, parentName)
-	if !ok {
-		return item, false
+	parentRev, err := e.planRev(ctx, p.revisions, parentName)
+	if err != nil {
+		return item, fmt.Errorf("resolve %s: %w", parentName, err)
 	}
 	if e.IsWorktreeAnchor(e.GetBranch(parentName)) {
-		trunkRev, ok := e.planRev(ctx, p.revisions, e.trunk)
-		if !ok {
-			return item, false
+		trunkRev, err := e.planRev(ctx, p.revisions, e.trunk)
+		if err != nil {
+			return item, fmt.Errorf("resolve %s: %w", e.trunk, err)
 		}
 		if parentRev != trunkRev {
 			parentRev = trunkRev
@@ -334,23 +339,18 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 		return skippedRestack(branchName, RestackBranchResult{
 			Result:            RestackUnneeded,
 			RebasedBranchBase: parentRev,
-		}), true
+		}), nil
 	case correctlyBased && skippable:
 		item.Action = RestackPlanApplyMetadataRefresh
 	}
-	return item, true
+	return item, nil
 }
 
 // planRev returns a branch's revision from the batch-resolved snapshot,
-// falling back to an individual read on a miss. ok is false when the revision
-// cannot be resolved at all (e.g. the branch was deleted).
-func (e *engineImpl) planRev(ctx context.Context, revMap RevisionMap, name string) (string, bool) {
+// falling back to an individual read on a miss.
+func (e *engineImpl) planRev(ctx context.Context, revMap RevisionMap, name string) (string, error) {
 	if rev, ok := revMap.Rev(name); ok {
-		return rev, true
+		return rev, nil
 	}
-	rev, err := e.GetBranch(name).Revision(ctx)
-	if err != nil {
-		return "", false
-	}
-	return rev, true
+	return e.GetBranch(name).Revision(ctx)
 }

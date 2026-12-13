@@ -108,6 +108,17 @@ func (p *RestackPlan) BranchCount() int {
 	return n
 }
 
+// RestackPlanningError identifies the scope left untouched when an engine
+// inspection fails before the command starts sending progress.
+type RestackPlanningError struct {
+	Cause   error
+	Blocked []string
+	Held    []RestackHeldInfo
+}
+
+func (e *RestackPlanningError) Error() string { return e.Cause.Error() }
+func (e *RestackPlanningError) Unwrap() error { return e.Cause }
+
 // PlanRestack resolves the branch groups for opts and pre-computes the
 // engine restack plan for each group. Pass the result to RestackAction to
 // skip recomputing those plans during execution.
@@ -134,7 +145,11 @@ func PlanRestack(ctx context.Context, deps RestackDeps, opts RestackOptions) (*R
 		if len(sorted) > 0 {
 			enginePlan, err = eng.PlanRestack(ctx, sorted)
 			if err != nil {
-				return nil, err
+				failure := &RestackPlanningError{Cause: err, Held: held}
+				for _, group := range rawGroups {
+					failure.Blocked = append(failure.Blocked, group.branches.Names()...)
+				}
+				return nil, failure
 			}
 		}
 		plan.groups = append(plan.groups, restackPlannedGroup{

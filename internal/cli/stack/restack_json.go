@@ -1,6 +1,7 @@
 package stack
 
 import (
+	"errors"
 	"slices"
 	"sync"
 
@@ -25,7 +26,7 @@ type RestackJSONResult struct {
 	Skipped       []string                  `json:"skipped,omitempty"`
 	Conflicts     []RestackConflictInfo     `json:"conflicts,omitempty"`
 	Held          []actions.RestackHeldInfo `json:"held,omitempty"`        // Branches a worktree held back; also present in Skipped
-	Blocked       []string                  `json:"blocked,omitempty"`     // Branches left untouched because their stack contained a conflict
+	Blocked       []string                  `json:"blocked,omitempty"`     // Branches left behind by a conflict or failure
 	StackRoots    []string                  `json:"stack_roots,omitempty"` // Deduped independent stack roots that were processed
 	TotalCount    int                       `json:"total_count"`
 	RestackCount  int                       `json:"restack_count"`
@@ -117,12 +118,7 @@ func (h *JSONRestackHandler) OnRestackComplete(summary actions.RestackSummary) {
 	// never produce a per-branch event) are reported alongside mid-run holds.
 	// Held branches are skipped rather than restacked, so scripts must not read
 	// an empty conflict list as "the whole stack moved".
-	h.Result.Held = summary.Held
-	for _, held := range summary.Held {
-		if !slices.Contains(h.Result.Skipped, held.Branch) {
-			h.Result.Skipped = append(h.Result.Skipped, held.Branch)
-		}
-	}
+	h.recordHolds(summary.Held)
 
 	// Status follows the summary alone so it never depends on whether the
 	// caller also reports the error via SetError. Conflicts outrank a failure,
@@ -137,12 +133,27 @@ func (h *JSONRestackHandler) OnRestackComplete(summary actions.RestackSummary) {
 	}
 }
 
+func (h *JSONRestackHandler) recordHolds(holds []actions.RestackHeldInfo) {
+	h.Result.Held = holds
+	for _, held := range holds {
+		if !slices.Contains(h.Result.Skipped, held.Branch) {
+			h.Result.Skipped = append(h.Result.Skipped, held.Branch)
+		}
+	}
+}
+
 // SetError sets the error status and message on the result.
 // Call this when the restack action returns an error.
 func (h *JSONRestackHandler) SetError(err error) {
 	if err != nil {
 		h.mu.Lock()
 		defer h.mu.Unlock()
+		if planning, ok := errors.AsType[*actions.RestackPlanningError](err); ok {
+			h.Result.Blocked = planning.Blocked
+			h.Result.BlockedCount = len(planning.Blocked)
+			h.Result.TotalCount = len(planning.Blocked)
+			h.recordHolds(planning.Held)
+		}
 		// If we already observed restack conflicts, keep status as "conflict"
 		// and attach the error details for debugging/context.
 		if len(h.Result.Conflicts) > 0 {

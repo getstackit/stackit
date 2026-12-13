@@ -67,6 +67,9 @@ func FormatRestackRow(event actions.RestackBranchEvent, rowStyle RestackRowStyle
 	case actions.RestackConflict:
 		return fmt.Sprintf("Skipped %s (conflict)", branch), RestackRowWarning
 	case actions.RestackBlocked:
+		if event.BlockedByError {
+			return fmt.Sprintf("Skipped %s %s", branch, style.ColorDim("(blocked by restack error)")), RestackRowWarning
+		}
 		return fmt.Sprintf("Skipped %s %s", branch, style.ColorDim("(blocked by conflict in stack)")), RestackRowWarning
 	}
 

@@ -116,6 +116,9 @@ func (p Planner) Plan(ctx context.Context, branches engine.Branches, prePlan *en
 	}
 
 	plan.Apply, plan.Conflicts, plan.Blocked = classifyValidatedBranches(branches, plan.Engine, plan.Validation)
+	if len(plan.Blocked) > 0 && len(plan.Conflicts) == 0 {
+		return nil, fmt.Errorf("missing rebase validation result for %s", plan.Blocked[0])
+	}
 	return plan, nil
 }
 
@@ -159,6 +162,13 @@ func (p Planner) validateAncestry(ctx context.Context, branches engine.Branches,
 		// Trunk branches don't need validation
 		if branch.IsTrunk() {
 			continue
+		}
+
+		item, planned := plan.Items[branchName]
+		_, skipped := plan.PlannedResults[branchName]
+		apply := plan.ApplyMap.Contains(branchName)
+		if !planned || (skipped == apply) || (skipped != (item.Action == engine.RestackPlanSkip)) {
+			return fmt.Errorf("incomplete restack plan for %s", branchName)
 		}
 
 		// Verify branch itself exists
@@ -214,15 +224,10 @@ func classifyValidatedBranches(branches engine.Branches, plan *engine.RestackPla
 	builder := engine.NewBranchesBuilder(len(branches))
 	for _, branch := range branches {
 		branchName := branch.Name()
-		if _, exists := plan.ApplyMap[branchName]; !exists {
+		if !plan.ApplyMap.Contains(branchName) {
 			continue
 		}
-		item, ok := plan.Items[branchName]
-		if !ok {
-			continue
-		}
-
-		switch item.Action {
+		switch plan.Items[branchName].Action {
 		case engine.RestackPlanApplyFrozen, engine.RestackPlanApplyAnchor, engine.RestackPlanApplyMetadataRefresh:
 			builder.Add(branch)
 		case engine.RestackPlanApplyValidated:

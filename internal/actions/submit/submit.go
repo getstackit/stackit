@@ -8,7 +8,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/getstackit/stackit/internal/browser"
@@ -89,52 +88,93 @@ type Info struct {
 	Metadata   *PRMetadata
 }
 
-type nativeStackSyncMode uint8
-
-const (
-	nativeStackSyncDisabled nativeStackSyncMode = iota
-	nativeStackSyncConfigured
-	nativeStackSyncExplicit
-)
-
-func (m nativeStackSyncMode) IsExplicit() bool {
-	return m == nativeStackSyncExplicit
-}
-
-// nativeStackChain is one root-to-tip branch chain that GitHub can represent
-// as a native Stack. A submit selection may contain several such chains.
-type nativeStackChain struct {
-	Root     engine.Branch
-	Branches engine.Branches
-}
-
-type nativeStackChainSkip struct {
-	Chain  nativeStackChain
-	Reason error
-}
-
-func (s nativeStackChainSkip) Error() string {
-	return fmt.Sprintf("native GitHub Stack rooted at %q: %v", s.Chain.Root.Name(), s.Reason)
-}
-
-// nativeStackSyncPlan keeps valid chains separate from components that cannot
-// be represented by GitHub. This lets configured sync proceed for every
-// eligible chain while still reporting invalid components individually.
-type nativeStackSyncPlan struct {
-	Eligible []nativeStackChain
-	Skipped  []nativeStackChainSkip
-}
-
-func (p nativeStackSyncPlan) HasEligibleChains() bool {
-	return len(p.Eligible) > 0
-}
-
-// Action performs the submit operation with an event handler for progress feedback.
+// Action is the error-only adapter for interactive and nested commands.
 func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error {
+	_, err := Run(ctx, deps, opts, handler)
+	return err
+}
+
+// Run returns the final result even when only some PRs were written.
+// A nil observer requests non-interactive operation without progress.
+func Run(ctx context.Context, deps Deps, opts Options, observer Handler) (Result, error) {
+	run := newSubmission(observer)
+	err := run.execute(ctx, deps, opts)
+	if err != nil {
+		run.result.Outcome = OutcomeFailed
+		run.result.Error = err.Error()
+	}
+	if err != nil || run.result.Outcome == OutcomeCanceled {
+		for i := range run.result.Branches {
+			b := &run.result.Branches[i]
+			if b.Status == string(StatusPending) {
+				b.Status = string(StatusSkipped)
+				b.SkipReason = "Submit stopped before this PR was written"
+			}
+		}
+	}
+	return run.result, err
+}
+
+type submitPlan struct {
+	branches   engine.Branches
+	infos      []Info
+	empty      map[string]bool
+	remote     engine.BranchRemoteStatuses
+	native     nativeStackSyncPlan
+	nativeMode nativeStackSyncMode
+}
+
+func (handler *submission) execute(ctx context.Context, deps Deps, opts Options) error {
 	start := time.Now()
+	branches, err := handler.selectBranches(ctx, deps, opts)
+	if err != nil || len(branches) == 0 {
+		return err
+	}
+	// Reserve rows before validation so that a pruned subtree or an early
+	// failure still has one outcome per selected branch in the original order.
+	for _, b := range branches {
+		handler.branch(b.Name()).Status = string(StatusPending)
+	}
+	deps.Log.Info("submit started branchCount=%v dryRun=%v", len(branches), opts.DryRun)
+	topology := deps.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+	if err := displayAndRestack(ctx, deps, opts, handler, branches, topology); err != nil {
+		return err
+	}
+	plan, err := preparePlan(ctx, deps, opts, handler, branches, topology.CurrentBranch())
+	if err != nil {
+		return err
+	}
+	if opts.DryRun {
+		handler.complete(CompletionEvent{Outcome: OutcomeDryRun, Message: "Dry run complete"})
+		return nil
+	}
+	if len(plan.infos) == 0 {
+		return handler.finishUpToDate(ctx, deps, plan, start)
+	}
+	confirmed, err := plan.confirm(opts, handler)
+	if err != nil {
+		return fmt.Errorf("confirmation canceled: %w", err)
+	}
+	if !confirmed {
+		handler.complete(CompletionEvent{Outcome: OutcomeCanceled, Message: "Submit canceled"})
+		return nil
+	}
+	if err := handler.writePRs(ctx, deps, opts, plan); err != nil {
+		return err
+	}
+	if err := plan.finalize(ctx, deps, opts, handler); err != nil {
+		handler.complete(CompletionEvent{Outcome: OutcomeFailed, Message: msgSubmitFailed})
+		return err
+	}
+	deps.Log.Info("submit completed branchCount=%v", len(plan.branches))
+	handler.complete(CompletionEvent{Outcome: OutcomeComplete, Message: "Submit complete", Duration: time.Since(start)})
+	return nil
+}
+
+func (handler *submission) selectBranches(ctx context.Context, deps Deps, opts Options) (engine.Branches, error) {
 	// Validate flags
 	if opts.Draft && opts.Publish {
-		return errors.New("can't use both --publish and --draft flags in one command")
+		return nil, errors.New("can't use both --publish and --draft flags in one command")
 	}
 	eng := deps.Engine
 
@@ -153,8 +193,8 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 			// Non-interactive: inform and exit gracefully
 			deps.Out.Info("Branch %s is not tracked by stackit.", branchName)
 			deps.Out.Tip("Run 'stackit track' to track this branch, then try again.")
-			handler.OnEvent(CompletionEvent{Outcome: OutcomeNothingToSubmit, Message: "Branch not tracked"})
-			return nil
+			handler.complete(CompletionEvent{Outcome: OutcomeNothingToSubmit, Message: "Branch not tracked"})
+			return nil, nil
 		}
 
 		// Interactive: prompt to track
@@ -162,17 +202,17 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 			branchName, eng.Trunk().Name())
 		shouldTrack, err := handler.Confirm(message, true)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !shouldTrack {
 			deps.Out.Info("Skipping. Use 'stackit track --parent <branch>' for a different parent.")
-			handler.OnEvent(CompletionEvent{Outcome: OutcomeNothingToSubmit, Message: "Tracking declined"})
-			return nil
+			handler.complete(CompletionEvent{Outcome: OutcomeNothingToSubmit, Message: "Tracking declined"})
+			return nil, nil
 		}
 
 		// Track the branch
 		if err := eng.TrackBranch(ctx, branchName, eng.Trunk().Name()); err != nil {
-			return fmt.Errorf("failed to track branch: %w", err)
+			return nil, fmt.Errorf("failed to track branch: %w", err)
 		}
 		deps.Out.Info("Tracked %s with parent %s.", branchName, eng.Trunk().Name())
 	}
@@ -180,7 +220,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	// Get branches to submit
 	branches, err := getBranchesToSubmit(ctx, eng, opts)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(branches) == 0 {
 		// Standing on trunk is the most common reason there is nothing in scope:
@@ -190,34 +230,22 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		// printing a bare "nothing to submit".
 		if opts.Branch == "" {
 			if cb := eng.CurrentBranch(ctx); cb != nil && cb.IsTrunk() {
-				handler.OnEvent(CompletionEvent{
+				handler.complete(CompletionEvent{
 					Outcome: OutcomeOnTrunk,
 					Message: fmt.Sprintf("You're on %s — nothing to submit from here.", cb.Name()),
 				})
-				return nil
+				return nil, nil
 			}
 		}
-		handler.OnEvent(CompletionEvent{Outcome: OutcomeNothingToSubmit, Message: "No branches to submit"})
-		return nil
+		handler.complete(CompletionEvent{Outcome: OutcomeNothingToSubmit, Message: "No branches to submit"})
+		return nil, nil
 	}
+	return engine.BranchesFromNames(eng, branches), nil
+}
 
-	deps.Log.Info("submit started branchCount=%v dryRun=%v", len(branches), opts.DryRun)
-
-	// Get current branch for display purposes (used to highlight in tree view)
-	currentBranch := eng.CurrentBranch(ctx)
-	currentBranchName := ""
-	if currentBranch != nil {
-		currentBranchName = currentBranch.Name()
-	}
-
-	// Build tree structure for display
-	branchObjs := make(engine.Branches, len(branches))
-	for i, branchName := range branches {
-		branchObjs[i] = eng.GetBranch(branchName)
-	}
-	// Configured Stack sync is assessed against the final submitted branch list
-	// after validation. The explicit flag remains strict.
-	nativeStackMode := nativeStackSyncModeFor(deps.Config, opts)
+func displayAndRestack(ctx context.Context, deps Deps, opts Options, handler Handler, branchObjs engine.Branches, topology *engine.StackSnapshot) error {
+	eng := deps.Engine
+	branches := branchObjs.Names()
 	// Resolve up-to-date status for every branch in one batched parent-revision
 	// read rather than a per-branch IsBranchUpToDate() (each of which shells a
 	// separate `git rev-parse` for the parent).
@@ -241,16 +269,17 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	for i, branchName := range branches {
 		branch := branchObjs[i]
 		fixedMap[branchName] = statuses.IsUpToDate(branch)
-		scopeMap[branchName] = branch.Scope().String()
+		facts, _ := topology.Branch(branchName)
+		scopeMap[branchName] = facts.Scope.String()
 
 		// Check if this branch belongs to a stack with a managed worktree.
-		stackRoot := eng.GetStackRootForBranch(branch)
+		stackRoot := topology.StackRoot(branchName)
 		if path, ok := worktreeByStackRoot[stackRoot]; ok {
 			worktreeMap[branchName] = path
 		}
 	}
 
-	stackSnapshot := buildStackSnapshot(eng, branchObjs, currentBranchName, eng.Trunk().Name(), fixedMap, scopeMap, worktreeMap)
+	stackSnapshot := buildStackSnapshot(eng, branchObjs, topology.CurrentBranch(), topology.TrunkName(), fixedMap, scopeMap, worktreeMap)
 
 	// Display the stack
 	handler.OnEvent(StackDisplayEvent{
@@ -283,6 +312,12 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		handler.OnEvent(RestackEvent{Completed: true, Summary: restack.Summary})
 	}
 
+	return nil
+}
+
+func preparePlan(ctx context.Context, deps Deps, opts Options, handler *submission, selected engine.Branches, currentBranchName string) (*submitPlan, error) {
+	eng := deps.Engine
+	nativeStackMode := nativeStackSyncModeFor(deps.Config, opts)
 	// Validate and prepare branches
 	handler.OnEvent(PreparingEvent{})
 
@@ -299,23 +334,15 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		remoteCtx, cancelRemote := git.WithRemoteOperationTimeout(ctx)
 		go func() {
 			defer cancelRemote()
-			remoteStatusCh <- eng.ReadBranchRemoteStatuses(remoteCtx, branchObjs)
+			remoteStatusCh <- eng.ReadBranchRemoteStatuses(remoteCtx, selected)
 		}()
 	}
 
-	submittable, err := ValidateBranchesToSubmit(ctx, deps, branches)
+	branches, err := handler.validateBranches(ctx, deps, selected.Names())
 	if err != nil {
-		return fmt.Errorf("validation failed: %w", err)
+		return nil, fmt.Errorf("validation failed: %w", err)
 	}
-	if len(submittable) != len(branches) {
-		// Validation pruned unsubmittable subtrees (warned above); narrow the
-		// submission to the survivors.
-		branches = submittable
-		branchObjs = make(engine.Branches, len(branches))
-		for i, branchName := range branches {
-			branchObjs[i] = eng.GetBranch(branchName)
-		}
-	}
+	branchObjs := engine.BranchesFromNames(eng, branches)
 	// Resolve native Stack chains from the final branch list. Submit validation
 	// can prune stale descendants, so resolving earlier could let a one-PR list
 	// perform normal PR writes before an explicitly requested native Stack
@@ -326,7 +353,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		nativeStackPlan, err = planNativeStackSync(ctx, deps.Config, eng, branchObjs)
 		if err != nil {
 			if nativeStackMode.IsExplicit() {
-				return err
+				return nil, err
 			}
 			// Configured sync is best-effort. Failing here would break every
 			// multi-branch submit for a team whose .stackit.yaml enables the
@@ -335,7 +362,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 			handler.OnEvent(GitHubStackSkippedEvent{Reason: err.Error()})
 		} else {
 			if nativeStackMode.IsExplicit() && len(nativeStackPlan.Skipped) > 0 {
-				return nativeStackPlan.Skipped[0].Reason
+				return nil, nativeStackPlan.Skipped[0].Reason
 			}
 			if !nativeStackMode.IsExplicit() {
 				for _, skipped := range nativeStackPlan.Skipped {
@@ -343,7 +370,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 				}
 			}
 			if nativeStackMode.IsExplicit() && !nativeStackPlan.HasEligibleChains() {
-				return errors.New("a GitHub Stack requires at least two pull requests")
+				return nil, errors.New("a GitHub Stack requires at least two pull requests")
 			}
 		}
 	}
@@ -360,69 +387,61 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	// Prepare branches for submit (show planning phase with current indicator)
 	submissionInfos, err := prepareBranchesForSubmit(ctx, deps, branchObjs, opts, currentBranchName, remoteStatuses, emptyMap, handler)
 	if err != nil {
-		return fmt.Errorf("failed to prepare branches: %w", err)
+		return nil, fmt.Errorf("failed to prepare branches: %w", err)
 	}
 	handler.OnEvent(PlanningCompleteEvent{})
 
-	// Check if we should abort
-	if opts.DryRun {
-		handler.OnEvent(CompletionEvent{Outcome: OutcomeDryRun, Message: "Dry run complete"})
-		return nil
-	}
+	return &submitPlan{
+		branches: branchObjs, infos: submissionInfos, empty: emptyMap,
+		remote: remoteStatuses, native: nativeStackPlan, nativeMode: nativeStackMode,
+	}, nil
+}
 
-	if len(submissionInfos) == 0 {
-		if nativeStackPlan.HasEligibleChains() {
-			if err := publishGitHubStackMetadata(ctx, deps, nativeStackPlan.Eligible, handler); err != nil {
-				if nativeStackMode.IsExplicit() {
-					handler.OnEvent(CompletionEvent{Outcome: OutcomeFailed, Message: msgSubmitFailed})
-					return fmt.Errorf("PRs are already up to date, but creating native GitHub Stack metadata failed: %w", err)
-				}
-				handler.OnEvent(GitHubStackSkippedEvent{Reason: err.Error()})
-				handler.OnEvent(CompletionEvent{Outcome: OutcomeUpToDate, Message: "All PRs up to date"})
-				return nil
+func (handler *submission) finishUpToDate(ctx context.Context, deps Deps, plan *submitPlan, start time.Time) error {
+	if plan.native.HasEligibleChains() {
+		if err := publishGitHubStackMetadata(ctx, deps, plan.native.Eligible, handler); err != nil {
+			if plan.nativeMode.IsExplicit() {
+				handler.complete(CompletionEvent{Outcome: OutcomeFailed, Message: msgSubmitFailed})
+				return fmt.Errorf("PRs are already up to date, but creating native GitHub Stack metadata failed: %w", err)
 			}
-			handler.OnEvent(CompletionEvent{Outcome: OutcomeComplete, Message: "GitHub Stack metadata submitted", Duration: time.Since(start)})
+			handler.OnEvent(GitHubStackSkippedEvent{Reason: err.Error()})
+			handler.complete(CompletionEvent{Outcome: OutcomeUpToDate, Message: "All PRs up to date"})
 			return nil
 		}
-		handler.OnEvent(CompletionEvent{Outcome: OutcomeUpToDate, Message: "All PRs up to date"})
+		handler.complete(CompletionEvent{Outcome: OutcomeComplete, Message: "GitHub Stack metadata submitted", Duration: time.Since(start)})
 		return nil
 	}
+	handler.complete(CompletionEvent{Outcome: OutcomeUpToDate, Message: "All PRs up to date"})
+	return nil
+}
 
-	// Confirm empty branches interactively. --confirm already prompts below
-	// with the full plan visible, so don't ask twice.
+func (p *submitPlan) confirm(opts Options, handler Handler) (bool, error) {
+	if opts.Confirm {
+		return handler.Confirm(confirmPrompt(p.infos), true)
+	}
+	if !handler.IsInteractive() {
+		return true, nil
+	}
 	emptyCount := 0
-	for _, info := range submissionInfos {
-		if emptyMap[info.BranchName] {
+	for _, info := range p.infos {
+		if p.empty[info.BranchName] {
 			emptyCount++
 		}
 	}
-	if emptyCount > 0 && handler.IsInteractive() && !opts.Confirm {
+	if emptyCount > 0 {
 		message := fmt.Sprintf("%d branches have no commits — submit anyway?", emptyCount)
 		if emptyCount == 1 {
 			message = "1 branch has no commits — submit anyway?"
 		}
-		confirmed, err := handler.Confirm(message, true)
-		if err != nil {
-			return fmt.Errorf("confirmation canceled: %w", err)
-		}
-		if !confirmed {
-			handler.OnEvent(CompletionEvent{Outcome: OutcomeCanceled, Message: "Submit canceled"})
-			return nil
-		}
-	}
 
-	// Handle interactive confirmation
-	if opts.Confirm {
-		confirmed, err := handler.Confirm(confirmPrompt(submissionInfos), true)
-		if err != nil {
-			return fmt.Errorf("confirmation canceled: %w", err)
-		}
-		if !confirmed {
-			handler.OnEvent(CompletionEvent{Outcome: OutcomeCanceled, Message: "Submit canceled"})
-			return nil
-		}
+		return handler.Confirm(message, true)
 	}
+	return true, nil
+}
 
+func (handler *submission) writePRs(ctx context.Context, deps Deps, opts Options, plan *submitPlan) error {
+	eng := deps.Engine
+	submissionInfos := plan.infos
 	if opts.regenerate() {
 		composeRegeneratedBodies(ctx, deps, opts, submissionInfos)
 	}
@@ -456,7 +475,6 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	// a submit that dies between the two reports "nothing to submit" on the
 	// next run and the PR keeps the stale title, body, and base. The marker is
 	// cleared per branch as its PR write lands.
-	submitted := newSubmittedBranches(len(submissionInfos))
 	if err := eng.MarkBranchesSubmitPending(ctx, infoNames(submissionInfos)); err != nil {
 		// Non-fatal: losing the marker only costs the retry on a later
 		// failure, and refusing to submit over it would be worse.
@@ -469,7 +487,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	// The push runs before the create/update loop so every ref exists on the
 	// remote before its PR is created; the per-branch result is consumed by
 	// submitBranch below.
-	pushResults := pushSubmittedBranches(ctx, deps, opts, submissionInfos, remote, remoteStatuses, handler)
+	pushResults := pushSubmittedBranches(ctx, deps, opts, submissionInfos, remote, plan.remote, handler)
 
 	// New stacks submit one at a time so PR numbers come out in stack order;
 	// updates to existing PRs run in parallel.
@@ -478,34 +496,38 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		workers = 1
 	}
 	submitErr := workpool.RunAll(submissionInfos, workers, func(info Info) error {
-		if err := ctx.Err(); err != nil {
-			return err
+		var url string
+		err := ctx.Err()
+		if err == nil {
+			url, err = submitBranch(ctx, deps, info, opts, handler, pushResults)
 		}
-		if err := submitBranch(ctx, deps, info, opts, handler, pushResults); err != nil {
-			return err
-		}
-		submitted.add(info.BranchName)
-		return nil
+		handler.finishBranch(info.BranchName, url, err)
+		return err
 	})
 
 	// Clear the marker only for branches whose PR write landed. Anything left
 	// marked is retried by the next submit.
-	if err := eng.ClearBranchesSubmitPending(ctx, submitted.names()); err != nil {
+	if err := eng.ClearBranchesSubmitPending(ctx, handler.result.Submitted()); err != nil {
 		deps.Out.Debug("Failed to clear pending submit: %v", err)
 	}
 
 	if submitErr != nil {
-		handler.OnEvent(CompletionEvent{Outcome: OutcomeFailed, Message: msgSubmitFailed})
+		handler.complete(CompletionEvent{Outcome: OutcomeFailed, Message: msgSubmitFailed})
 		return submitErr
 	}
 
+	return nil
+}
+
+func (p *submitPlan) finalize(ctx context.Context, deps Deps, opts Options, handler Handler) error {
+	branches := p.branches.Names()
 	// Update PR body footers with per-branch progress. Fetch every PR's current
 	// content in one GraphQL query up front (instead of a GET per branch), then
 	// apply each footer/title update in parallel.
 	if opts.SubmitFooter {
 		prContent := deps.PRSync.FetchContent(ctx, branches)
 		if opts.regenerate() {
-			overlaySentContent(prContent, submissionInfos)
+			overlaySentContent(prContent, p.infos)
 		}
 		workpool.Run(branches, func(name string) {
 			handler.OnEvent(BranchProgressEvent{
@@ -521,15 +543,13 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	}
 
 	// Push metadata refs for successfully submitted branches
-	if err := pushMetadataRefs(ctx, deps, branchObjs); err != nil {
-		handler.OnEvent(CompletionEvent{Outcome: OutcomeFailed, Message: msgSubmitFailed})
+	if err := pushMetadataRefs(ctx, deps, p.branches); err != nil {
 		return fmt.Errorf("failed to push metadata to remote: %w. Your PRs were created/updated successfully, but metadata sync failed. Run 'st sync' and try submitting again", err)
 	}
 
-	if nativeStackPlan.HasEligibleChains() {
-		if err := publishGitHubStackMetadata(ctx, deps, nativeStackPlan.Eligible, handler); err != nil {
-			if nativeStackMode.IsExplicit() {
-				handler.OnEvent(CompletionEvent{Outcome: OutcomeFailed, Message: msgSubmitFailed})
+	if p.native.HasEligibleChains() {
+		if err := publishGitHubStackMetadata(ctx, deps, p.native.Eligible, handler); err != nil {
+			if p.nativeMode.IsExplicit() {
 				return fmt.Errorf("PRs were submitted successfully, but creating native GitHub Stack metadata failed: %w", err)
 			}
 			// Every PR already landed. Reporting the run as failed would exit
@@ -539,196 +559,6 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		}
 	}
 
-	deps.Log.Info("submit completed branchCount=%v", len(branches))
-
-	handler.OnEvent(CompletionEvent{Outcome: OutcomeComplete, Message: "Submit complete", Duration: time.Since(start)})
-	return nil
-}
-
-func nativeStackSyncModeFor(cfg Config, opts Options) nativeStackSyncMode {
-	if opts.CreateGitHubStack {
-		return nativeStackSyncExplicit
-	}
-	if opts.ConfigGitHubStack || cfg != nil && cfg.GitHubStack() {
-		return nativeStackSyncConfigured
-	}
-	return nativeStackSyncDisabled
-}
-
-func publishGitHubStackMetadata(ctx context.Context, deps Deps, chains []nativeStackChain, handler Handler) error {
-	var errs []error
-	for _, chain := range chains {
-		stack, pullRequests, action, err := createGitHubStackMetadata(ctx, deps, chain.Branches)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("native GitHub Stack rooted at %q: %w", chain.Root.Name(), err))
-			continue
-		}
-		handler.OnEvent(GitHubStackSyncedEvent{Number: stack.Number, PullRequests: pullRequests, Action: action})
-	}
-	return errors.Join(errs...)
-}
-
-// planNativeStackSync partitions the submitted forest and classifies every
-// component. Singleton chains are intentionally ignored: GitHub requires at
-// least two pull requests for a native Stack.
-func planNativeStackSync(ctx context.Context, cfg Config, eng engine.StackNavigator, branches engine.Branches) (nativeStackSyncPlan, error) {
-	if cfg == nil || !cfg.LinearStacks() {
-		return nativeStackSyncPlan{}, errors.New("native GitHub Stack creation requires stack.shape=linear; run 'stackit config set stack.shape linear'")
-	}
-
-	chains := partitionGitHubStackChains(ctx, eng, branches)
-	plan := nativeStackSyncPlan{Eligible: make([]nativeStackChain, 0, len(chains))}
-	for _, chain := range chains {
-		component := nativeStackChain{Root: chain[0], Branches: chain}
-		switch {
-		case len(chain) < github.MinStackPullRequests:
-			continue
-		case len(chain) > github.MaxStackPullRequests:
-			plan.Skipped = append(plan.Skipped, nativeStackChainSkip{
-				Chain:  component,
-				Reason: fmt.Errorf("a GitHub Stack supports at most %d pull requests (got %d)", github.MaxStackPullRequests, len(chain)),
-			})
-			continue
-		}
-		if err := validateGitHubStackChain(ctx, eng, chain); err != nil {
-			plan.Skipped = append(plan.Skipped, nativeStackChainSkip{Chain: component, Reason: err})
-			continue
-		}
-		plan.Eligible = append(plan.Eligible, component)
-	}
-	return plan, nil
-}
-
-// partitionGitHubStackChains separates a submission's branches by the first
-// selected ancestor. `submit --stack` from trunk intentionally includes every
-// independent Stackit stack; GitHub needs those roots synchronized as distinct
-// native Stacks rather than one invalid combined chain.
-func partitionGitHubStackChains(ctx context.Context, eng engine.StackNavigator, branches engine.Branches) []engine.Branches {
-	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-	selected := make(map[string]bool, len(branches))
-	for _, branch := range branches {
-		selected[branch.Name()] = true
-	}
-
-	chainsByRoot := make(map[string]int)
-	chains := make([]engine.Branches, 0)
-	for _, branch := range branches {
-		root := branch
-		for parentName := graph.Parent(root); selected[parentName]; parentName = graph.Parent(root) {
-			root = eng.GetBranch(parentName)
-		}
-
-		index, ok := chainsByRoot[root.Name()]
-		if !ok {
-			index = len(chains)
-			chainsByRoot[root.Name()] = index
-			chains = append(chains, nil)
-		}
-		chains[index] = append(chains[index], branch)
-	}
-	return chains
-}
-
-// validateGitHubStackChain requires the submitted branches to form one
-// contiguous chain, each stacked directly on the one before it. Branches arrive
-// bottom-to-top from StackGraph.Range.
-//
-// A selected component with a fork cannot be represented as a native GitHub
-// Stack. Independent roots are partitioned before this validation runs.
-func validateGitHubStackChain(ctx context.Context, eng engine.StackNavigator, branches engine.Branches) error {
-	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-	trunk := eng.Trunk().Name()
-	for i := 1; i < len(branches); i++ {
-		parent := graph.Parent(branches[i])
-		previous := branches[i-1].Name()
-		if parent == previous {
-			continue
-		}
-		if parent == trunk {
-			return fmt.Errorf("branches %q and %q are in different stacks; native GitHub Stacks require a single linear chain", previous, branches[i].Name())
-		}
-		return fmt.Errorf("branch %q is stacked on %q, not on %q; native GitHub Stacks require a single linear chain", branches[i].Name(), parent, previous)
-	}
-	return nil
-}
-
-// createGitHubStackMetadata reconciles GitHub's native Stack resource after the
-// normal submit flow has created or updated every PR in the selected chain.
-func createGitHubStackMetadata(ctx context.Context, deps Deps, branches engine.Branches) (*github.StackInfo, []git.PRNumber, github.StackSyncAction, error) {
-	if err := github.ValidateStackPullRequestCount(len(branches)); err != nil {
-		return nil, nil, "", err
-	}
-
-	pullRequests := make([]git.PRNumber, 0, len(branches))
-	for _, branch := range branches {
-		pr, err := branch.PrInfo()
-		if err != nil || pr == nil || pr.Number() == nil {
-			return nil, nil, "", fmt.Errorf("branch %q has no submitted pull request", branch.Name())
-		}
-		pullRequests = append(pullRequests, *pr.Number())
-	}
-
-	client, err := deps.requireGitHub()
-	if err != nil {
-		return nil, nil, "", err
-	}
-	stackClient, ok := client.(github.StackClient)
-	if !ok {
-		return nil, nil, "", errors.New("GitHub Stack API is unavailable for this client")
-	}
-
-	remoteCtx, cancel := git.WithRemoteOperationTimeout(ctx)
-	defer cancel()
-	stack, action, err := github.EnsureStack(remoteCtx, stackClient, pullRequests)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	return stack, pullRequests, action, nil
-}
-
-// dissolveGitHubStack removes the native GitHub Stack containing pullRequest.
-// GitHub's Stacks API has no endpoint that drops a single pull request, so
-// unstacking the whole resource is the only way to free a PR's base branch.
-func dissolveGitHubStack(ctx context.Context, deps Deps, pullRequest git.PRNumber) error {
-	client, err := deps.requireGitHub()
-	if err != nil {
-		return err
-	}
-	stackClient, ok := client.(github.StackClient)
-	if !ok {
-		return errors.New("GitHub Stack API is unavailable for this client")
-	}
-
-	remoteCtx, cancel := git.WithRemoteOperationTimeout(ctx)
-	defer cancel()
-
-	stack, err := stackClient.FindStackByPullRequest(remoteCtx, pullRequest)
-	if err != nil {
-		return err
-	}
-	if stack == nil {
-		return fmt.Errorf("pull request %d is not in a native GitHub Stack", pullRequest)
-	}
-	remainingPRs, err := stackClient.UnstackStack(remoteCtx, stack.Number)
-	if err != nil {
-		return err
-	}
-	if len(remainingPRs) == 0 {
-		return nil
-	}
-
-	// GitHub refuses to unstack merged or queued pull requests, so a stack that
-	// outlived one of its members never dissolves outright — and after any
-	// member merges, that is the normal state. What actually gates the base
-	// change is whether *this* pull request is still stacked, not whether the
-	// stack is empty: the leftovers belong to PRs that have already landed.
-	remaining, err := stackClient.FindStackByPullRequest(remoteCtx, pullRequest)
-	if err != nil {
-		return err
-	}
-	if remaining != nil {
-		return fmt.Errorf("GitHub Stack #%d still holds pull request %d, which is merged or queued to merge", remaining.Number, pullRequest)
-	}
 	return nil
 }
 
@@ -765,7 +595,7 @@ func buildStackSnapshot(
 // submitBranch creates or updates the PR for a single branch. The branch has
 // already been pushed as part of the batched push in Action; pushResults carries
 // that branch's push outcome.
-func submitBranch(ctx context.Context, deps Deps, info Info, opts Options, handler Handler, pushResults map[string]error) error {
+func submitBranch(ctx context.Context, deps Deps, info Info, opts Options, handler Handler, pushResults map[string]error) (string, error) {
 	handler.OnEvent(BranchProgressEvent{
 		BranchName: info.BranchName,
 		Status:     StatusSubmitting,
@@ -775,12 +605,8 @@ func submitBranch(ctx context.Context, deps Deps, info Info, opts Options, handl
 		if errors.Is(err, git.ErrStaleRemoteInfo) {
 			err = fmt.Errorf("force-with-lease push of %s failed due to external changes to the remote branch. If you are collaborating on this stack, try 'stackit sync' to pull in changes. Alternatively, use the --force option to bypass the stale info warning", info.BranchName)
 		}
-		handler.OnEvent(BranchProgressEvent{
-			BranchName: info.BranchName,
-			Status:     StatusError,
-			Error:      err,
-		})
-		return err
+
+		return "", err
 	}
 
 	var prURL string
@@ -792,20 +618,8 @@ func submitBranch(ctx context.Context, deps Deps, info Info, opts Options, handl
 	}
 
 	if err != nil {
-		handler.OnEvent(BranchProgressEvent{
-			BranchName: info.BranchName,
-			Status:     StatusError,
-			Error:      err,
-		})
-		return err
+		return "", err
 	}
-
-	handler.OnEvent(BranchProgressEvent{
-		BranchName: info.BranchName,
-		Status:     StatusDone,
-		URL:        prURL,
-	})
-
 	// Open in browser if requested (via flag or config)
 	shouldOpenBrowser := false
 	if prURL != "" {
@@ -829,7 +643,7 @@ func submitBranch(ctx context.Context, deps Deps, info Info, opts Options, handl
 		}
 	}
 
-	return nil
+	return prURL, nil
 }
 
 // infoNames returns the branch names of a submission plan, in plan order.
@@ -839,29 +653,6 @@ func infoNames(infos []Info) []string {
 		names[i] = info.BranchName
 	}
 	return names
-}
-
-// submittedBranches collects the branches whose PR write landed. Updates are
-// submitted in parallel, so recording them needs a lock.
-type submittedBranches struct {
-	mu   sync.Mutex
-	list []string
-}
-
-func newSubmittedBranches(capacity int) *submittedBranches {
-	return &submittedBranches{list: make([]string, 0, capacity)}
-}
-
-func (s *submittedBranches) add(name string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.list = append(s.list, name)
-}
-
-func (s *submittedBranches) names() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Clone(s.list)
 }
 
 // pushSubmittedBranches pushes every branch that needs it in a single git

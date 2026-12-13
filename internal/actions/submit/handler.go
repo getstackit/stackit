@@ -18,47 +18,9 @@ type Handler interface {
 	IsInteractive() bool
 }
 
-// ChannelHandler is a Handler that sends events to a channel.
-// Useful for async consumers like the dashboard.
-type ChannelHandler struct {
-	events chan Event
-}
+// silentHandler supplies non-interactive defaults for result-only callers.
+type silentHandler struct{}
 
-// NewChannelHandler creates a new ChannelHandler with a buffered channel.
-func NewChannelHandler(bufferSize int) *ChannelHandler {
-	return &ChannelHandler{
-		events: make(chan Event, bufferSize),
-	}
-}
-
-// OnEvent sends the event to the channel.
-// Non-blocking: if the channel is full, the event is dropped.
-func (h *ChannelHandler) OnEvent(e Event) {
-	select {
-	case h.events <- e:
-	default:
-		// Channel full, drop event to avoid blocking
-	}
-}
-
-// Confirm auto-confirms with the default value.
-// Dashboard operations don't support interactive confirmation.
-func (h *ChannelHandler) Confirm(_ string, defaultYes bool) (bool, error) {
-	return defaultYes, nil
-}
-
-// IsInteractive returns false - dashboard/channel handlers are not interactive.
-func (h *ChannelHandler) IsInteractive() bool {
-	return false
-}
-
-// Events returns the event channel for reading.
-func (h *ChannelHandler) Events() <-chan Event {
-	return h.events
-}
-
-// Close closes the event channel.
-// Should be called when the action is complete.
-func (h *ChannelHandler) Close() {
-	close(h.events)
-}
+func (silentHandler) OnEvent(Event)                                   {}
+func (silentHandler) Confirm(_ string, defaultYes bool) (bool, error) { return defaultYes, nil }
+func (silentHandler) IsInteractive() bool                             { return false }

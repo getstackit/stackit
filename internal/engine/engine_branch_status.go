@@ -602,7 +602,7 @@ func (e *engineImpl) evaluateDeletionStatus(ctx context.Context, branchName stri
 		parentName = parent.Name()
 	}
 
-	if parentRev, ok := e.planRev(ctx, revisions, parentName); ok && parentRev != "" {
+	if parentRev, err := e.planRev(ctx, revisions, parentName); err == nil && parentRev != "" {
 		if empty, err := e.isDiffEmpty(ctx, parentRev, branchName); err == nil && empty {
 			return DeletionStatus{SafeToDelete: true, Reason: "empty", Kind: DeletionReasonEmptyWithPR}
 		}

@@ -15,6 +15,7 @@ import (
 // NewAbsorbCmd creates the absorb command
 func NewAbsorbCmd() *cobra.Command {
 	var (
+		into         string
 		all          bool
 		dryRun       bool
 		force        bool
@@ -26,14 +27,22 @@ func NewAbsorbCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "absorb",
+		Args:  cobra.NoArgs,
 		Short: "Amend staged changes to the relevant commits in the current stack",
 		Long: `Amend staged changes to the relevant commits in the current stack.
 
-Relevance is calculated by checking the changes in each commit downstack from the current commit,
-and finding the first commit that each staged hunk (consecutive lines of changes) can be applied to deterministically.
-If there is no clear commit to absorb a hunk into, it will not be absorbed.
+Work from the tip while addressing review feedback across several branches.
+Stackit matches staged edits to the nearest commits that changed those lines.
+Use --into to direct staged text changes, including new files, to the latest
+commit on a specific branch in the current stack and scope.
 
-Prompts for confirmation before amending the commits, and restacks the branches upstack of the current branch.
+By default absorb restacks all affected descendants and returns you to the
+original branch. Unassigned changes stay staged.
+
+Examples:
+  stackit absorb --dry-run
+  stackit absorb --into feat/auth
+  stackit absorb --force --json
 
 CONFLICT RESOLUTION:
 If absorb encounters a merge conflict, use 'stackit abort' to restore the original state.
@@ -54,6 +63,7 @@ Use --show-conflict to see the current conflict state and what changes were bein
 				}
 				// Run absorb action
 				return absorb.Action(ctx.Context, deps, absorb.Options{
+					Into:    into,
 					All:     all,
 					DryRun:  dryRun,
 					Force:   force,
@@ -65,7 +75,9 @@ Use --show-conflict to see the current conflict state and what changes were bein
 		},
 	}
 
-	cmd.Flags().BoolVarP(&all, "all", "a", false, "Stage all unstaged tracked changes before absorbing. Unlike create and modify, this will not include untracked files, as file creations would never be absorbed.")
+	cmd.Flags().StringVar(&into, "into", "", "Amend staged text changes into this branch's latest commit.")
+	_ = cmd.RegisterFlagCompletionFunc("into", common.CompleteBranches)
+	cmd.Flags().BoolVarP(&all, "all", "a", false, "Stage all unstaged tracked changes before absorbing. Stage new files separately with git add.")
 	cmd.Flags().BoolVarP(&dryRun, "dry-run", "d", false, "Print which commits the hunks would be absorbed into, but do not actually absorb them.")
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "Do not prompt for confirmation; apply the hunks to the commits immediately.")
 	cmd.Flags().BoolVarP(&patch, "patch", "p", false, "Pick hunks to stage before absorbing.")

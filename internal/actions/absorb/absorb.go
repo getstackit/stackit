@@ -25,6 +25,7 @@ const (
 
 // Options contains options for the absorb command
 type Options struct {
+	Into    string
 	All     bool
 	DryRun  bool
 	Force   bool
@@ -67,28 +68,6 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		return errors.New("--patch requires terminal output and cannot be used with --json")
 	}
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-	stagingOpts := git.StagingOptions{Update: opts.All, Patch: opts.Patch && !opts.All}
-	var hunks []git.Hunk
-	var err error
-	if opts.DryRun {
-		hunks, err = eng.PreviewStagedHunks(ctx, stagingOpts)
-	} else {
-		deps.Snapshots.Take(ctx, actions.NewSnapshot("absorb",
-			actions.WithFlag(opts.All, "--all"),
-			actions.WithFlag(opts.Force, "--force"),
-			actions.WithFlag(opts.Patch, "--patch"),
-			actions.WithFlagValue("--restack", string(opts.Restack)),
-			actions.WithWorktreeCapture(engine.WorktreeCaptureTracked),
-		))
-		if err := eng.StageChanges(ctx, stagingOpts); err != nil {
-			return err
-		}
-		hunks, err = eng.ParseStagedHunks(ctx)
-	}
-	if err != nil {
-		return fmt.Errorf("failed to read staged changes: %w", err)
-	}
-
 	// Downstack is root-first. Search the contiguous path from the tip so an
 	// older scope boundary never hides a nearer, eligible parent.
 	downstackBranches := graph.Downstack(*currentBranch, engine.IncludeCurrentBranch)
@@ -105,11 +84,15 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 
 	commitsByBranch := eng.ReadBranchCommitNodes(ctx, downstackBranches)
 	var commits []git.CommitNode
+	var destinations []Destination
 	commitBranches := make(engine.CommitBranchMap)
 	for _, branch := range downstackBranches {
 		history, err := commitsByBranch.Get(branch.Name())
 		if err != nil {
 			return fmt.Errorf("failed to get commits for branch %s: %w", branch.Name(), err)
+		}
+		if len(history) > 0 && branch.EnsureCanModify() == nil {
+			destinations = append(destinations, Destination{Branch: branch.Name(), SHA: history[0].SHA})
 		}
 		for _, commit := range history {
 			commitBranches[commit.SHA] = branch.Name()
@@ -118,48 +101,58 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 	}
 	matcher := targetMatcher{eng: eng, commits: commits}
 
-	// Find target commit for each hunk
-	candidateTargets := []git.HunkTarget{}
-	absorbedTargets := []git.HunkTarget{}
-	unabsorbedHunks := []Unabsorbable{}
-
-	for _, hunk := range hunks {
-		switch {
-		case hunk.Binary:
-			unabsorbedHunks = append(unabsorbedHunks, Unabsorbable{Hunk: hunk, Reason: ReasonBinary})
-			continue
-		case hunk.IsNewFile:
-			unabsorbedHunks = append(unabsorbedHunks, Unabsorbable{Hunk: hunk, Reason: ReasonNewFile})
-			continue
-		case hunk.IsDeletedFile:
-			unabsorbedHunks = append(unabsorbedHunks, Unabsorbable{Hunk: hunk, Reason: ReasonDeletedFile})
-			continue
+	var explicit string
+	if opts.Into != "" {
+		for _, target := range destinations {
+			if target.Branch == opts.Into {
+				explicit = target.SHA
+				break
+			}
 		}
-
-		commitSHA, commitIndex, err := matcher.find(ctx, hunk)
-		if err != nil {
-			return fmt.Errorf("failed to find target commit for hunk: %w", err)
+		if explicit == "" {
+			return fmt.Errorf("cannot absorb into %q. Choose the current branch or a modifiable ancestor in scope with a commit to amend", opts.Into)
 		}
-
-		if commitSHA == "" {
-			// Hunk commutes with all commits - can't be absorbed
-			unabsorbedHunks = append(unabsorbedHunks, Unabsorbable{Hunk: hunk, Reason: ReasonCommutesWithAll})
-			continue
-		}
-
-		candidateTargets = append(candidateTargets, git.HunkTarget{
-			Hunk:        hunk,
-			CommitSHA:   commitSHA,
-			CommitIndex: commitIndex,
-		})
 	}
 
+	stagingOpts := git.StagingOptions{Update: opts.All, Patch: opts.Patch && !opts.All}
+	var hunks []git.Hunk
+	var err error
+	if opts.DryRun {
+		hunks, err = eng.PreviewStagedHunks(ctx, stagingOpts)
+	} else {
+		deps.Snapshots.Take(ctx, actions.NewSnapshot("absorb",
+			actions.WithFlag(opts.All, "--all"),
+			actions.WithFlagValue("--into", opts.Into),
+			actions.WithFlag(opts.Force, "--force"),
+			actions.WithFlag(opts.Patch, "--patch"),
+			actions.WithFlagValue("--restack", string(opts.Restack)),
+			actions.WithWorktreeCapture(engine.WorktreeCaptureTracked),
+		))
+		if err := eng.StageChanges(ctx, stagingOpts); err != nil {
+			return err
+		}
+		hunks, err = eng.ParseStagedHunks(ctx)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to read staged changes: %w", err)
+	}
+
+	proposals, err := matcher.propose(ctx, hunks, explicit)
+	if err != nil {
+		return err
+	}
+	var absorbedTargets []git.HunkTarget
+	var unabsorbedHunks []Unabsorbable
 	hunksByBranch := make(map[string]map[string][]git.Hunk)
-	for _, target := range candidateTargets {
+	for _, proposal := range proposals {
+		if proposal.SHA == "" {
+			unabsorbedHunks = append(unabsorbedHunks, Unabsorbable{Hunk: proposal.Hunk, Reason: proposal.Reason})
+			continue
+		}
+		target := git.HunkTarget{Hunk: proposal.Hunk, CommitSHA: proposal.SHA}
 		branchName := commitBranches[target.CommitSHA]
 		if branchName == "" {
-			unabsorbedHunks = append(unabsorbedHunks, Unabsorbable{Hunk: target.Hunk, Reason: ReasonUnknownBranch})
-			continue
+			return fmt.Errorf("unknown absorb target %s", target.CommitSHA)
 		}
 		if hunksByBranch[branchName] == nil {
 			hunksByBranch[branchName] = make(map[string][]git.Hunk)

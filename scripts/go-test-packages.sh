@@ -19,6 +19,11 @@ case "$tier" in
     list_all_packages
     ;;
 
+  race)
+    go list ./internal/workpool ./internal/git ./internal/engine ./internal/pr \
+      ./internal/actions/{restack,submit,sync}
+    ;;
+
   fast)
     list_all_packages | grep -Ev "${integration_packages}|${git_scenario_packages}"
     ;;
@@ -36,7 +41,7 @@ case "$tier" in
     ;;
 
   *)
-    echo "usage: $0 [all|fast|git|integration|unit]" >&2
+    echo "usage: $0 [all|fast|git|integration|unit|race]" >&2
     exit 2
     ;;
 esac

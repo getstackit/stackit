@@ -377,18 +377,31 @@ type BranchParentUpdate struct {
 // final topology without the named removed branches. It captures divergence
 // points before any mutation so related updates remain correct.
 func (e *engineImpl) ApplyParentUpdatesAfterRemovals(ctx context.Context, updates []BranchParentUpdate, removed []string) error {
-	if len(updates) == 0 {
-		return nil
+	apply, err := e.PrepareParentUpdatesAfterRemovals(ctx, updates, removed)
+	if err != nil {
+		return err
 	}
+	return apply(ctx)
+}
 
+// PreparedParentUpdates applies a validated batch with its original divergence points.
+type PreparedParentUpdates func(context.Context) error
+
+// PrepareParentUpdatesAfterRemovals does all read-only checks before any
+// checkout is removed or any child's metadata changes.
+func (e *engineImpl) PrepareParentUpdatesAfterRemovals(ctx context.Context, updates []BranchParentUpdate, removed []string) (PreparedParentUpdates, error) {
+	if len(updates) == 0 {
+		return func(context.Context) error { return nil }, nil
+	}
+	updates = slices.Clone(updates)
 	moves := make([]BranchParentMove, len(updates))
 	preserveBranches := make(Branches, 0, len(updates))
 	for i, update := range updates {
 		if update.Branch == update.NewParent {
-			return fmt.Errorf("branch %s cannot be its own parent", update.Branch)
+			return nil, fmt.Errorf("branch %s cannot be its own parent", update.Branch)
 		}
 		if update.Mode != DivergencePreserve && update.Mode != DivergenceRecompute {
-			return fmt.Errorf("unknown DivergenceMode: %d", update.Mode)
+			return nil, fmt.Errorf("unknown DivergenceMode: %d", update.Mode)
 		}
 		moves[i] = BranchParentMove{Branch: update.Branch, NewParent: update.NewParent}
 		if update.Mode == DivergencePreserve {
@@ -396,20 +409,30 @@ func (e *engineImpl) ApplyParentUpdatesAfterRemovals(ctx context.Context, update
 		}
 	}
 	if err := e.validateLinearParentMovesAfterRemovals(ctx, moves, removed); err != nil {
-		return err
+		return nil, err
 	}
 
 	divPoints := e.BatchDivergencePoints(ctx, preserveBranches)
+	for _, update := range updates {
+		if update.Mode == DivergencePreserve {
+			if rev, ok := divPoints.Rev(update.Branch); !ok || rev == "" {
+				return nil, fmt.Errorf("failed to determine divergence point for %s", update.Branch)
+			}
+		}
+	}
+	return func(ctx context.Context) error {
+		return e.applyParentUpdates(ctx, updates, divPoints)
+	}, nil
+}
+
+func (e *engineImpl) applyParentUpdates(ctx context.Context, updates []BranchParentUpdate, divPoints RevisionMap) error {
 	for _, update := range updates {
 		branch := e.GetBranch(update.Branch)
 		parent := e.GetBranch(update.NewParent)
 
 		switch update.Mode {
 		case DivergencePreserve:
-			divPoint, ok := divPoints.Rev(update.Branch)
-			if !ok || divPoint == "" {
-				return fmt.Errorf("failed to determine divergence point for %s", update.Branch)
-			}
+			divPoint, _ := divPoints.Rev(update.Branch)
 			if err := e.setParentPreservingDivergence(ctx, branch, parent, divPoint); err != nil {
 				return fmt.Errorf("failed to reparent %s to %s: %w", update.Branch, update.NewParent, err)
 			}

@@ -213,6 +213,8 @@ type BranchTracking interface {
 	// selects preserving each divergence point (captured before any mutation)
 	// or recomputing it against the new parent.
 	ReparentBranchesToParents(ctx context.Context, moves []BranchParentMove, opts ReparentOpts) error
+	// PrepareParentUpdatesAfterRemovals validates the batch before callers free checkouts.
+	PrepareParentUpdatesAfterRemovals(ctx context.Context, updates []BranchParentUpdate, removed []string) (PreparedParentUpdates, error)
 	// ApplyParentUpdatesAfterRemovals applies parent updates while evaluating
 	// linear-stack validation after removed branches have disappeared. Cleanup
 	// actions use this before deleting merged parents, so a chain collapse is

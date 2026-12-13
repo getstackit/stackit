@@ -82,6 +82,7 @@ func CanonicalWorktreePath(path WorktreePath) (WorktreePath, error) {
 type Worktree struct {
 	Path     WorktreePath
 	Branch   string // empty when the worktree is at detached HEAD
+	Locked   bool   // Git refuses automatic removal of a locked worktree
 	Prunable bool   // Git cannot locate the checkout at its registered path
 }
 
@@ -318,6 +319,8 @@ func (r *runner) ListWorktrees(ctx context.Context) (WorktreeList, error) {
 			current.Path = WorktreePath(strings.TrimPrefix(line, "worktree "))
 		case strings.HasPrefix(line, "branch "):
 			current.Branch = strings.TrimPrefix(strings.TrimPrefix(line, "branch "), BranchRefPrefix)
+		case line == "locked" || strings.HasPrefix(line, "locked "):
+			current.Locked = true
 		case line == "prunable" || strings.HasPrefix(line, "prunable "):
 			current.Prunable = true
 		}

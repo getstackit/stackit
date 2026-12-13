@@ -102,7 +102,10 @@ func PlanDryRun(ctx context.Context, deps Deps, opts Options) (DryRunPlan, error
 	if err != nil {
 		return DryRunPlan{}, err
 	}
-	cleanup := actions.PreviewBranchDeletions(ctx, deps.Cleanup, deletion, automaticDeletions(deletion))
+	cleanup, err := actions.PreviewBranchDeletions(ctx, deps.Cleanup, deletion, automaticDeletions(deletion))
+	if err != nil {
+		return DryRunPlan{}, err
+	}
 	for _, name := range slices.Sorted(maps.Keys(cleanup.DeletedBranches)) {
 		plan.Clean = append(plan.Clean, DryRunCleanItem{Branch: name, Reason: cleanup.DeletedBranches[name]})
 	}

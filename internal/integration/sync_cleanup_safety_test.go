@@ -1,6 +1,8 @@
 package integration
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -85,4 +87,87 @@ func TestSyncProtectsIgnoredEmptyManagedCheckout(t *testing.T) {
 	registration, err := sh.Engine.GetWorktreeForStack(t.Context(), "anchor")
 	require.NoError(t, err)
 	require.NotNil(t, registration)
+}
+
+type cleanupFailure struct {
+	engine.Engine
+	stage    string
+	removals int
+}
+
+func (e *cleanupFailure) ListWorktrees(ctx context.Context) (git.WorktreeList, error) {
+	if e.stage == "inspect" {
+		return nil, errors.New("cannot inspect checkouts")
+	}
+	return e.Engine.ListWorktrees(ctx)
+}
+
+func (e *cleanupFailure) RemoveWorktree(ctx context.Context, path engine.WorktreePath) error {
+	e.removals++
+	return e.Engine.RemoveWorktree(ctx, path)
+}
+
+func (e *cleanupFailure) PrepareParentUpdatesAfterRemovals(ctx context.Context, updates []engine.BranchParentUpdate, removed []string) (engine.PreparedParentUpdates, error) {
+	if e.stage == "prepare" {
+		return nil, errors.New("cannot prepare updates")
+	}
+	if e.stage == "apply" {
+		return func(context.Context) error { return errors.New("cannot apply updates") }, nil
+	}
+	return e.Engine.PrepareParentUpdatesAfterRemovals(ctx, updates, removed)
+}
+
+func TestSyncCleanupRetainsCheckoutOnFailure(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{"inspect", "prepare", "apply"} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			sh, path := mergedParentCheckout(t)
+			deps := common.SyncDeps(sh.Context)
+			failure := &cleanupFailure{Engine: sh.Engine, stage: stage}
+			deps.Cleanup.Engine = failure
+			opts := sync.Options{Restack: true}
+			if stage == "inspect" {
+				_, err := sync.PlanDryRun(sh.Context.Context, deps, opts)
+				require.ErrorContains(t, err, "cannot inspect")
+			}
+			err := sync.Action(sh.Context.Context, deps, opts, &sync.NullHandler{})
+			require.ErrorContains(t, err, "cannot "+stage)
+			if stage == "apply" {
+				require.Equal(t, 1, failure.removals)
+			} else {
+				require.Zero(t, failure.removals)
+			}
+			checkouts, err := sh.Engine.ListWorktrees(t.Context())
+			require.NoError(t, err)
+			resolved, err := filepath.EvalSymlinks(path)
+			require.NoError(t, err)
+			require.Equal(t, engine.WorktreePath(resolved), checkouts.PathForBranch("b"))
+			dirty, err := sh.Engine.WorktreeHasUncommittedChanges(t.Context(), engine.WorktreePath(path))
+			require.NoError(t, err)
+			require.False(t, dirty)
+			require.Equal(t, "b", sh.Engine.GetBranch("c").ParentOrTrunk())
+
+			require.NoError(t, sync.Action(sh.Context.Context, common.SyncDeps(sh.Context), opts, &sync.NullHandler{}))
+			require.NoDirExists(t, path)
+			require.False(t, sh.Engine.GetBranch("b").IsTracked())
+			require.Equal(t, "a", sh.Engine.GetBranch("c").ParentOrTrunk())
+		})
+	}
+}
+
+func TestSyncHoldsLockedCheckout(t *testing.T) {
+	t.Parallel()
+	sh, path := mergedParentCheckout(t)
+	sh.RunGit("worktree", "lock", "--reason", "offline", path)
+	deps := common.SyncDeps(sh.Context)
+	opts := sync.Options{Restack: true}
+	preview, err := sync.PlanDryRun(sh.Context.Context, deps, opts)
+	require.NoError(t, err)
+	require.NotContains(t, preview.Result().WouldClean, "b")
+	handler := &reparentRecordingHandler{}
+	require.NoError(t, sync.Action(sh.Context.Context, deps, opts, handler))
+	require.Equal(t, []string{"b"}, handler.summary.HeldBranches)
+	require.Equal(t, "b", sh.Engine.GetBranch("c").ParentOrTrunk())
+	require.DirExists(t, path)
 }

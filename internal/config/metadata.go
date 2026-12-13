@@ -21,8 +21,10 @@ type Option struct {
 	Default any
 	// ValidValues lists allowed values for enum-type options (nil if any value allowed)
 	ValidValues []string
-	// Example is an example value for the template (optional, used when Default is nil)
+	// Example supplies a template value for an unset default or list.
 	Example string
+	// CLIExample overrides the template example for a single CLI argument.
+	CLIExample string
 	// Section groups related options together in the generated template
 	Section string
 	// Comment provides additional context in the template (e.g., "Placeholders: {username}, {date}")
@@ -139,6 +141,7 @@ var Options = []Option{
 		Binding: listSetting((*GitConfig).SubmitLabels,
 			func(p *ProjectConfig) []string { return p.Submit.Labels }),
 		GitKey:      KeySubmitLabels,
+		CLIExample:  "needs-review",
 		Description: "Default labels",
 		Default:     []string{},
 		Section:     SectionSubmit,
@@ -148,6 +151,7 @@ var Options = []Option{
 		Binding: listSetting((*GitConfig).SubmitReviewers,
 			func(p *ProjectConfig) []string { return p.Submit.Reviewers }),
 		GitKey:      KeySubmitReviewers,
+		CLIExample:  "teammate1",
 		Description: "Default reviewers",
 		Default:     []string{},
 		Section:     SectionSubmit,
@@ -157,6 +161,7 @@ var Options = []Option{
 		Binding: listSetting((*GitConfig).SubmitAssignees,
 			func(p *ProjectConfig) []string { return p.Submit.Assignees }),
 		GitKey:      KeySubmitAssignees,
+		CLIExample:  "octocat",
 		Description: "Default assignees",
 		Default:     []string{},
 		Section:     SectionSubmit,
@@ -235,6 +240,7 @@ var Options = []Option{
 		Binding: stringSetting((*GitConfig).WorktreeBasePath, (*GitConfig).SetWorktreeBasePath,
 			func(p *ProjectConfig) string { return p.Worktree.BasePath }),
 		GitKey:      KeyWorktreeBasePath,
+		CLIExample:  "../worktrees",
 		Description: "Base directory (empty = auto)",
 		Default:     "",
 		Section:     SectionWorktree,

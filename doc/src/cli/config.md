@@ -62,6 +62,16 @@ stackit config get <key>
 stackit config unset <key>
 ```
 
+### Reset personal configuration
+
+```bash
+stackit config reset
+```
+
+This clears registered local overrides and hook approvals. Team settings
+in `.stackit.yaml` and global Git settings remain in place. Run
+`stackit config show` to see which values now apply.
+
 ## Available options
 
 !!! note "Auto-generated content"

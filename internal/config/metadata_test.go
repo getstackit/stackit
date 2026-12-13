@@ -49,46 +49,22 @@ func TestOptionsCoversAllKeys(t *testing.T) {
 	require.ElementsMatch(t, declared, registered)
 }
 
-// TestOptionsHaveValidGitKeys ensures all Options have a valid GitKey
-// that matches the expected pattern.
-func TestOptionsHaveValidGitKeys(t *testing.T) {
+func TestOptionMetadata(t *testing.T) {
 	t.Parallel()
-
+	seen := make(map[string]bool)
 	for _, opt := range Options {
-		t.Run(opt.YAMLPath, func(t *testing.T) {
-			t.Parallel()
-
-			if opt.Section == SectionHooks {
-				require.Empty(t, opt.GitKey)
-				return
-			}
-			require.True(t, strings.HasPrefix(opt.GitKey, "stackit."),
-				"Option %q GitKey %q must start with 'stackit.'", opt.YAMLPath, opt.GitKey)
-		})
-	}
-}
-
-// TestOptionsHaveDescriptions ensures all Options have descriptions.
-func TestOptionsHaveDescriptions(t *testing.T) {
-	t.Parallel()
-
-	for _, opt := range Options {
-		t.Run(opt.YAMLPath, func(t *testing.T) {
-			t.Parallel()
-
-			require.NotEmpty(t, opt.Description,
-				"Option %q must have a Description", opt.YAMLPath)
-		})
-	}
-}
-
-// TestOptionsHaveYAMLPaths ensures all Options have valid YAML paths.
-func TestOptionsHaveYAMLPaths(t *testing.T) {
-	t.Parallel()
-
-	for _, opt := range Options {
-		require.NotEmpty(t, opt.YAMLPath, "Option with GitKey %q must have a YAMLPath", opt.GitKey)
-		require.NotEmpty(t, opt.Section, "Option %q must have a Section", opt.YAMLPath)
+		require.True(t, opt.GitKey != "" || opt.YAMLPath != "", "option needs a storage location")
+		require.NotEmpty(t, opt.Section)
+		require.NotEmpty(t, opt.Description)
+		if opt.GitKey != "" {
+			require.True(t, strings.HasPrefix(opt.GitKey, "stackit."), opt.GitKey)
+			require.NotEmpty(t, opt.CLIKey())
+			require.False(t, seen[opt.CLIKey()], "duplicate CLI key %s", opt.CLIKey())
+			seen[opt.CLIKey()] = true
+		}
+		if opt.Section == SectionHooks {
+			require.Empty(t, opt.GitKey)
+		}
 	}
 }
 

@@ -173,15 +173,34 @@ func TestScrollback_EmptySummaryQuitsWithoutPrinting(t *testing.T) {
 	require.Empty(t, h.printed)
 }
 
+func TestCompactSyncRows(t *testing.T) {
+	t.Parallel()
+	h := newScrollbackHarness(t)
+	h.send(PhaseStartMsg{Phase: PhaseTrunk})
+	h.send(PhaseDetailMsg{Branch: "main", Message: "updated → abc1234"})
+	h.send(PhaseStartMsg{Phase: PhaseRestack})
+	h.send(PhaseDetailMsg{Branch: "feat/web", IsCurrent: true, Mark: MarkWarn, Message: "restack conflict"})
+	h.send(CompleteMsg{Summary: "Sync incomplete"})
+	h.drain()
+	require.Equal(t, []string{
+		"  ✓ main           updated → abc1234",
+		"● ⚠ feat/web       restack conflict",
+		"", "Sync incomplete",
+	}, h.plain())
+
+	row := PhaseDetailMsg{Branch: "feat/web", Message: "restacked onto a-very-long-parent", Short: "restacked · #42"}
+	require.Equal(t, "  ✓ feat/web restacked · #42", ansi.Strip(row.row(32, false)))
+}
+
 func TestScrollback_InProgressRowsNeverPrint(t *testing.T) {
 	t.Parallel()
 	h := newScrollbackHarness(t)
 	h.send(PhaseStartMsg{Phase: PhaseGitHub, Message: "GITHUB"})
 	h.send(PhaseDetailMsg{Phase: PhaseGitHub, Mark: MarkInProgress, Message: "Updating PR metadata for 2 branches..."})
-	h.send(CompleteMsg{Summary: "done"})
+	h.send(CompleteMsg{Summary: "done", Compact: true})
 	h.drain()
 
-	require.Equal(t, []string{"", "done"}, h.plain())
+	require.Equal(t, []string{"done"}, h.plain())
 }
 
 // TestScrollback_RealProgramKeepsEveryRow runs the model inside a real Bubble

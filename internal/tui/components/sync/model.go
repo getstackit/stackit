@@ -92,6 +92,7 @@ type Model struct {
 
 	// Ordered scrollback: lines waiting to print, whether a print is in
 	// flight, and whether to quit once everything has printed.
+	hasRows     bool
 	pending     []string
 	printing    bool
 	quitOnDrain bool
@@ -114,18 +115,37 @@ type PhaseCompleteMsg struct {
 
 // PhaseDetailMsg adds a detail line to a phase (printed above TUI)
 type PhaseDetailMsg struct {
-	Phase   Phase
-	Message string
-	Short   string     // Optional reduced row for narrow displays
-	Mark    DetailMark // Status glyph for the row (defaults to MarkDone)
+	Branch    string // A separate branch column selects the compact sync layout.
+	IsCurrent bool
+	Phase     Phase
+	Message   string
+	Short     string     // Optional reduced row for narrow displays
+	Mark      DetailMark // Status glyph for the row (defaults to MarkDone)
 }
 
 func (msg PhaseDetailMsg) row(width int, verbose bool) string {
 	prefix := "  " + msg.Mark.glyph() + " "
+	if msg.Branch != "" {
+		if msg.IsCurrent {
+			prefix = style.ColorGreen("● ") + msg.Mark.glyph() + " "
+		}
+		name := style.BranchStyle(style.BranchStyleOpts{IsCurrent: msg.IsCurrent}).Bold(true).Render(msg.Branch)
+		// Use a stable column for short names without buffering streaming rows.
+		// Drop padding before shortening any detail on a narrow terminal.
+		gap := max(1, 15-lipgloss.Width(name))
+		if lipgloss.Width(prefix+name+msg.Message)+gap > width {
+			gap = 1
+		}
+		if msg.Short != "" && lipgloss.Width(prefix+name+msg.Message)+gap > width {
+			msg.Message = msg.Short
+		}
+		msg.Message = name + strings.Repeat(" ", gap) + msg.Message
+		msg.Short = "" // Always wrap the branch name and outcome together in full.
+	}
 	if verbose || width <= 0 {
 		return prefix + msg.Message
 	}
-	if width < 20 {
+	if width < 20 && !msg.IsCurrent {
 		prefix = msg.Mark.glyph() + " "
 	}
 	available := max(1, width-lipgloss.Width(prefix))
@@ -159,6 +179,7 @@ type ProgressTickMsg struct {
 // CompleteMsg indicates sync is complete
 type CompleteMsg struct {
 	Summary string
+	Compact bool
 }
 
 // NewModel creates a new sync model
@@ -221,7 +242,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case PhaseCompleteMsg:
-		// Phase completed - nothing to do, next phase will start
+		if m.CurrentPhase == msg.Phase {
+			m.CurrentDetail = ""
+		}
 		return m, nil
 
 	case PhaseDetailMsg:
@@ -242,6 +265,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.pending = append(m.pending, m.phaseHeaders[msg.Phase])
 		}
+		m.hasRows = true
 		m.pending = append(m.pending, msg.row(m.Width, m.Verbose))
 		return m, m.flush()
 
@@ -274,7 +298,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.quitOnDrain = true
 		// The summary prints after every queued row; flush quits once drained.
 		if msg.Summary != "" {
-			m.pending = append(m.pending, "", msg.Summary)
+			if m.hasRows || !msg.Compact {
+				m.pending = append(m.pending, "")
+			}
+			m.pending = append(m.pending, msg.Summary)
 		}
 		return m, m.flush()
 	}

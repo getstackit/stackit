@@ -3,6 +3,7 @@ package stack
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
@@ -81,8 +82,66 @@ func TestInteractiveSyncHandler_EmitEvent_Progress(t *testing.T) {
 	require.True(t, ok, "expected PhaseDetailMsg, got %T", messages[0])
 	require.Equal(t, syncComponent.PhaseTrunk, detailMsg.Phase)
 	require.Equal(t, syncComponent.MarkDone, detailMsg.Mark)
-	require.Contains(t, detailMsg.Message, "main")
+	require.Equal(t, "main", detailMsg.Branch)
 	require.Contains(t, detailMsg.Message, "abc1234")
+}
+
+func TestCompactSyncDetails(t *testing.T) {
+	t.Parallel()
+	runner := tui.NewMockRunner()
+	h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+	const name = "alice/20260901000000/api"
+	h.currentBranch = name
+	h.Start()
+	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseGitHub, Type: syncAction.EventStarted})
+	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseGitHub, Type: syncAction.EventCompleted, Message: "Updated PR metadata"})
+	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseBranches, Type: syncAction.EventCompleted, Branch: name, NewRevision: "abcdef0"})
+	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseBranches, Type: syncAction.EventSkipped, Branch: name, Conflict: true})
+	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseClean, Type: syncAction.EventCompleted, Branch: name, Message: "merged into main"})
+	h.OnRestackBranch(actions.RestackBranchEvent{
+		Branch: name, Parent: "main", Result: actions.RestackDone, PRNumber: new(git.PRNumber(42)),
+		Reparented: true, OldParent: "base", NewParent: "main",
+	})
+	h.OnRestackBranch(actions.RestackBranchEvent{Branch: "web", Result: actions.RestackConflict})
+	h.OnRestackBranch(actions.RestackBranchEvent{Branch: "docs", Result: actions.RestackBlocked})
+	require.Empty(t, runner.Messages()[0].(syncComponent.PhaseStartMsg).Message)
+	var rows []syncComponent.PhaseDetailMsg
+	for _, msg := range runner.Messages() {
+		if row, ok := msg.(syncComponent.PhaseDetailMsg); ok {
+			rows = append(rows, row)
+		}
+	}
+	require.Equal(t, []string{"synced", "diverged from remote", "deleted · merged into main",
+		"reparented from base to main", "restacked onto main · #42", "restack conflict", "blocked by conflict in stack"}, detailMessages(runner))
+	require.Equal(t, "api", rows[0].Branch)
+	require.True(t, rows[0].IsCurrent)
+	require.Equal(t, name, rows[1].Branch)
+	require.Equal(t, name, rows[2].Branch)
+	for _, i := range []int{1, 5, 6} {
+		require.Equal(t, syncComponent.MarkWarn, rows[i].Mark)
+	}
+}
+
+func TestCompactSyncSummary(t *testing.T) {
+	t.Parallel()
+	render := func(s syncAction.Summary) string {
+		return ansi.Strip(compactSyncSummary(s, 1200*time.Millisecond))
+	}
+	require.Equal(t, "✓ Everything is up to date (1.2s)", render(syncAction.Summary{UpToDate: true}))
+	require.Equal(t, "✓ Synced · 2 updated · 1 restacked · 1 deleted (1.2s)", render(syncAction.Summary{
+		TrunkUpdated: true, BranchesSynced: 1, BranchesRestacked: 1, BranchesDeleted: 1,
+	}))
+	require.Equal(t, "✗ Sync failed · 1 updated (1.2s)", render(syncAction.Summary{TrunkUpdated: true, Failed: true}))
+	require.Equal(t, "⚠ Sync incomplete · 1 diverged · 1 conflict · 1 blocked (1.2s)\n\n  Compare feat/api with its remote\n  st restack --branch 'user/feat$web'", render(syncAction.Summary{
+		RemoteIssues:     []syncAction.RemoteIssue{{Branch: "feat/api"}},
+		ConflictBranches: []string{"user/feat$web"}, BranchesSkipped: 1, BranchesBlocked: 1,
+	}))
+	held := render(syncAction.Summary{HeldBranches: []string{"main"}, WorktreeHolds: []actions.RestackHeldInfo{
+		{Branch: "main", Reason: "worktree /tmp/main has uncommitted changes"},
+	}})
+	require.Contains(t, held, "Sync incomplete · 1 held")
+	require.Contains(t, held, "Commit or stash the changes there")
+	require.Contains(t, held, "Then retry st sync")
 }
 
 func TestInteractiveSyncHandler_Complete(t *testing.T) {
@@ -370,6 +429,8 @@ func TestSyncHandlersAgreeOnRoutineRows(t *testing.T) {
 			t.Parallel()
 			runner := tui.NewMockRunner()
 			interactive := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+			interactive.verbose = true
+			interactive.Start()
 			out := output.NewTestOutput()
 			simple := NewSimpleSyncHandler(out)
 			for _, h := range []syncAction.Handler{interactive, simple} {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	stdsync "sync"
+	"time"
 
 	"github.com/getstackit/stackit/internal/term"
 
@@ -23,6 +24,7 @@ import (
 
 // SyncUIOptions controls interactive detail without changing action behavior.
 type SyncUIOptions struct {
+	CurrentBranch string
 	// Verbose shows full branch names and revision hashes in interactive rows.
 	Verbose bool
 	// BranchNames seeds the short-name collision check with every branch the
@@ -50,6 +52,7 @@ func newSyncUI(out output.Output, logger output.Logger, cancel func(), opts Sync
 		runner.Start()
 		h := NewInteractiveSyncHandler(runner, model, out, logger)
 		h.verbose = opts.Verbose
+		h.currentBranch = opts.CurrentBranch
 		h.names.Observe(opts.BranchNames...)
 		return runner, h
 	}
@@ -336,16 +339,19 @@ func isRoutineSyncEvent(event syncAction.Event) bool {
 
 // InteractiveSyncHandler provides bubbletea TUI for TTY environments
 type InteractiveSyncHandler struct {
-	runner       tui.Sender
-	model        *syncComponent.Model
-	output       output.Output
-	logger       output.Logger
-	mu           stdsync.Mutex
-	totalOps     int
-	completedOps int
-	currentPhase syncAction.Phase
-	verbose      bool
-	names        *style.BranchNameResolver
+	runner        tui.Sender
+	model         *syncComponent.Model
+	output        output.Output
+	logger        output.Logger
+	mu            stdsync.Mutex
+	totalOps      int
+	completedOps  int
+	currentPhase  syncAction.Phase
+	currentBranch string
+	started       time.Time
+	compact       bool
+	verbose       bool
+	names         *style.BranchNameResolver
 
 	// restack-only: count of already-current branches whose rows were
 	// suppressed, reported as a summary count instead.
@@ -385,6 +391,9 @@ func (h *InteractiveSyncHandler) displayName(name string) string {
 func (h *InteractiveSyncHandler) Start() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	// Standalone restack calls OnRestackStart instead and keeps its own layout.
+	h.compact = !h.verbose
+	h.started = time.Now()
 	h.totalOps = 0
 	h.completedOps = 0
 }
@@ -414,22 +423,21 @@ func (h *InteractiveSyncHandler) EmitEvent(event syncAction.Event) {
 	if event.Type == syncAction.EventStarted && event.Phase != h.currentPhase {
 		h.currentPhase = event.Phase
 		h.logger.Debug("InteractiveSyncHandler.EmitEvent phase transition phase=%v", event.Phase)
-		h.runner.Send(syncComponent.PhaseStartMsg{
-			Phase:   syncComponent.Phase(event.Phase),
-			Message: phaseMessages[event.Phase],
-		})
+		start := syncComponent.PhaseStartMsg{Phase: syncComponent.Phase(event.Phase)}
+		if !h.compact {
+			start.Message = phaseMessages[event.Phase]
+		}
+		h.runner.Send(start)
 		return
 	}
 
 	h.names.Observe(event.Branch)
 
-	// Build detail message and determine status
-	detail, mark := h.formatEventDetail(event)
-	if detail != "" {
+	if h.compact {
+		h.compactEvent(event)
+	} else if detail, mark := h.formatEventDetail(event); detail != "" {
 		h.runner.Send(syncComponent.PhaseDetailMsg{
-			Phase:   syncComponent.Phase(event.Phase),
-			Message: detail,
-			Mark:    mark,
+			Phase: syncComponent.Phase(event.Phase), Message: detail, Mark: mark,
 		})
 	}
 	if event.Phase == syncAction.PhaseRestack && h.totalOps > 0 && (event.Type == syncAction.EventCompleted || event.Type == syncAction.EventSkipped) {
@@ -519,12 +527,15 @@ func (h *InteractiveSyncHandler) finish(summaryMsg string) {
 		}
 		return
 	}
-	h.runner.Send(syncComponent.CompleteMsg{Summary: summaryMsg})
+	h.runner.Send(syncComponent.CompleteMsg{Summary: summaryMsg, Compact: h.compact})
 	h.runner.Wait()
 }
 
 // formatSummary formats the sync summary
 func (h *InteractiveSyncHandler) formatSummary(summary syncAction.Summary) string {
+	if h.compact {
+		return compactSyncSummary(summary, time.Since(h.started))
+	}
 	return formatSyncSummary(summary, "   ")
 }
 
@@ -602,6 +613,21 @@ func (h *InteractiveSyncHandler) OnRestackBranch(restack actions.RestackBranchEv
 		return
 	}
 
+	if h.compact {
+		h.compactRestack(restack)
+	} else {
+		h.restackDetail(restack)
+	}
+
+	// Update progress
+	h.completedOps++
+	h.runner.Send(syncComponent.ProgressTickMsg{
+		Completed: h.completedOps,
+		Total:     h.totalOps,
+	})
+}
+
+func (h *InteractiveSyncHandler) restackDetail(restack actions.RestackBranchEvent) {
 	rowStyle := common.RestackRowStyle{Name: h.displayName, HideRevision: !h.verbose}
 	if reparent := common.FormatRestackReparent(restack, rowStyle); reparent != "" {
 		h.sendRestackDetail(reparent, "", syncComponent.MarkDone)
@@ -620,13 +646,6 @@ func (h *InteractiveSyncHandler) OnRestackBranch(restack actions.RestackBranchEv
 		short = "Restacked " + ref + style.ColorBranchNameIf(h.displayName(restack.Branch), restack.IsCurrent)
 	}
 	h.sendRestackDetail(row, short, mark)
-
-	// Update progress
-	h.completedOps++
-	h.runner.Send(syncComponent.ProgressTickMsg{
-		Completed: h.completedOps,
-		Total:     h.totalOps,
-	})
 }
 
 func (h *InteractiveSyncHandler) sendRestackDetail(message, short string, mark syncComponent.DetailMark) {
@@ -737,7 +756,12 @@ func (h *InteractiveSyncHandler) PromptResolveConflicts(conflictBranches []strin
 
 func (h *InteractiveSyncHandler) promptResolveConflicts(conflictBranches []string, prompt func(string, bool) (bool, error)) (bool, error) {
 	h.runner.Pause()
-	describeRestackConflicts(h.output, conflictBranches)
+	if h.compact {
+		h.output.Newline()
+		h.output.Info("%s Conflicted stacks were left untouched. Independent stacks were processed.", style.MarkWarning())
+	} else {
+		describeRestackConflicts(h.output, conflictBranches)
+	}
 	resolve, err := prompt("Resolve conflicts now?", false)
 	if !resolve || err != nil {
 		h.runner.Resume()

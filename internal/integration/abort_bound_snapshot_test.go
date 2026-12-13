@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/engine"
 )
 
 // buildConflictingTrio sets up main -> a -> b -> c where b and c touch the same
@@ -158,12 +160,15 @@ func TestAbortPrefersAbsorbCleanupOverStaleContinuation(t *testing.T) {
 		`{"currentBranchOverride":"c","expectedBranchRevision":"`+sh.revParse("b")+`","snapshotId":"`+createC+`"}`)
 
 	// Absorb's failure mode: the user's uncommitted work stashed under its marker.
-	sh.WriteFile("notes.txt", "uncommitted work\n").
-		Git("stash push --include-untracked -m stackit-absorb-temp")
+	sh.WriteFile("notes.txt", "uncommitted work\n")
+	eng, err := engine.NewEngine(t.Context(), engine.Options{RepoRoot: sh.scene.Dir, Trunk: "main"})
+	require.NoError(t, err)
+	_, err = eng.SaveAbsorb(t.Context(), "c")
+	require.NoError(t, err)
 	cBefore := sh.revParse("c")
 
 	sh.Run("abort --force").
-		OutputContains("Restored 1 absorb stash entries")
+		OutputContains("Restored absorb changes on c")
 
 	sh.HasBranches("a", "b", "c", "main")
 	require.Equal(t, cBefore, sh.revParse("c"))

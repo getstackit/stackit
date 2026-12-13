@@ -3,6 +3,7 @@ package absorb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -18,10 +19,7 @@ import (
 )
 
 const (
-	absorbStashMarker         = "stackit-absorb-temp"
-	absorbStashStagedMarker   = absorbStashMarker + "-staged"
-	absorbStashUnstagedMarker = absorbStashMarker + "-unstaged"
-	unknown                   = "unknown"
+	unknown = "unknown"
 )
 
 // Options contains options for the absorb command
@@ -44,7 +42,7 @@ type Deps struct {
 }
 
 // Action performs the absorb operation
-func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confirmer) error {
+func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confirmer) (resultErr error) {
 	eng, out := deps.Engine, deps.Out
 
 	// Validate preconditions
@@ -108,7 +106,6 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		out.Info("Nothing to absorb.")
 		return nil
 	}
-	originalHunks := hunks
 
 	// Downstack is root-first. Search the contiguous path from the tip so an
 	// older scope boundary never hides a nearer, eligible parent.
@@ -267,84 +264,17 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		}
 	}
 
-	// Stash staged and unstaged changes separately to avoid reintroducing absorbed hunks.
-	status, err := eng.GetWorkingTreeStatus(ctx)
+	// Capture all three layers together. A staged-only stash is lossy when
+	// the same lines also carry unstaged edits.
+	saved, err := eng.SaveAbsorb(ctx, currentBranch.Name())
 	if err != nil {
-		return fmt.Errorf("failed to read working tree status: %w", err)
+		return err
 	}
-	hasUnstagedOrUntracked := status.HasUnstagedChanges()
-
-	var (
-		stashedStaged   bool
-		stashedUnstaged bool
-		stagedFallback  bool
-		absorbSucceeded bool
-		unstagedPatch   string
-	)
-
-	if hasStaged {
-		stashOutput, stashErr := eng.StashPushStaged(ctx, absorbStashStagedMarker)
-		if stashErr != nil {
-			// Some Git versions can return a non-zero exit while still creating the stash entry.
-			stashList, listErr := eng.StashList(ctx)
-			if listErr == nil {
-				if findStashRef(stashList, absorbStashStagedMarker) != "" {
-					stashedStaged = true
-				}
-			}
-			// Fallback: capture the unstaged delta as a patch, then reset staged changes.
-			stagedFallback = true
-		} else if !strings.Contains(stashOutput, "No local changes to save") {
-			stashedStaged = true
-		}
-	}
-
-	if stagedFallback {
-		// Capture the unstaged (index->worktree) delta before `reset --hard`
-		// wipes it. We reapply this patch with `git apply` (working tree only)
-		// after the rewrite instead of popping a `--keep-index` stash: that pop
-		// three-way merges against a tree already containing the absorbed
-		// content and writes literal conflict markers into the user's files.
-		// `git apply` applies atomically or not at all, so it never conflicts.
-		// `reset --hard` leaves untracked files in place, so they need no
-		// handling here.
-		//
-		// Capture with `git diff --binary`: a tracked binary file with unstaged
-		// edits would otherwise diff to only a "Binary files ... differ"
-		// placeholder that `git apply` cannot reapply, silently losing the edit
-		// (and, because git apply is atomic per invocation, poisoning any
-		// coexisting text edits too).
-		if status.Unstaged {
-			diff, diffErr := eng.GetUnstagedDiffBinary(ctx)
-			if diffErr != nil {
-				return fmt.Errorf("failed to capture unstaged changes: %w", diffErr)
-			}
-			unstagedPatch = diff
-		}
-
-		if err := eng.ResetHard(ctx, "HEAD"); err != nil {
-			return fmt.Errorf("failed to reset staged changes: %w", err)
-		}
-	} else if hasUnstagedOrUntracked {
-		stashOutput, stashErr := eng.StashPush(ctx, absorbStashUnstagedMarker)
-		if stashErr != nil {
-			return fmt.Errorf("failed to stash unstaged changes: %w", stashErr)
-		}
-		if !strings.Contains(stashOutput, "No local changes to save") {
-			stashedUnstaged = true
-		}
-	}
-
+	var applied git.Hunks
 	defer func() {
-		restoreStashedState(ctx, eng, out, restoreParams{
-			stashedStaged:   stashedStaged,
-			stashedUnstaged: stashedUnstaged,
-			stagedFallback:  stagedFallback,
-			absorbSucceeded: absorbSucceeded,
-			unstagedPatch:   unstagedPatch,
-			unabsorbedHunks: unabsorbedHunks,
-			originalHunks:   originalHunks,
-		})
+		if err := eng.RestoreAbsorb(context.WithoutCancel(ctx), saved, applied); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("absorb recovery stash %s retained: %w", saved.SHA, err))
+		}
 	}()
 
 	// Track the oldest modified branch to know where to start restacking from
@@ -376,6 +306,11 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		}
 	}
 
+	// Preserve patch order even when multiple branches edited the same file.
+	for _, target := range absorbedTargets {
+		applied = append(applied, target.Hunk)
+	}
+
 	// Warn about unabsorbed hunks
 	if len(unabsorbedHunks) > 0 {
 		out.Warn("The following hunks could not be absorbed:")
@@ -396,13 +331,6 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 	if err := eng.RebuildBranches(modifiedBranches); err != nil {
 		return fmt.Errorf("failed to refresh engine after absorb: %w", err)
 	}
-
-	// The rewrite is complete: the staged hunks now live in commits. Flip the
-	// restore flag BEFORE the follow-up restack — if anything below fails, the
-	// deferred restore must take the success path. The failure path re-stages
-	// the original hunks, which would duplicate content that is already
-	// committed.
-	absorbSucceeded = true
 
 	// Restack branches according to mode
 	if oldestModifiedBranch != "" {

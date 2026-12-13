@@ -16,6 +16,7 @@ type PreparedRestack struct {
 type preparedStep struct {
 	item           RestackPlanItem
 	expectedTip    string
+	expectedParent string
 	rerereResolved int
 }
 
@@ -28,7 +29,23 @@ func (e *engineImpl) PrepareRestack(ctx context.Context, plan *RestackPlan, opts
 	}
 	// Capture the plan before invoking caller-supplied progress callbacks.
 	source := *plan
-	report, err := e.ValidateRebases(ctx, source.specs, opts)
+	// A parent replayed in this batch resolves to its newly produced tip.
+	// All other inputs must stay at the commit selected by the planner,
+	// even if a branch name is moved before the replay begins.
+	specs := source.Specs()
+	for i, spec := range specs {
+		item := source.items[spec.Branch]
+		parent, planned := source.items[item.NewParent]
+		switch {
+		case planned && parent.Action == RestackPlanApplyValidated:
+			continue
+		case parent.TargetRev != "":
+			specs[i].fixedParent = parent.TargetRev
+		default:
+			specs[i].fixedParent = item.ParentRev
+		}
+	}
+	report, err := e.ValidateRebases(ctx, specs, opts)
 	if err != nil {
 		return PreparedRestack{}, nil, err
 	}
@@ -60,7 +77,10 @@ func (e *engineImpl) PrepareRestack(ctx context.Context, plan *RestackPlan, opts
 		if source.tips[name] == "" || item.ParentRev == "" || (item.Action != RestackPlanApplyMetadataRefresh && item.TargetRev == "") {
 			return PreparedRestack{}, nil, fmt.Errorf("incomplete restack step for %s", name)
 		}
-		steps[name] = preparedStep{item: item, expectedTip: source.tips[name], rerereResolved: report.RerereResolved[name]}
+		steps[name] = preparedStep{
+			item: item, expectedTip: source.tips[name],
+			expectedParent: source.tips[item.NewParent], rerereResolved: report.RerereResolved[name],
+		}
 	}
 	return PreparedRestack{owner: e, steps: steps}, report, nil
 }

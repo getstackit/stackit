@@ -56,3 +56,31 @@ func TestPreparedRestackRejectsInvalidSelectionsBeforeWriting(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"a": wantA, "b": wantB}, s.Git.ReadRevisions(ctx, "a", "b").Values())
 }
+
+func TestPreparedRestackRejectsMovedParent(t *testing.T) {
+	t.Parallel()
+	for _, phase := range []string{"before validation", "before apply"} {
+		t.Run(phase, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack("a")
+			s.Checkout("main").CommitChange("advance.txt", "advance main")
+			branches := engine.BranchesOf(s.Engine.GetBranch("a"))
+			refs := []string{"a", git.MetadataRefName("a")}
+			before := s.Git.ReadRevisions(ctx, refs...).Values()
+			plan, err := s.Engine.PlanRestack(ctx, branches)
+			require.NoError(t, err)
+			if phase == "before validation" {
+				s.CommitChange("more.txt", "advance main again")
+			}
+			prepared, _, err := s.Engine.PrepareRestack(ctx, plan, engine.ValidateRebasesOpts{})
+			require.NoError(t, err)
+			if phase == "before apply" {
+				s.CommitChange("more.txt", "advance main again")
+			}
+			_, err = s.Engine.ApplyRestack(ctx, branches, prepared, engine.RestackOpts{})
+			require.ErrorContains(t, err, "parent main changed")
+			require.Equal(t, before, s.Git.ReadRevisions(ctx, refs...).Values())
+		})
+	}
+}

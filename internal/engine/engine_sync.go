@@ -95,17 +95,21 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, pre
 	// 1. Collect all the data required for the restack (in bulk)
 	allMeta, allRevisions, metaRefSHAs := e.collectRestackData(ctx, branches.Names())
 
-	// A new commit between validation and application must not become the
-	// expected old tip for a replay that never included it. Check the whole
-	// requested set before moving any branch. CAS covers subsequent changes.
+	// Check the entire selection before moving any ref. A parent can
+	// advance independently of the branch that was replayed onto it.
+	if err := ctx.Err(); err != nil {
+		return RestackBatchResult{RemainingBranches: branches.Names()}, err
+	}
 	if prepared != nil {
 		for _, branch := range branches {
 			name := branch.Name()
-			if allRevisions[name] != prepared.steps[name].expectedTip {
-				if err := ctx.Err(); err != nil {
-					return RestackBatchResult{RemainingBranches: branches.Names()}, err
-				}
+			step := prepared.steps[name]
+			if allRevisions[name] != step.expectedTip {
 				return RestackBatchResult{}, fmt.Errorf("branch %s changed after rebase validation, retry restack", name)
+			}
+			parent := step.item.NewParent
+			if step.expectedParent == "" || allRevisions[parent] != step.expectedParent {
+				return RestackBatchResult{}, fmt.Errorf("parent %s changed since restack planning, retry restack", parent)
 			}
 		}
 	}

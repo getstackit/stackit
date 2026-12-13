@@ -181,6 +181,8 @@ type Data interface {
 
 // StackTreeRenderer renders branch trees with annotations
 type StackTreeRenderer struct {
+	// DisplayName changes only the visible label. All tree lookups use full refs.
+	DisplayName   func(string) string
 	currentBranch string
 	trunk         string
 	getChildren   func(branchName string) []string
@@ -981,9 +983,14 @@ func (r *StackTreeRenderer) getInfoLines(args treeRenderArgs) []string {
 		return []string{cursorPrefix + prefix + styleObj.Render(symbol) + " " + coloredBranchName}
 	}
 
+	branchName := args.branchName
+	if r.DisplayName != nil {
+		branchName = r.DisplayName(branchName)
+	}
+
 	// MERGED/CLOSED: collapsed single line, dimmed
 	if isDim {
-		dimLine := cursorPrefix + prefix + styleObj.Render(symbol) + " " + style.ColorDim(args.branchName)
+		dimLine := cursorPrefix + prefix + styleObj.Render(symbol) + " " + style.ColorDim(branchName)
 		if annotation.ExplicitScope != "" {
 			dimLine += " " + style.ColorDim("["+annotation.ExplicitScope+"]")
 		}
@@ -1000,7 +1007,6 @@ func (r *StackTreeRenderer) getInfoLines(args treeRenderArgs) []string {
 	var result []string
 
 	// LINE 1: Symbol + Branch Name (bold if current) + SHA + Scope + Actionable Warnings
-	branchName := args.branchName
 	coloredBranchName := style.ColorBranchNamePlain(branchName, style.BranchStyleOpts{IsCurrent: isCurrent, IsTrunk: isTrunk})
 
 	switch {
@@ -1025,7 +1031,7 @@ func (r *StackTreeRenderer) getInfoLines(args treeRenderArgs) []string {
 	}
 
 	// Advisory branch state.
-	if !r.isBranchFixed(branchName) {
+	if !r.isBranchFixed(args.branchName) {
 		coloredBranchName += " " + style.ColorNeedsRestack(RestackSuggestedLabel)
 	}
 	if annotation.IsLocked {

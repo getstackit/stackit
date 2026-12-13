@@ -39,10 +39,11 @@ func RunTree(ctx *app.Context, opts actions.TreeOptions) error {
 			gh = ctx.GitHub()
 		}
 		m := tui.NewTreeModel(ctx.Context, ctx.Engine, gh, tui.TreeOptions{
-			Style:         string(opts.Style),
-			FocusBranch:   opts.BranchName,
-			ShowUntracked: opts.ShowUntracked,
-			Logger:        ctx.Logger,
+			PreviousBranch: previousBranch(ctx),
+			Style:          string(opts.Style),
+			FocusBranch:    opts.BranchName,
+			ShowUntracked:  opts.ShowUntracked,
+			Logger:         ctx.Logger,
 		})
 		m.SetAltScreen(true)
 		p := tea.NewProgram(m)

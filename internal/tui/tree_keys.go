@@ -1,12 +1,16 @@
 package tui
 
 import (
+	"fmt"
+	"strings"
 	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/sahilm/fuzzy"
 )
+
+type previousBranchMsg struct{ origin, name string }
 
 // TreeAction is dispatched by the CLI after Bubble Tea restores the terminal.
 type TreeAction int
@@ -41,6 +45,26 @@ func (m *TreeModel) handleTreeKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.requestedAction = TreeOpenPR
 		}
 		return tea.Quit
+	case m.previousBranch != nil && msg.String() == "-":
+		origin, lookup := m.selectedBranch, m.previousBranch
+		return func() tea.Msg { return previousBranchMsg{origin, lookup()} }
+	case m.previousBranch != nil && msg.String() == "f":
+		m.showRef = !m.showRef
+		m.renderTree()
+	case m.previousBranch != nil && msg.String() == "s":
+		if m.startBranch() == m.trunkName {
+			if m.currentBranch == m.trunkName {
+				return nil
+			}
+			m.focusBranch = m.currentBranch
+		} else {
+			m.focusBranch = ""
+		}
+		m.invalidateTreeCache()
+		m.renderTree()
+		if !m.hasSelection() {
+			return m.jump(m.currentBranch)
+		}
 	case msg.String() == "]":
 		for i := 1; i <= len(m.branches); i++ {
 			name := m.branches[(m.selectedIndex+i)%len(m.branches)].Name
@@ -166,10 +190,30 @@ func (m *TreeModel) search(query string) tea.Cmd {
 		}
 		m.selectedBranch = m.searchOrigin
 	} else {
+		for _, name := range names {
+			ann := m.renderer.Annotations[name]
+			if ann.PRNumber != nil && query == fmt.Sprintf("#%d", *ann.PRNumber) {
+				m.searchMatches[name] = true
+				if m.selectedBranch == "" {
+					m.selectedBranch = name
+				}
+			}
+			if ann.Scope != "" && strings.Contains(strings.ToLower(ann.Scope), strings.ToLower(query)) {
+				m.searchMatches[name] = true
+			}
+		}
 		for _, match := range fuzzy.Find(query, names) {
 			m.searchMatches[match.Str] = true
 			if m.selectedBranch == "" {
 				m.selectedBranch = match.Str
+			}
+		}
+		if m.selectedBranch == "" {
+			for _, name := range names {
+				if m.searchMatches[name] {
+					m.selectedBranch = name
+					break
+				}
 			}
 		}
 	}
@@ -186,7 +230,7 @@ func (m *TreeModel) jump(name string) tea.Cmd {
 	if !m.selectable(name) {
 		return nil
 	}
-	if name == m.currentBranch && len(m.collapsed) > 0 {
+	if len(m.collapsed) > 0 {
 		m.renderer.Reveal(name, m.collapsed)
 		m.invalidateTreeCache()
 		m.renderTree()

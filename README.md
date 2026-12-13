@@ -179,7 +179,10 @@ out in the checkout picker. Esc clears the search.
 | `Space` | Collapse or expand descendants |
 | `.` / `t` / `]` | Jump to the current branch, trunk, or next stack root |
 | `c` / `o` | From the tree, check out the selected branch or open its PR |
+| `f` / `s` / `-` | Show the full ref, toggle current stack/all, or jump to the previous checkout |
 | `?` | Toggle shortcut help |
+
+Search also matches scopes and cached PR numbers such as `/#421`. Generated branch names are shortened when unique. Selection always uses the exact ref.
 
 With an empty index and pending changes, interactive `st create` and plain
 `st modify` offer staging choices. You can stage everything, keep untracked

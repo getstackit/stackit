@@ -103,6 +103,11 @@ func MinimalAnnotation(eng AnnotationReader, branch engine.Branch, worktrees *Wo
 		Scope:         eng.GetScope(branch).String(),
 		ExplicitScope: branch.ExplicitScope().String(),
 	}
+	if !branch.IsTrunk() {
+		if pr, _ := branch.PrInfo(); pr != nil {
+			ann.PRNumber, ann.PRState, ann.IsDraft = pr.Number(), pr.State(), pr.IsDraft()
+		}
+	}
 	worktrees.apply(eng, branch, &ann)
 	return ann
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/getstackit/stackit/internal/app/actiondeps"
 
@@ -16,6 +17,8 @@ import (
 	"github.com/getstackit/stackit/internal/cli/common"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/output"
+	"github.com/getstackit/stackit/internal/term"
+	"github.com/getstackit/stackit/internal/tui/style"
 )
 
 // NewRestackCmd creates the restack command
@@ -157,10 +160,24 @@ If conflicts are encountered, you will be prompted to resolve them via an intera
 					return actions.RestackAction(ctx, deps, plan, NewSimpleSyncHandler(ctx.Output))
 				}
 
+				if term.IsInteractive() {
+					scope := RestackScope{
+						Target:         targetBranch,
+						Trunk:          ctx.Engine.Trunk().Name(),
+						ExplicitBranch: branch != "",
+						Only:           only,
+						Upstack:        upstack,
+						Downstack:      downstack,
+						AllStacks:      allStacks,
+						Stacks:         stacks,
+					}
+					ctx.Output.Info("%s", RestackHeadline(scope, plan.BranchCount()))
+				}
+
 				// Create runner (manages terminal state) and handler (processes events)
 				runCtx, cancel := context.WithCancel(ctx.Context)
 				defer cancel()
-				runner, handler := newSyncUI(ctx.Output, ctx.Logger, cancel, verbose)
+				runner, handler := newSyncUI(ctx.Output, ctx.Logger, cancel, SyncUIOptions{Verbose: verbose, BranchNames: ctx.Engine.AllBranches().Names()})
 				defer runner.Cleanup()
 
 				runErr := actions.RestackAction(runCtx, deps, plan, handler)
@@ -169,6 +186,7 @@ If conflicts are encountered, you will be prompted to resolve them via an intera
 		},
 	}
 
+	cmd.Flags().BoolVar(&verbose, "verbose", false, "In interactive (TTY) output, show full branch names and revision hashes. Piped output always shows full names.")
 	cmd.Flags().StringVar(&branch, "branch", "", "Which branch to run this command from. Defaults to the current branch.")
 	cmd.Flags().BoolVar(&downstack, "downstack", false, "Only restack this branch and its ancestors.")
 	cmd.Flags().BoolVar(&only, "only", false, "Only restack this branch.")
@@ -178,8 +196,55 @@ If conflicts are encountered, you will be prompted to resolve them via an intera
 	cmd.Flags().BoolVar(&continueOnConflict, "continue-on-conflict", false, "Report restack conflicts without entering conflict resolution, continuing to independent stacks when possible.")
 	cmd.Flags().BoolVarP(&parallel, "parallel", "p", false, "Run independent stack groups in parallel worktrees (requires --all-stacks or --stacks).")
 	cmd.Flags().IntVarP(&jobs, "jobs", "j", 0, "Number of parallel jobs (default: number of CPUs). Implies --parallel.")
-	cmd.Flags().BoolVar(&verbose, "verbose", false, "Show full branch names and details in interactive progress.")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output results in JSON format.")
 
 	return cmd
+}
+
+// RestackScope describes which branches a restack invocation targets, as the
+// flags resolved them. It only feeds the interactive headline.
+type RestackScope struct {
+	Target         string   // resolved target branch; empty for multi-stack
+	Trunk          string   // trunk branch name
+	ExplicitBranch bool     // target came from --branch
+	Only           bool     // --only
+	Upstack        bool     // --upstack
+	Downstack      bool     // --downstack
+	AllStacks      bool     // --all-stacks
+	Stacks         []string // --stacks roots
+}
+
+// Label names the restack scope for humans, e.g. "current stack" or
+// "upstack from feat/api".
+func (s RestackScope) Label() string {
+	switch {
+	case s.AllStacks:
+		return "all stacks"
+	case len(s.Stacks) == 1:
+		return "stack " + style.DisplayBranchName(s.Stacks[0])
+	case len(s.Stacks) > 1:
+		names := make([]string, len(s.Stacks))
+		for i, root := range s.Stacks {
+			names[i] = style.DisplayBranchName(root)
+		}
+		return "stacks " + strings.Join(names, ", ")
+	case s.Only:
+		return style.DisplayBranchName(s.Target)
+	case s.Upstack:
+		return "upstack from " + style.DisplayBranchName(s.Target)
+	case s.Downstack:
+		return "downstack from " + style.DisplayBranchName(s.Target)
+	case s.Target != "" && s.Target == s.Trunk:
+		// Trunk's "stack" is every trunk-rooted branch.
+		return "all stacks"
+	case s.ExplicitBranch:
+		return "stack containing " + style.DisplayBranchName(s.Target)
+	default:
+		return "current stack"
+	}
+}
+
+// RestackHeadline is the line printed before the interactive restack UI.
+func RestackHeadline(scope RestackScope, branchCount int) string {
+	return fmt.Sprintf("Restacking %s · %d %s", scope.Label(), branchCount, actions.Pluralize("branch", branchCount))
 }

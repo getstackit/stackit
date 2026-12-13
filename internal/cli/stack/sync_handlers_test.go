@@ -1,14 +1,17 @@
 package stack
 
 import (
+	"errors"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
 
 	"github.com/getstackit/stackit/internal/actions"
 	syncAction "github.com/getstackit/stackit/internal/actions/sync"
 	"github.com/getstackit/stackit/internal/cli/common"
 	"github.com/getstackit/stackit/internal/engine"
+	stackErrors "github.com/getstackit/stackit/internal/errors"
 	"github.com/getstackit/stackit/internal/git"
 
 	"github.com/getstackit/stackit/internal/output"
@@ -425,4 +428,189 @@ func TestProgressShortensGeneratedNamesOnlyForDisplay(t *testing.T) {
 	require.Contains(t, detail.Message, "change")
 	require.NotContains(t, detail.Message, "user/")
 	require.Contains(t, h.formatRestackSummary(actions.RestackSummary{Conflicts: []string{branch}}), "--branch "+branch)
+}
+
+func TestSyncCountsOnlyRestackResults(t *testing.T) {
+	t.Parallel()
+	runner := tui.NewMockRunner()
+	h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+	h.Start()
+	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseRestack, Type: syncAction.EventStarted, Total: 2})
+	h.OnRestackActivity(engine.RebaseProgress{Branch: "feat/api", Parent: "main"})
+	h.OnRestackActivity(engine.RebaseProgress{Branch: "feat/api", Finished: true})
+	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseGitHub, Type: syncAction.EventProgress, Message: "Updating PR metadata for 1 branch..."})
+	require.Zero(t, h.completedOps)
+	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseRestack, Type: syncAction.EventCompleted, Branch: "feat/api", NewRevision: "1234567"})
+	// A hidden up-to-date row still counts toward k/N.
+	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseRestack, Type: syncAction.EventCompleted, Branch: "feat/web"})
+	require.Equal(t, 2, h.completedOps)
+	require.Equal(t, 2, h.totalOps)
+}
+
+func TestRestackActivityOnlyForInteractiveHandler(t *testing.T) {
+	t.Parallel()
+	require.Nil(t, actions.RestackActivity(NewSimpleSyncHandler(output.NewTestOutput())), "simple handler prints results only")
+	require.Nil(t, actions.RestackActivity(NewJSONRestackHandler()), "JSON output must not carry live activity")
+
+	runner := tui.NewMockRunner()
+	h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+	activity := actions.RestackActivity(h)
+	require.NotNil(t, activity)
+	activity(engine.RebaseProgress{Branch: "feat/api", Parent: "main"})
+	require.Contains(t, runner.Messages(), syncComponent.ActivityMsg{Branch: "feat/api", Parent: "main"})
+}
+
+func TestInteractiveRestackDetailVerbosity(t *testing.T) {
+	t.Parallel()
+	event := actions.RestackBranchEvent{Branch: "user/20260912000000/feat-api", Parent: "user/20260911000000/feat-base", Result: actions.RestackDone, NewRevision: "abc1234"}
+	row := func(verbose bool) string {
+		runner := tui.NewMockRunner()
+		h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+		h.verbose = verbose
+		h.OnRestackBranch(event)
+		return detailMessages(runner)[0]
+	}
+	compact := row(false)
+	require.Contains(t, compact, "Restacked feat-api on feat-base")
+	require.NotContains(t, compact, "2026091")
+	require.NotContains(t, compact, "abc1234")
+	verbose := row(true)
+	require.Contains(t, verbose, "Restacked "+event.Branch+" on "+event.Parent)
+	require.Contains(t, verbose, "abc1234")
+}
+
+// detailMessages collects the row text the handler sent to the TUI.
+func detailMessages(runner *tui.MockRunner) []string {
+	var rows []string
+	for _, msg := range runner.Messages() {
+		if detail, ok := msg.(syncComponent.PhaseDetailMsg); ok {
+			rows = append(rows, ansi.Strip(detail.Message))
+		}
+	}
+	return rows
+}
+
+func TestInteractiveSyncRowsFallBackToFullNamesOnCollision(t *testing.T) {
+	t.Parallel()
+	alice := "alice/20260901000000/fix-tests"
+	bob := "bob/20260905000000/fix-tests"
+
+	t.Run("seeded names collide before either renders", func(t *testing.T) {
+		t.Parallel()
+		runner := tui.NewMockRunner()
+		h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+		h.names.Observe(alice, bob, "carol/20260906000000/docs")
+		h.OnRestackBranch(actions.RestackBranchEvent{Branch: bob, Parent: alice, Result: actions.RestackDone, NewRevision: "abc1234"})
+		h.OnRestackBranch(actions.RestackBranchEvent{Branch: "carol/20260906000000/docs", Parent: "main", Result: actions.RestackDone, NewRevision: "def5678"})
+		rows := detailMessages(runner)
+		require.Contains(t, rows[0], "Restacked "+bob+" on "+alice)
+		require.Contains(t, rows[1], "Restacked docs on main", "unambiguous names stay short")
+	})
+
+	t.Run("names learned from events", func(t *testing.T) {
+		t.Parallel()
+		runner := tui.NewMockRunner()
+		h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+		h.OnRestackBranch(actions.RestackBranchEvent{Branch: bob, Parent: alice, Result: actions.RestackDone, NewRevision: "abc1234"})
+		require.Contains(t, detailMessages(runner)[0], "Restacked "+bob+" on "+alice)
+	})
+}
+
+func TestInteractiveSyncKeepsFullNamesForRecoveryRows(t *testing.T) {
+	t.Parallel()
+	branch := "alice/20260901000000/fix-tests"
+	runner := tui.NewMockRunner()
+	h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseBranches, Type: syncAction.EventSkipped, Branch: branch, Conflict: true})
+	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseClean, Type: syncAction.EventCompleted, Branch: branch, Message: "merged into main"})
+	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseBranches, Type: syncAction.EventCompleted, Branch: branch, NewRevision: "abc1234"})
+	rows := detailMessages(runner)
+	require.Equal(t, branch+" diverged from remote (skipping)", rows[0])
+	require.Equal(t, "Deleted "+branch+" merged into main", rows[1])
+	require.Equal(t, "fix-tests fast-forwarded to abc1234", rows[2], "routine rows stay short")
+}
+
+func TestInteractiveReparentNamesFollowVerbosity(t *testing.T) {
+	t.Parallel()
+	event := actions.RestackBranchEvent{
+		Branch: "user/20260912000000/feat-api", Parent: "main", Result: actions.RestackDone, NewRevision: "abc1234",
+		Reparented: true, OldParent: "user/20260911000000/landed", NewParent: "main",
+	}
+	for _, verbose := range []bool{false, true} {
+		runner := tui.NewMockRunner()
+		h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+		h.verbose = verbose
+		h.OnRestackBranch(event)
+		want := "Reparented feat-api from landed to main"
+		if verbose {
+			want = "Reparented " + event.Branch + " from " + event.OldParent + " to main"
+		}
+		require.Contains(t, detailMessages(runner)[0], want)
+	}
+}
+
+func TestPartialFailuresCannotReportSuccess(t *testing.T) {
+	t.Parallel()
+	summary := formatSyncSummary(syncAction.Summary{TrunkUpdated: true, Failed: true}, "  ")
+	require.Contains(t, summary, "✗ Sync failed")
+	require.Contains(t, summary, "pulled trunk")
+	require.NotContains(t, summary, "✅")
+	require.Equal(t, "✗ Restack failed", common.FormatRestackOutcome(actions.RestackSummary{Failed: true}, 0, "  "))
+	// A failure before any work still reports instead of printing nothing.
+	require.Equal(t, "✗ Sync failed", formatSyncSummary(syncAction.Summary{Failed: true}, "  "))
+	require.Equal(t, "✗ Sync failed", formatSyncSummary(syncAction.Summary{Failed: true, UpToDate: true}, "  "))
+}
+
+func TestOutcomeAfterConflictHandoffPrintsPlain(t *testing.T) {
+	t.Parallel()
+	runner := &conflictPromptRunner{MockRunner: tui.NewMockRunner()}
+	out := output.NewTestOutput()
+	h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), out, output.NewNullLogger())
+	_, err := h.promptResolveConflicts([]string{"feat/web"}, func(string, bool) (bool, error) { return true, nil })
+	require.NoError(t, err)
+	sentBefore := runner.MessageCount()
+
+	h.Complete(syncAction.Summary{TrunkUpdated: true, BranchesRestacked: 2})
+	h.OnRestackComplete(actions.RestackSummary{Failed: true, Restacked: 1})
+
+	// The runner is gone, so neither outcome may route through it.
+	require.Equal(t, sentBefore, runner.MessageCount())
+	text := ansi.Strip(out.String())
+	require.Contains(t, text, "✅ Summary: pulled trunk")
+	require.Contains(t, text, "✗ Restack failed")
+}
+
+type conflictPromptRunner struct {
+	*tui.MockRunner
+	resumed bool
+	cleaned bool
+}
+
+func (r *conflictPromptRunner) Resume()  { r.resumed = true }
+func (r *conflictPromptRunner) Cleanup() { r.cleaned = true }
+
+func TestConflictPromptTerminalHandoff(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name    string
+		resolve bool
+		err     error
+		cleanup bool
+	}{
+		{name: "resolve", resolve: true, cleanup: true},
+		{name: "decline"},
+		{name: "prompt error", err: errors.New("interrupted")},
+		{name: "prompt canceled", err: stackErrors.ErrCanceled},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			runner := &conflictPromptRunner{MockRunner: tui.NewMockRunner()}
+			h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+			resolve, err := h.promptResolveConflicts([]string{"feat/web"}, func(string, bool) (bool, error) { return test.resolve, test.err })
+			require.Equal(t, test.resolve, resolve)
+			require.Equal(t, test.err, err)
+			require.Equal(t, test.cleanup, runner.cleaned)
+			require.Equal(t, !test.cleanup, runner.resumed)
+		})
+	}
 }

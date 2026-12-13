@@ -21,22 +21,36 @@ import (
 	"github.com/getstackit/stackit/internal/xslices"
 )
 
+// SyncUIOptions controls interactive detail without changing action behavior.
+type SyncUIOptions struct {
+	// Verbose shows full branch names and revision hashes in interactive rows.
+	Verbose bool
+	// BranchNames seeds the short-name collision check with every branch the
+	// run may render, so a row never prints a short name another branch shares.
+	BranchNames []string
+}
+
 // NewSyncUI creates a runner and handler pair for sync operations.
 // The runner manages terminal state; the handler processes events.
 // Caller must defer runner.Cleanup() to restore terminal on exit.
-func NewSyncUI(out output.Output, logger output.Logger) (*tui.Runner, syncAction.Handler) {
-	return newSyncUI(out, logger, nil, false)
+func NewSyncUI(out output.Output, logger output.Logger, options ...SyncUIOptions) (*tui.Runner, syncAction.Handler) {
+	var opts SyncUIOptions
+	if len(options) > 0 {
+		opts = options[0]
+	}
+	return newSyncUI(out, logger, nil, opts)
 }
 
-func newSyncUI(out output.Output, logger output.Logger, cancel func(), verbose bool) (*tui.Runner, syncAction.Handler) {
+func newSyncUI(out output.Output, logger output.Logger, cancel func(), opts SyncUIOptions) (*tui.Runner, syncAction.Handler) {
 	if term.IsInteractive() {
 		model := syncComponent.NewModel()
 		model.OnCancel = cancel
-		model.Verbose = verbose
+		model.Verbose = opts.Verbose
 		runner := tui.NewRunner(model, out, logger)
 		runner.Start()
 		h := NewInteractiveSyncHandler(runner, model, out, logger)
-		h.verbose = verbose
+		h.verbose = opts.Verbose
+		h.names.Observe(opts.BranchNames...)
 		return runner, h
 	}
 	return nil, NewSimpleSyncHandler(out)
@@ -323,10 +337,16 @@ type InteractiveSyncHandler struct {
 	completedOps int
 	currentPhase syncAction.Phase
 	verbose      bool
+	names        *style.BranchNameResolver
 
 	// restack-only: count of already-current branches whose rows were
 	// suppressed, reported as a summary count instead.
 	restackUpToDate int
+
+	// released is set once a conflict prompt handed the terminal to the
+	// conflict workflow. The runner is gone, so a later outcome prints as
+	// plain output instead of through the TUI.
+	released bool
 }
 
 // NewInteractiveSyncHandler creates a new InteractiveSyncHandler
@@ -336,7 +356,20 @@ func NewInteractiveSyncHandler(runner tui.Sender, model *syncComponent.Model, ou
 		model:  model,
 		output: out,
 		logger: logger,
+		names:  style.NewBranchNameResolver(),
 	}
+}
+
+// displayName renders a branch or parent name for an interactive row: full
+// with --verbose, otherwise shortened unless another branch in this run shares
+// the short form. Rows that name a ref the user must act on (diverged,
+// deleted) use the full name directly instead.
+func (h *InteractiveSyncHandler) displayName(name string) string {
+	if h.verbose || name == "" {
+		h.names.Observe(name)
+		return name
+	}
+	return h.names.Short(name)
 }
 
 // Start implements Handler. Sync has no reliable up-front item count, so the
@@ -364,6 +397,11 @@ func (h *InteractiveSyncHandler) EmitEvent(event syncAction.Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	if event.Type == syncAction.EventStarted && event.Total > 0 {
+		h.totalOps = event.Total
+		h.completedOps = 0
+		h.runner.Send(syncComponent.ProgressTickMsg{Total: event.Total})
+	}
 	// Handle phase transitions
 	if event.Type == syncAction.EventStarted && event.Phase != h.currentPhase {
 		h.currentPhase = event.Phase
@@ -375,10 +413,9 @@ func (h *InteractiveSyncHandler) EmitEvent(event syncAction.Event) {
 		return
 	}
 
+	h.names.Observe(event.Branch)
+
 	// Build detail message and determine status
-	if !h.verbose {
-		event.Branch = style.DisplayBranchName(event.Branch)
-	}
 	detail, mark := h.formatEventDetail(event)
 	if detail != "" {
 		h.runner.Send(syncComponent.PhaseDetailMsg{
@@ -386,6 +423,10 @@ func (h *InteractiveSyncHandler) EmitEvent(event syncAction.Event) {
 			Message: detail,
 			Mark:    mark,
 		})
+	}
+	if event.Phase == syncAction.PhaseRestack && h.totalOps > 0 && (event.Type == syncAction.EventCompleted || event.Type == syncAction.EventSkipped) {
+		h.completedOps++
+		h.runner.Send(syncComponent.ProgressTickMsg{Completed: h.completedOps, Total: h.totalOps})
 	}
 }
 
@@ -395,21 +436,24 @@ func (h *InteractiveSyncHandler) formatEventDetail(event syncAction.Event) (deta
 	if isRoutineSyncEvent(event) {
 		return "", syncComponent.MarkDone
 	}
+	// Diverged and deleted rows keep event.Branch in full: the user needs the
+	// real ref to reconcile or restore it.
+	name := h.displayName(event.Branch)
 	switch event.Phase {
 	case syncAction.PhaseTrunk:
 		if event.Type == syncAction.EventCompleted {
 			switch {
 			case event.HeldBy != "":
-				return fmt.Sprintf("Held %s back: %s", event.Branch, event.HeldBy), syncComponent.MarkWarn
+				return fmt.Sprintf("Held %s back: %s", name, event.HeldBy), syncComponent.MarkWarn
 			case event.NewRevision != "":
-				return fmt.Sprintf("%s fast-forwarded to %s", event.Branch, event.NewRevision), syncComponent.MarkDone
+				return fmt.Sprintf("%s fast-forwarded to %s", name, event.NewRevision), syncComponent.MarkDone
 			}
 		}
 	case syncAction.PhaseBranches:
 		switch event.Type {
 		case syncAction.EventCompleted:
 			if event.NewRevision != "" {
-				return fmt.Sprintf("%s fast-forwarded to %s", event.Branch, event.NewRevision), syncComponent.MarkDone
+				return fmt.Sprintf("%s fast-forwarded to %s", name, event.NewRevision), syncComponent.MarkDone
 			}
 		case syncAction.EventSkipped:
 			if event.Error != nil {
@@ -447,10 +491,19 @@ func (h *InteractiveSyncHandler) Complete(summary syncAction.Summary) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	// Build summary message
-	summaryMsg := h.formatSummary(summary)
+	h.finish(h.formatSummary(summary))
+}
 
-	// Send complete message
+// finish delivers the final outcome line: through the TUI while it runs, or
+// as plain output once a conflict prompt released the terminal. Callers hold h.mu.
+func (h *InteractiveSyncHandler) finish(summaryMsg string) {
+	if h.released {
+		if summaryMsg != "" {
+			h.output.Newline()
+			h.output.Info("%s", summaryMsg)
+		}
+		return
+	}
 	h.runner.Send(syncComponent.CompleteMsg{Summary: summaryMsg})
 	h.runner.Wait()
 }
@@ -465,19 +518,22 @@ func (h *InteractiveSyncHandler) formatSummary(summary syncAction.Summary) strin
 // Anything left outstanding makes it read as incomplete, never as success.
 func formatSyncSummary(summary syncAction.Summary, indent string) string {
 	incomplete := summary.Incomplete()
-	if summary.UpToDate && !incomplete {
+	if summary.UpToDate && !incomplete && !summary.Failed {
 		return "✨ Everything is up to date!"
 	}
 	parts := formatSyncSummaryParts(summary)
-	if len(parts) == 0 && !incomplete {
-		// Nothing happened worth summarizing (e.g. sync stopped on an error).
+	prefix := "✅ Summary: "
+	switch {
+	case summary.Failed:
+		// A failure always reports, even when it stopped before any work.
+		prefix = "✗ Sync failed: "
+	case incomplete:
+		prefix = "⚠ Sync incomplete: "
+	case len(parts) == 0:
+		// Nothing happened worth summarizing.
 		return ""
 	}
-	prefix := "✅ Summary: "
-	if incomplete {
-		prefix = "⚠ Sync incomplete: "
-	}
-	lines := []string{prefix + strings.Join(parts, ", ")}
+	lines := []string{strings.TrimSuffix(prefix+strings.Join(parts, ", "), ": ")}
 	for _, issue := range summary.RemoteIssues {
 		if issue.Err != nil {
 			lines = append(lines, indent+"Check the update error for "+issue.Branch+" and retry st sync")
@@ -486,6 +542,18 @@ func formatSyncSummary(summary syncAction.Summary, indent string) string {
 		}
 	}
 	return common.WithResolveHints(strings.Join(lines, "\n"), summary.ConflictBranches, indent)
+}
+
+// OnRestackActivity reports checks before the engine applies validated results.
+// It is called concurrently from validation goroutines and deliberately does
+// not take h.mu: it reads no handler state, and runner.Send is safe for
+// concurrent use. Taking the lock would serialize validation behind EmitEvent.
+func (h *InteractiveSyncHandler) OnRestackActivity(event engine.RebaseProgress) {
+	h.runner.Send(syncComponent.ActivityMsg{
+		Branch:   event.Branch,
+		Parent:   event.Parent,
+		Finished: event.Finished,
+	})
 }
 
 // OnRestackStart implements RestackHandler for standalone restack operations
@@ -508,6 +576,7 @@ func (h *InteractiveSyncHandler) OnRestackStart(branchCount int) {
 func (h *InteractiveSyncHandler) OnRestackBranch(restack actions.RestackBranchEvent) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.names.Observe(restack.Branch, restack.Parent, restack.OldParent, restack.NewParent)
 
 	// Already-current branches are the expected default; skip their rows but
 	// still advance the k/N counter and count them for the summary.
@@ -518,16 +587,11 @@ func (h *InteractiveSyncHandler) OnRestackBranch(restack actions.RestackBranchEv
 		return
 	}
 
-	if !h.verbose {
-		restack.Branch = style.DisplayBranchName(restack.Branch)
-		restack.Parent = style.DisplayBranchName(restack.Parent)
-		restack.OldParent = style.DisplayBranchName(restack.OldParent)
-		restack.NewParent = style.DisplayBranchName(restack.NewParent)
-	}
-	if reparent := common.FormatRestackReparent(restack); reparent != "" {
+	rowStyle := common.RestackRowStyle{Name: h.displayName, HideRevision: !h.verbose}
+	if reparent := common.FormatRestackReparent(restack, rowStyle); reparent != "" {
 		h.sendRestackDetail(reparent, "", syncComponent.MarkDone)
 	}
-	row, status := common.FormatRestackRow(restack)
+	row, status := common.FormatRestackRow(restack, rowStyle)
 	mark := syncComponent.MarkDone
 	if status == common.RestackRowWarning {
 		mark = syncComponent.MarkWarn
@@ -538,7 +602,7 @@ func (h *InteractiveSyncHandler) OnRestackBranch(restack actions.RestackBranchEv
 		if restack.PRNumber != nil {
 			ref = fmt.Sprintf("#%d ", *restack.PRNumber)
 		}
-		short = "Restacked " + ref + style.ColorBranchNameIf(restack.Branch, restack.IsCurrent)
+		short = "Restacked " + ref + style.ColorBranchNameIf(h.displayName(restack.Branch), restack.IsCurrent)
 	}
 	h.sendRestackDetail(row, short, mark)
 
@@ -564,12 +628,7 @@ func (h *InteractiveSyncHandler) OnRestackComplete(summary actions.RestackSummar
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	// Build summary message
-	summaryMsg := h.formatRestackSummary(summary)
-
-	// Send complete message
-	h.runner.Send(syncComponent.CompleteMsg{Summary: summaryMsg})
-	h.runner.Wait()
+	h.finish(h.formatRestackSummary(summary))
 }
 
 // Cleanup is a no-op - terminal cleanup is handled by the runner via defer.
@@ -658,12 +717,26 @@ func describeRestackConflicts(out output.Output, conflictBranches []string) {
 
 // PromptResolveConflicts implements Handler. Pauses TUI, displays conflicts, prompts user.
 func (h *InteractiveSyncHandler) PromptResolveConflicts(conflictBranches []string) (bool, error) {
+	return h.promptResolveConflicts(conflictBranches, tui.PromptConfirm)
+}
+
+func (h *InteractiveSyncHandler) promptResolveConflicts(conflictBranches []string, prompt func(string, bool) (bool, error)) (bool, error) {
 	h.runner.Pause()
-	defer h.runner.Resume()
-
 	describeRestackConflicts(h.output, conflictBranches)
-
-	return tui.PromptConfirm("Resolve conflicts now?", false)
+	resolve, err := prompt("Resolve conflicts now?", false)
+	if !resolve || err != nil {
+		h.runner.Resume()
+		return resolve, err
+	}
+	// The action now hands off to the real conflict workflow. Release the
+	// terminal permanently so file lists and continue/abort advice are visible.
+	h.runner.Send(syncComponent.CompleteMsg{})
+	h.runner.Wait()
+	h.runner.Cleanup()
+	h.mu.Lock()
+	h.released = true
+	h.mu.Unlock()
+	return resolve, err
 }
 
 // buildDeletionOptions returns the alphabetically sorted branch names alongside

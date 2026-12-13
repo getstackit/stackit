@@ -10,13 +10,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/getstackit/stackit/internal/tui/core"
-	"github.com/getstackit/stackit/internal/tui/style"
 )
 
 // Model is the bubbletea model for submit progress.
 // It embeds core.BaseModel for standard lifecycle handling.
 type Model struct {
 	core.BaseModel // Embedded for ReadySignaler interface
+	Activity       string
 	Items          []Item
 	Warnings       []string      // formatted warning lines, rendered after the rows and persisted on exit
 	Solo           bool          // single-branch submit — drop the count header and per-row name
@@ -33,6 +33,9 @@ type ProgressUpdateMsg struct {
 	Err        error
 }
 
+// ActivityMsg labels work shared by the entire submission, such as the push.
+type ActivityMsg struct{ Message string }
+
 // WarningMsg surfaces a non-fatal warning for a branch (e.g. labels could not
 // be applied). Warnings render below the progress rows and persist on exit.
 type WarningMsg struct {
@@ -42,7 +45,7 @@ type WarningMsg struct {
 
 // ProgressCompleteMsg is sent when all submissions are finished.
 type ProgressCompleteMsg struct {
-	Failed  bool
+	Failed  bool          // the overall operation can fail after PR creation succeeds
 	Skipped int           // branches skipped in the plan, shown as "unchanged"
 	Elapsed time.Duration // total run time; zero when unknown
 }
@@ -83,8 +86,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg := msg.(type) {
+	case ActivityMsg:
+		m.Activity = msg.Message
+		return m, nil
+
 	case WarningMsg:
-		m.Warnings = append(m.Warnings, fmt.Sprintf("⚠️  %s: %s", style.DisplayBranchName(msg.BranchName), msg.Warning))
+		name := Item{BranchName: msg.BranchName}.displayName()
+		for _, item := range m.Items {
+			if item.BranchName == msg.BranchName {
+				name = item.displayName()
+				break
+			}
+		}
+		m.Warnings = append(m.Warnings, fmt.Sprintf("⚠️  %s: %s", name, msg.Warning))
 		return m, nil
 
 	case ProgressUpdateMsg:
@@ -132,6 +146,9 @@ func (m *Model) finalSummary(msg ProgressCompleteMsg) string {
 		}
 	} else {
 		summary = FormatOutcomeSummary(m.Items, msg.Elapsed)
+		if msg.Failed {
+			summary = markSubmitFailed(summary)
+		}
 		if rows := FormatFinalList(m.Items); rows != "" {
 			summary = strings.TrimSpace(summary + "\n" + rows)
 		}
@@ -143,23 +160,37 @@ func (m *Model) finalSummary(msg ProgressCompleteMsg) string {
 		}
 	}
 	if msg.Failed || m.Canceling {
-		hasFailure := false
 		for _, item := range m.Items {
-			name := style.DisplayBranchName(item.BranchName)
+			name := item.displayName()
 			switch item.Status {
-			case StatusError:
-				hasFailure = true
 			case StatusPending:
 				summary += "\n○ " + name + " — PR not attempted"
 			case StatusSubmitting, StatusSyncing:
 				summary += "\n? " + name + " — result unknown"
 			}
 		}
-		if msg.Failed && !hasFailure {
-			summary = "✗ Submit incomplete\n" + summary
-		}
 	}
 	return strings.TrimSpace(summary)
+}
+
+// markSubmitFailed folds the operation failure into the outcome count line so
+// the failure marker appears once: "✓ Opened 1 PR" becomes "✗ Submit failed:
+// opened 1 PR". With no count line, the failure leads as its own line.
+func markSubmitFailed(summary string) string {
+	const failed = "✗ Submit failed"
+	lines := strings.Split(summary, "\n")
+	for i, line := range lines {
+		rest, ok := strings.CutPrefix(line, "✓ ")
+		if !ok {
+			rest, ok = strings.CutPrefix(line, "✗ ")
+		}
+		if !ok || rest == "" {
+			continue
+		}
+		lines[i] = failed + ": " + strings.ToLower(rest[:1]) + rest[1:]
+		return strings.Join(lines, "\n")
+	}
+	return strings.TrimSpace(failed + "\n" + summary)
 }
 
 // View renders the model as a string.
@@ -236,6 +267,9 @@ func (m *Model) completionSummary() string {
 }
 
 func (m *Model) header() string {
+	if m.Activity != "" {
+		return m.spinner.View() + " " + m.Activity
+	}
 	// A solo submit is framed by the plan line printed above the TUI; a count
 	// header would just restate it.
 	if m.Solo {

@@ -462,6 +462,10 @@ An existing empty blob retains its SHA and is distinct from a missing ref.
 Higher-level operations use `WithRetry` to rebuild and retry concurrent
 modifications with exponential backoff. `Commit` itself does not retry.
 
+Git can update a branch and its metadata in one ref transaction. The checkout
+reset is a separate Git operation. Restack checks for cancellation between
+branches so that a request to stop cannot interrupt that reset.
+
 ### Compare-and-swap on individual writes
 
 CAS is not limited to `MetadataTx`. `WriteMetadata` and `WriteLocalMetadata`

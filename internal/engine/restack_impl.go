@@ -14,25 +14,21 @@ const (
 	reflogRestackAnchor = "stackit: restack (anchor)"
 )
 
-// resetWorktreeIfClean resets a worktree's working directory to match its
-// branch ref's new content, unless the worktree had local changes
-// before this restack pass touched anything. dirtyWorktrees is captured once
-// up front (see restackSnapshot.dirtyWorktrees) rather than checked here,
-// because by the time any branch's reset runs, restack has already moved that
-// branch's ref — checking dirtiness at that point would compare the
-// worktree's now-stale content against its own new ref and always read as
-// dirty, silently disabling the reset for every branch, not just genuinely
-// dirty ones.
-//
-// Skipping the reset on a worktree with changes leaves it out of
-// sync with its ref rather than discarding the user's work. That state is still
-// a footgun — `git status` shows the new commit's files as deleted — so callers
-// should avoid moving the ref at all in that case; see skipDirtyWorktreeStacks.
-func (e *engineImpl) resetWorktreeIfClean(ctx context.Context, worktreePath WorktreePath, snap *restackSnapshot) {
-	if snap.dirtyWorktrees[worktreePath] {
-		return
+// resetWorktreeIfClean uses the pre-move snapshot. Checking git status
+// after the ref moves would mistake the stale checkout for local edits.
+// A real reset failure must be visible before the user commits a reverse diff.
+func (e *engineImpl) resetWorktreeIfClean(ctx context.Context, branch string, snap *restackSnapshot) error {
+	path := snap.worktrees.PathForBranch(branch)
+	if path == "" {
+		return nil
 	}
-	_ = e.git.ResetWorktreeWorkingDir(ctx, worktreePath) //nolint:errcheck // best-effort
+	if snap.dirtyWorktrees[path] {
+		return fmt.Errorf("updated %s but worktree %s had local changes and was not reset", branch, path)
+	}
+	if err := e.git.ResetWorktreeWorkingDir(ctx, path); err != nil {
+		return fmt.Errorf("updated %s but failed to reset worktree %s: %w", branch, path, err)
+	}
+	return nil
 }
 
 // branchWorktreeResetTarget resolves the worktree holding branchName and
@@ -341,17 +337,8 @@ func (e *engineImpl) restackWorktreeAnchor(
 	}
 	e.recordRestackMetadata(branchName, metadataSHA, meta)
 
-	// If the anchor branch is currently checked out in this context, reset the working tree
-	current := e.CurrentBranch(ctx)
-	if current != nil && current.Name() == branchName {
-		if err := e.git.HardReset(ctx, "HEAD"); err != nil {
-			return RestackBranchResult{Result: RestackConflict}, true, fmt.Errorf("failed to reset working tree for anchor %s: %w", branchName, err)
-		}
-	} else {
-		// If the branch is checked out in a different worktree, reset that worktree.
-		if worktreePath := snap.worktrees.PathForBranch(branchName); worktreePath != "" {
-			e.resetWorktreeIfClean(ctx, worktreePath, snap)
-		}
+	if err := e.resetWorktreeIfClean(ctx, branchName, snap); err != nil {
+		return RestackBranchResult{Result: RestackConflict}, true, err
 	}
 
 	return RestackBranchResult{
@@ -491,17 +478,8 @@ func (e *engineImpl) restackBranch(
 			}
 			e.recordRestackMetadata(branchName, metadataSHA, meta)
 
-			// If the branch is currently checked out in this context, reset the working tree
-			current := e.CurrentBranch(ctx)
-			if current != nil && current.Name() == branchName {
-				if err := e.git.HardReset(ctx, "HEAD"); err != nil {
-					return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("failed to reset working tree for frozen branch %s: %w", branchName, err)
-				}
-			} else {
-				// If the branch is checked out in a different worktree, reset that worktree.
-				if worktreePath := snap.worktrees.PathForBranch(branchName); worktreePath != "" {
-					e.resetWorktreeIfClean(ctx, worktreePath, snap)
-				}
+			if err := e.resetWorktreeIfClean(ctx, branchName, snap); err != nil {
+				return RestackBranchResult{Result: RestackConflict}, err
 			}
 
 			return RestackBranchResult{
@@ -657,6 +635,12 @@ func (e *engineImpl) restackBranch(
 		}, nil
 	}
 
+	// Rebase already moved the branch ref. Reset its holder before any
+	// further fallible reads or metadata preparation.
+	if err := e.resetWorktreeIfClean(ctx, branchName, snap); err != nil {
+		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, err
+	}
+
 	// Get the new rebased SHA
 	newRev, err := e.git.ReadRevisions(ctx, "HEAD").One()
 	if err != nil {
@@ -698,13 +682,6 @@ func (e *engineImpl) restackBranch(
 			NewParent:         parent,
 		}, fmt.Errorf("failed to marshal metadata: %w", err)
 	}
-	// If this branch is checked out in a worktree, reset that worktree's working directory
-	// to match the new branch content. Without this, the worktree would have stale content
-	// that appears as staged changes reverting the rebased commits.
-	if worktreePath := snap.worktrees.PathForBranch(branchName); worktreePath != "" {
-		e.resetWorktreeIfClean(ctx, worktreePath, snap)
-	}
-
 	metadataSHA, err := git.One(e.git.CreateBlobs(ctx, string(metadataJSON)))
 	if err != nil {
 		return RestackBranchResult{
@@ -1012,8 +989,8 @@ func (e *engineImpl) applyBranchAndMetadata(
 	}
 	e.recordRestackMetadata(branchName, metadataSHA, updatedMeta)
 
-	if worktreePath := snap.worktrees.PathForBranch(branchName); worktreePath != "" {
-		e.resetWorktreeIfClean(ctx, worktreePath, snap)
+	if err := e.resetWorktreeIfClean(ctx, branchName, snap); err != nil {
+		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, err
 	}
 
 	if snap.meta != nil {

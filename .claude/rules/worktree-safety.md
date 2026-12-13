@@ -70,6 +70,9 @@ unreachable from wherever the user noticed the problem.
   rebase, or uninspectable, along with its descendants.
 - Never move the ref while suppressing the reset. Not restacking at all is the
   safe outcome; it self-heals once the worktree is clean.
+- Honor cancellation between branch applications. Once a ref can move, finish
+  its checkout reset even on cancellation. Report reset failures with the
+  branch and worktree path.
 
 ## Hold Trunk Never, Report Holds Always
 

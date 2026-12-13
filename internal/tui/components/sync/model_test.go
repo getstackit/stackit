@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/getstackit/stackit/internal/tui/core"
+
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -246,6 +248,7 @@ func TestModel_View_InProgress(t *testing.T) {
 	t.Parallel()
 	model := NewModel()
 	model.Init()
+	model.Update(core.ShowProgressMsg{})
 
 	// Start a phase
 	newModel, _ := model.Update(PhaseStartMsg{Phase: PhaseTrunk, Message: "📥 Pulling..."})
@@ -376,4 +379,16 @@ func TestConcurrentRebaseActivity(t *testing.T) {
 	m.Update(ActivityMsg{Branch: "feat/web", Finished: true})
 	require.Equal(t, "Restacking branches...", m.getStatusText())
 	require.Zero(t, m.CompletedOps, "validation does not mark branch refs as updated")
+}
+
+func TestProgressDelayKeepsCancellationVisible(t *testing.T) {
+	t.Parallel()
+	m := NewModel()
+	require.NotNil(t, m.Init())
+	require.Empty(t, m.View().Content)
+	m.Canceling = true
+	require.Contains(t, m.View().Content, "Canceling")
+	m.Canceling = false
+	m.Update(core.ShowProgressMsg{})
+	require.NotEmpty(t, m.View().Content)
 }

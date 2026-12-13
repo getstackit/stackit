@@ -318,7 +318,7 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 	// Commit if there are staged changes
 	if hasStaged {
 		h.OnStep(StepCommit, handler.StatusStarted, "Committing changes")
-		if err := eng.Commit(ctx, git.CommitOptions{Message: commitMessage, Verbose: opts.Verbose, NoVerify: !deps.Verify}); err != nil {
+		if err := eng.Commit(ctx, git.CommitOptions{Quiet: h.IsInteractive(), Message: commitMessage, Verbose: opts.Verbose, NoVerify: !deps.Verify}); err != nil {
 			// Restore the original branch before deleting the new one so that
 			// DeleteBranch doesn't fall back to trunk when cleaning up the
 			// currently-checked-out branch (e.g. a git pre-commit hook failure).

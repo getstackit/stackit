@@ -19,6 +19,7 @@ import (
 	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/internal/tui"
 	submitComponent "github.com/getstackit/stackit/internal/tui/components/submit"
+	"github.com/getstackit/stackit/internal/tui/core"
 	"github.com/getstackit/stackit/internal/tui/style"
 )
 
@@ -74,7 +75,7 @@ func newSubmitUI(out output.Output, logger output.Logger, verbosity SubmitVerbos
 
 // preparationNoticeDelay keeps quick submits silent: the "checking remote"
 // notice only prints when preparation outlasts it.
-const preparationNoticeDelay = 500 * time.Millisecond
+const preparationNoticeDelay = core.ProgressDelay
 
 // maxNamedSkipGroup is the largest skipped-branch group that still lists its
 // branch names when there is active work; bigger groups show only the count.

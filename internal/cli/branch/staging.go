@@ -65,7 +65,7 @@ func showBranchStats(ctx *app.Context, name string) {
 	}
 	stat := ctx.Engine.BatchDiffStats(ctx.Context, engine.Branches{branch})[name]
 	if stat.FilesChanged > 0 {
-		ctx.Output.Info("  Branch diff · %d %s · %s %s", stat.FilesChanged, actions.Pluralize("file", stat.FilesChanged), style.ColorGreen(fmt.Sprintf("+%d", stat.Added)), style.ColorRed(fmt.Sprintf("−%d", stat.Deleted)))
+		ctx.Output.Info("  Branch diff · %s", formatDiffStats(stat.FilesChanged, stat.Added, stat.Deleted))
 	}
 }
 
@@ -94,4 +94,8 @@ func chooseFiles(title string, tracked, untracked []string, prompt func(string, 
 		opts.Paths = append(opts.Paths, paths[label])
 	}
 	return opts, nil
+}
+
+func formatDiffStats(files, added, deleted int) string {
+	return fmt.Sprintf("%d %s · %s %s", files, actions.Pluralize("file", files), style.ColorGreen(fmt.Sprintf("+%d", added)), style.ColorRed(fmt.Sprintf("−%d", deleted)))
 }

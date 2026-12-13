@@ -68,7 +68,8 @@ type Deps struct {
 	// Verify runs commit hooks; false passes --no-verify.
 	Verify             bool
 	PromptStageChanges actions.StagingPrompt
-	OnCommit           func(branch string, created bool)
+	OnCommit           func(branch, previous string, created bool)
+	OnRestackStart     func(count int) func()
 }
 
 // Action performs the modify operation
@@ -235,9 +236,14 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 		}
 	}
 
+	var previous string
+	if deps.OnCommit != nil {
+		previous, _ = targetBranchObj.Revision(ctx)
+	}
 	// Perform the commit
 	commitOpts := git.CommitOptions{
 		Amend:       !opts.CreateCommit,
+		Quiet:       deps.OnCommit != nil,
 		Message:     commitMessage,
 		NoEdit:      opts.NoEdit,
 		Edit:        opts.Edit,
@@ -253,7 +259,7 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 	// Report the successful commit even if a later restack fails.
 	switch {
 	case deps.OnCommit != nil:
-		deps.OnCommit(targetBranchName, opts.CreateCommit)
+		deps.OnCommit(targetBranchName, previous, opts.CreateCommit)
 	case opts.CreateCommit:
 		out.Info("Created new commit in %s.", output.CurrentBranch(targetBranchName))
 	default:
@@ -266,7 +272,12 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 	upstackBranches := graph.Range(targetBranchObj, engine.StackRange{RecursiveChildren: true})
 
 	if len(upstackBranches) > 0 {
-		out.Info("Restacking %d upstack %s...", len(upstackBranches), actions.Pluralize("branch", len(upstackBranches)))
+		if deps.OnRestackStart != nil {
+			stop := deps.OnRestackStart(len(upstackBranches))
+			defer stop()
+		} else {
+			out.Info("Restacking %d upstack %s...", len(upstackBranches), actions.Pluralize("branch", len(upstackBranches)))
+		}
 		if err := deps.Restack.Restack(ctx, upstackBranches); err != nil {
 			return fmt.Errorf("failed to restack upstack branches: %w", err)
 		}

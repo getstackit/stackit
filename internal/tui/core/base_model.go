@@ -3,6 +3,8 @@
 package core
 
 import (
+	"time"
+
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -128,4 +130,15 @@ func (b *BaseModel) MarkDone() {
 // IsDone returns true if the operation is complete.
 func (b *BaseModel) IsDone() bool {
 	return b.Done
+}
+
+// ProgressDelay keeps short operations from flashing a spinner.
+const ProgressDelay = 500 * time.Millisecond
+
+// ShowProgressMsg starts live rendering once an operation has taken long
+// enough to notice. Input handling and persistent output start immediately.
+type ShowProgressMsg struct{}
+
+func StartProgressTimer() tea.Cmd {
+	return tea.Tick(ProgressDelay, func(time.Time) tea.Msg { return ShowProgressMsg{} })
 }

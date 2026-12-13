@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/getstackit/stackit/internal/tui/core"
+
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
@@ -417,4 +419,16 @@ func TestLiveRowsFollowActiveBranch(t *testing.T) {
 	require.Contains(t, m.View().Content, "active")
 	require.NotContains(t, m.View().Content, "first")
 	require.Contains(t, m.content(0), "first")
+}
+
+func TestProgressDelayKeepsCancellationVisible(t *testing.T) {
+	t.Parallel()
+	m := NewModel([]Item{{BranchName: "api", Status: StatusPending}})
+	require.NotNil(t, m.Init())
+	require.Empty(t, m.View().Content)
+	m.Canceling = true
+	require.Contains(t, m.View().Content, "Canceling")
+	m.Canceling = false
+	m.Update(core.ShowProgressMsg{})
+	require.NotEmpty(t, m.View().Content)
 }

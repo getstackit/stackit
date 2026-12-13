@@ -2,6 +2,7 @@ package branch
 
 import (
 	"testing"
+	"time"
 
 	"github.com/getstackit/stackit/internal/errors"
 
@@ -33,4 +34,24 @@ func TestFilePickerPreservesPathsAndCancelsEmpty(t *testing.T) {
 	require.Equal(t, []string{"*\n.txt"}, opts.Paths)
 	_, err = chooseFiles("Amend api", []string{"file"}, nil, func(string, []string) ([]string, error) { return nil, nil })
 	require.ErrorIs(t, err, errors.ErrCanceled)
+}
+
+func TestDelayedRestackNotice(t *testing.T) {
+	t.Parallel()
+	called := make(chan struct{})
+	stop := delayedRestackNotice(time.Hour, func() { close(called) })
+	stop()
+	stop()
+	select {
+	case <-called:
+		t.Fatal("short restack printed a notice")
+	default:
+	}
+	stop = delayedRestackNotice(0, func() { close(called) })
+	select {
+	case <-called:
+	case <-time.After(time.Second):
+		t.Fatal("missing progress")
+	}
+	stop()
 }

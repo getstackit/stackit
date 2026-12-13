@@ -14,6 +14,15 @@ Stackit has several kinds of Go tests. Keep the tier explicit so local checks st
 
 The fast, Git, and integration tiers together cover the full suite. Unit is a subset of fast. Package selection is centralized in `scripts/go-test-packages.sh`. Update that script when adding or reclassifying package-level tiers.
 
+## Race detection
+
+Pull requests run the concurrency-sensitive packages under the race detector
+in a separate job. Reproduce it locally from the repository root with
+`go test -race $(bash scripts/go-test-packages.sh race)`. Keep this list in
+the selector script when introducing new worker pools or parallel callbacks.
+Pushes to `main` still run the entire suite with `-race`. Use
+`mise run test:race` for the full local check.
+
 ## Shared CLI binary
 
 The all, git, and integration runners build the CLI once with

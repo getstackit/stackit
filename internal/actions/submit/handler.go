@@ -4,7 +4,9 @@ package submit
 // Implementations should handle events appropriately for their UI context
 // (interactive terminal, non-interactive, dashboard, etc.)
 type Handler interface {
-	// OnEvent is called for each event during submission.
+	// Run and Action deliver events synchronously, one at a time per
+	// submission. Parallel branches can finish in any order. Return before
+	// waiting for another event from the same submission.
 	// Handlers should use type switches to handle specific event types.
 	OnEvent(event Event)
 

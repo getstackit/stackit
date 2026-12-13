@@ -64,6 +64,23 @@ jobs:
             bash scripts/with-test-binary.sh go test -v -coverprofile=coverage.out $PACKAGES
           fi
 
+  race:
+    name: Race detection
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - name: Check concurrent Git and submit operations
+        env:
+          STACKIT_NO_LOGGING: "1"
+        run: |
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@github.com"
+          packages="$(bash scripts/go-test-packages.sh race)"
+          go test -race $packages
 
   demos:
     name: Replay terminal demos

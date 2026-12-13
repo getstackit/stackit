@@ -14,19 +14,48 @@ const (
 	reflogRestackAnchor = "stackit: restack (anchor)"
 )
 
-// resetWorktreeIfClean uses the pre-move snapshot. Checking git status
-// after the ref moves would mistake the stale checkout for local edits.
-// A real reset failure must be visible before the user commits a reverse diff.
-func (e *engineImpl) resetWorktreeIfClean(ctx context.Context, branch string, snap *restackSnapshot) error {
-	path := snap.worktrees.PathForBranch(branch)
-	if path == "" {
-		return nil
+// commitRestack is the only branch publication step in a restack. Prepare
+// all objects before moving either ref and use the pre-move checkout snapshot.
+// After the transaction commits, even a reset failure must leave the metadata
+// store aware of the new version.
+func (e *engineImpl) commitRestack(ctx context.Context, snap *restackSnapshot, move git.BranchRefUpdate, meta *git.Meta, reflog string) error {
+	name := move.Branch
+	if move.ExpectedOld == "" || move.NewRevision == "" {
+		return fmt.Errorf("missing revision for restack of %s", name)
 	}
-	if snap.dirtyWorktrees[path] {
-		return fmt.Errorf("updated %s but worktree %s had local changes and was not reset", branch, path)
+	path := snap.worktrees.PathForBranch(name)
+	if path != "" && snap.dirtyWorktrees[path] {
+		return fmt.Errorf("refusing to move %s: worktree %s is unsafe to reset", name, path)
 	}
-	if err := e.git.ResetWorktreeWorkingDir(ctx, path); err != nil {
-		return fmt.Errorf("updated %s but failed to reset worktree %s: %w", branch, path, err)
+	data, err := json.Marshal(meta)
+	if err != nil {
+		return fmt.Errorf("failed to marshal metadata for %s: %w", name, err)
+	}
+	sha := snap.metadataBlobs[string(data)]
+	if sha == "" {
+		sha, err = git.One(e.git.CreateBlobs(ctx, string(data)))
+		if err != nil {
+			return fmt.Errorf("failed to prepare metadata blob for %s: %w", name, err)
+		}
+	}
+
+	oldMeta := snap.metaRefSHAs[name]
+	updates := []git.RefUpdate{
+		{RefName: git.BranchRefName(name), NewSHA: move.NewRevision, OldSHA: move.ExpectedOld},
+		{RefName: git.MetadataRefName(name), NewSHA: sha, OldSHA: oldMeta, MustNotExist: oldMeta == ""},
+	}
+	if err := e.git.UpdateRefs(ctx, updates, reflog); err != nil {
+		e.metadata.InvalidateMetadata(name)
+		return fmt.Errorf("failed to update refs atomically for %s: %w", name, err)
+	}
+	e.recordRestackMetadata(name, sha, meta)
+	if snap.meta != nil {
+		snap.meta[name] = meta
+	}
+	if path != "" {
+		if err := e.git.ResetWorktreeWorkingDir(ctx, path); err != nil {
+			return fmt.Errorf("updated %s but failed to reset worktree %s: %w", name, path, err)
+		}
 	}
 	return nil
 }
@@ -38,7 +67,7 @@ func (e *engineImpl) resetWorktreeIfClean(ctx context.Context, branch string, sn
 //
 // This MUST be called before the ref moves. Asking afterwards compares the
 // worktree's now-stale content against its own new ref, which always reads as
-// dirty and silently disables the reset — the same trap resetWorktreeIfClean
+// dirty and silently disables the reset — the same trap commitRestack
 // documents for the batch path.
 //
 // Best-effort: a worktree that cannot be inspected is left alone, since a reset
@@ -108,7 +137,7 @@ type restackSnapshot struct {
 	metadataBlobs map[string]string // exact serialized metadata -> prepared blob SHA
 	// dirtyWorktrees records, per worktree path, whether it had changes to
 	// local changes before this restack pass began. This cannot be checked
-	// lazily; see resetWorktreeIfClean for why.
+	// lazily; see commitRestack for why.
 	dirtyWorktrees map[WorktreePath]bool
 	// untrackedByWorktree holds the untracked (non-ignored) paths found in
 	// worktrees that had no tracked changes. Whether those hold their branch
@@ -138,15 +167,14 @@ type restackSnapshot struct {
 // state of having written a new file and not staged it — but "does any of them
 // collide with what is about to land".
 //
-// The incoming tree is the branch's new base. A branch's own commits cannot
-// introduce a colliding path: if they did, the file would be tracked rather
-// than untracked. Parents are restacked before their children, so by the time
-// this runs the parent ref already holds the tree that is about to arrive.
+// Use the actual target for planned moves and frozen branches. A remote
+// tip can introduce paths absent from the parent. An ordinary rebase checks
+// the parent before replay, while its final commit is still unknown.
 //
 // The decision is recorded in the snapshot. If this branch is also being
 // applied in the validated plan, its descendants must be held; its worktree
 // must not be reset in either case.
-func (e *engineImpl) untrackedCollisionHold(ctx context.Context, branch Branch, snap *restackSnapshot) string {
+func (e *engineImpl) untrackedCollisionHold(ctx context.Context, branch Branch, snap *restackSnapshot, incoming string) string {
 	branchName := branch.Name()
 	worktreePath := snap.worktrees.PathForBranch(branchName)
 	if worktreePath == "" {
@@ -163,20 +191,22 @@ func (e *engineImpl) untrackedCollisionHold(ctx context.Context, branch Branch, 
 		return reason
 	}
 
-	e.mu.RLock()
-	state := e.readState(branchName)
-	parent := e.trunk
-	e.mu.RUnlock()
-	if state != nil && state.Parent != "" {
-		parent = state.Parent
-	}
-	baseRev, err := e.GetBranch(parent).Revision(ctx)
-	if err != nil || baseRev == "" {
-		// Cannot see what is about to land, so cannot rule out a collision.
-		return hold(fmt.Sprintf("untracked files in worktree %s could not be checked against the incoming commit", worktreePath))
+	if incoming == "" {
+		e.mu.RLock()
+		state := e.readState(branchName)
+		parent := e.trunk
+		if state != nil && state.Parent != "" {
+			parent = state.Parent
+		}
+		e.mu.RUnlock()
+		var err error
+		incoming, err = e.GetBranch(parent).Revision(ctx)
+		if err != nil || incoming == "" {
+			return hold(fmt.Sprintf("untracked files in worktree %s could not be checked against the incoming commit", worktreePath))
+		}
 	}
 
-	collides, known := e.git.TreeContainsAnyPath(ctx, baseRev, untracked)
+	collides, known := e.git.TreeContainsAnyPath(ctx, incoming, untracked)
 	switch {
 	case !known:
 		return hold(fmt.Sprintf("untracked files in worktree %s could not be checked against the incoming commit", worktreePath))
@@ -195,7 +225,11 @@ func (e *engineImpl) holdBranchInOwnWorktree(ctx context.Context, branch Branch,
 	if reason := snap.heldReasons[branch.Name()]; reason != "" {
 		return reason
 	}
-	return e.untrackedCollisionHold(ctx, branch, snap)
+	// The frozen path checks its remote tip once resolved.
+	if len(snap.untrackedByWorktree) > 0 && e.IsFrozen(branch) && !e.IsWorktreeAnchor(branch) {
+		return ""
+	}
+	return e.untrackedCollisionHold(ctx, branch, snap, "")
 }
 
 // holdBranch is the hold decision for the validated-plan application path: an
@@ -204,11 +238,11 @@ func (e *engineImpl) holdBranchInOwnWorktree(ctx context.Context, branch Branch,
 // target SHA, so applying a child after holding its parent would record a
 // parent revision the child cannot actually be based on.
 // It returns the reason the branch is held, or "" when it is free to move.
-func (e *engineImpl) holdBranch(ctx context.Context, branch Branch, snap *restackSnapshot) string {
+func (e *engineImpl) holdBranch(ctx context.Context, branch Branch, snap *restackSnapshot, incoming string) string {
 	if reason := e.branchHeldBack(branch, snap); reason != "" {
 		return reason
 	}
-	return e.untrackedCollisionHold(ctx, branch, snap)
+	return e.untrackedCollisionHold(ctx, branch, snap, incoming)
 }
 
 // branchHeldBack returns why branch cannot move — its own worktree, or a held
@@ -309,35 +343,12 @@ func (e *engineImpl) restackWorktreeAnchor(
 		return RestackBranchResult{Result: RestackUnneeded}, true, nil
 	}
 
-	// Get current metadata SHA for optimistic locking
-	oldMetadataSHA := snap.metaRefSHAs[branchName]
-
-	// Prepare metadata update with new parent revision
 	meta, err := e.readMetadata(branchName)
 	if err != nil {
-		meta = git.NewMeta()
+		return RestackBranchResult{Result: RestackConflict}, true, fmt.Errorf("failed to read anchor metadata: %w", err)
 	}
-	meta = meta.WithParentBranchRevision(&trunkRev)
-	metadataJSON, err := json.Marshal(meta)
-	if err != nil {
-		return RestackBranchResult{Result: RestackConflict}, true, fmt.Errorf("failed to marshal metadata for anchor %s: %w", branchName, err)
-	}
-	metadataSHA, err := git.One(e.git.CreateBlobs(ctx, string(metadataJSON)))
-	if err != nil {
-		return RestackBranchResult{Result: RestackConflict}, true, fmt.Errorf("failed to prepare metadata blob for anchor %s: %w", branchName, err)
-	}
-
-	// Atomic update of both branch ref and metadata ref
-	updates := []git.RefUpdate{
-		{RefName: git.BranchRefName(branchName), NewSHA: trunkRev, OldSHA: anchorRev},
-		{RefName: git.MetadataRefName(branchName), NewSHA: metadataSHA, OldSHA: oldMetadataSHA},
-	}
-	if err := e.git.UpdateRefs(ctx, updates, reflogRestackAnchor); err != nil {
-		return RestackBranchResult{Result: RestackConflict}, true, fmt.Errorf("failed to update refs atomically for anchor %s: %w", branchName, err)
-	}
-	e.recordRestackMetadata(branchName, metadataSHA, meta)
-
-	if err := e.resetWorktreeIfClean(ctx, branchName, snap); err != nil {
+	move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: anchorRev, NewRevision: trunkRev}
+	if err := e.commitRestack(ctx, snap, move, meta.WithParentBranchRevision(&trunkRev), reflogRestackAnchor); err != nil {
 		return RestackBranchResult{Result: RestackConflict}, true, err
 	}
 
@@ -346,6 +357,20 @@ func (e *engineImpl) restackWorktreeAnchor(
 		RebasedBranchBase: trunkRev,
 		NewRev:            trunkRev,
 	}, true, nil
+}
+
+// refreshRestackMetadata replaces both parts of the snapshot after a
+// tracking or parent change made by this restack.
+func (e *engineImpl) refreshRestackMetadata(ctx context.Context, snap *restackSnapshot, name string) error {
+	record, err := e.metadata.ReadMetadata(ctx, name).Record(name)
+	if err != nil {
+		return fmt.Errorf("failed to read new metadata for %s: %w", name, err)
+	}
+	if snap.meta != nil {
+		snap.meta[name] = record.Value
+	}
+	snap.metaRefSHAs[name] = record.SHA
+	return nil
 }
 
 // restackBranch rebases a branch onto its parent
@@ -378,6 +403,9 @@ func (e *engineImpl) restackBranch(
 			parent = ancestors[0]
 			// Auto-track the branch
 			if err := e.TrackBranch(ctx, branchName, parent); err == nil {
+				if err := e.refreshRestackMetadata(ctx, snap, branchName); err != nil {
+					return RestackBranchResult{Result: RestackConflict}, err
+				}
 				tracked = true
 			}
 		}
@@ -394,7 +422,7 @@ func (e *engineImpl) restackBranch(
 
 	// Hold the branch back entirely when its worktree has uncommitted tracked
 	// changes. Moving the ref is only half the operation: the worktree has to be
-	// reset to match, and resetWorktreeIfClean deliberately refuses to do that
+	// reset to match, and commitRestack deliberately refuses to do that
 	// while there is work to lose. Doing the first half without the second
 	// leaves the worktree on the old commit's content under a new ref, so
 	// `git status` there reports the new commit's files as deleted and the next
@@ -441,6 +469,9 @@ func (e *engineImpl) restackBranch(
 			return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("failed to get local revision for frozen branch %s: %w", branchName, err)
 		}
 		if localSha != remoteSha {
+			if reason := e.untrackedCollisionHold(ctx, branch, snap, remoteSha); reason != "" {
+				return RestackBranchResult{Result: RestackUnneeded, Frozen: true, HeldBy: reason}, nil
+			}
 			// Get parent revision for metadata update
 			parentBranch := e.GetBranch(parent)
 			parentRev, err := e.branchRev(ctx, snap, parentBranch)
@@ -448,37 +479,15 @@ func (e *engineImpl) restackBranch(
 				return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("failed to get parent revision for %s: %w", branchName, err)
 			}
 
-			// Get current metadata SHA for optimistic locking
-			oldMetadataSHA := snap.metaRefSHAs[branchName]
-
-			// Prepare metadata update
 			meta, err := e.readMetadata(branchName)
 			if err != nil {
-				meta = git.NewMeta()
+				return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("failed to read frozen branch metadata: %w", err)
 			}
 			if parentRev != "" {
 				meta = meta.WithParentBranchRevision(&parentRev)
 			}
-			metadataJSON, err := json.Marshal(meta)
-			if err != nil {
-				return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("failed to marshal metadata for frozen branch %s: %w", branchName, err)
-			}
-			metadataSHA, err := git.One(e.git.CreateBlobs(ctx, string(metadataJSON)))
-			if err != nil {
-				return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("failed to prepare metadata blob for frozen branch %s: %w", branchName, err)
-			}
-
-			// Atomic update of both branch ref and metadata ref
-			updates := []git.RefUpdate{
-				{RefName: git.BranchRefName(branchName), NewSHA: remoteSha, OldSHA: localSha},
-				{RefName: git.MetadataRefName(branchName), NewSHA: metadataSHA, OldSHA: oldMetadataSHA},
-			}
-			if err := e.git.UpdateRefs(ctx, updates, reflogRestackFrozen); err != nil {
-				return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("failed to update refs atomically for frozen branch %s: %w", branchName, err)
-			}
-			e.recordRestackMetadata(branchName, metadataSHA, meta)
-
-			if err := e.resetWorktreeIfClean(ctx, branchName, snap); err != nil {
+			move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: localSha, NewRevision: remoteSha}
+			if err := e.commitRestack(ctx, snap, move, meta, reflogRestackFrozen); err != nil {
 				return RestackBranchResult{Result: RestackConflict}, err
 			}
 
@@ -525,11 +534,8 @@ func (e *engineImpl) restackBranch(
 		// appendMergedDownstack reads fresh from disk and updates metaMap.
 		_ = e.appendMergedDownstack(ctx, branchName, oldParent, snap.meta)
 
-		// SetParent + appendMergedDownstack bumped the metadata ref. Refresh
-		// the cached SHA so the later optimistic-locking UpdateRefs
-		// doesn't fail with "is at X but expected Y".
-		if sha, refErr := e.git.ReadRevisions(ctx, git.MetadataRefPrefix+branchName).One(); refErr == nil {
-			snap.metaRefSHAs[branchName] = sha
+		if err := e.refreshRestackMetadata(ctx, snap, branchName); err != nil {
+			return RestackBranchResult{Result: RestackConflict}, err
 		}
 	}
 
@@ -550,7 +556,6 @@ func (e *engineImpl) restackBranch(
 	// validation (which used trunk) predicted a conflict. That mismatch trips
 	// EnterConflictWorkflow's "expected conflict but rebase completed
 	// successfully" assertion and leaves the branch un-restacked.
-	rebaseOnto := parent
 	// Measure the other end of the replay range against trunk too. An anchor is
 	// never the branch's real rebase base, and its own revision is always a
 	// trunk commit -- so it stays an ancestor of any branch sitting on trunk and
@@ -563,7 +568,6 @@ func (e *engineImpl) restackBranch(
 		rebaseBase = e.trunk
 		if trunkRev, trunkErr := e.Trunk().Revision(ctx); trunkErr == nil && trunkRev != parentRev {
 			parentRev = trunkRev
-			rebaseOnto = trunkRev
 		}
 	}
 
@@ -611,121 +615,30 @@ func (e *engineImpl) restackBranch(
 		}, nil
 	}
 
-	// Perform rebase
-	gitResult, err := e.git.Rebase(ctx, git.RebaseSpec{Branch: branchName, Onto: rebaseOnto, OldBase: oldParentRev})
+	result := RestackBranchResult{
+		Result: RestackConflict, RebasedBranchBase: parentRev,
+		Reparented: reparented, OldParent: oldParent, NewParent: parent,
+	}
+	oldTip, err := e.branchRev(ctx, snap, branch)
 	if err != nil {
-		return RestackBranchResult{
-			Result:              RestackConflict,
-			RebasedBranchBase:   parentRev,
-			Reparented:          reparented,
-			OldParent:           oldParent,
-			NewParent:           parent,
-			RerereResolvedCount: gitResult.RerereResolvedCount,
-		}, fmt.Errorf("rebase failed for %s onto %s (old base %s): %w", branchName, parent, oldParentRev, err)
+		return result, fmt.Errorf("failed to get current branch revision for %s: %w", branchName, err)
 	}
-
-	if gitResult.Result == git.RebaseConflict {
-		return RestackBranchResult{
-			Result:              RestackConflict,
-			RebasedBranchBase:   parentRev,
-			Reparented:          reparented,
-			OldParent:           oldParent,
-			NewParent:           parent,
-			RerereResolvedCount: gitResult.RerereResolvedCount,
-		}, nil
-	}
-
-	// Rebase already moved the branch ref. Reset its holder before any
-	// further fallible reads or metadata preparation.
-	if err := e.resetWorktreeIfClean(ctx, branchName, snap); err != nil {
-		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, err
-	}
-
-	// Get the new rebased SHA
-	newRev, err := e.git.ReadRevisions(ctx, "HEAD").One()
+	// Pin the replay to the same commit the ref transaction will verify.
+	replay, tip, _, err := git.RebaseDetached(ctx, e.git, git.RebaseSpec{Branch: oldTip, Onto: parentRev, OldBase: oldParentRev})
+	result.RerereResolvedCount = replay.RerereResolvedCount
 	if err != nil {
-		return RestackBranchResult{
-			Result:            RestackConflict,
-			RebasedBranchBase: parentRev,
-			Reparented:        reparented,
-			OldParent:         oldParent,
-			NewParent:         parent,
-		}, fmt.Errorf("failed to get new revision after rebase: %w", err)
+		return result, fmt.Errorf("rebase failed for %s onto %s (old base %s): %w", branchName, parent, oldParentRev, err)
 	}
-
-	// Get current SHAs for optimistic locking
-	oldBranchSHA, err := branch.Revision(ctx)
-	if err != nil {
-		return RestackBranchResult{
-			Result:            RestackConflict,
-			RebasedBranchBase: parentRev,
-			Reparented:        reparented,
-			OldParent:         oldParent,
-			NewParent:         parent,
-		}, fmt.Errorf("failed to get current branch revision for %s: %w", branchName, err)
+	if replay.Result == git.RebaseConflict {
+		return result, nil
 	}
-	oldMetadataSHA := snap.metaRefSHAs[branchName]
-
-	// Prepare metadata update
-	meta, metaReadErr := e.readMetadata(branchName)
-	if metaReadErr != nil {
-		meta = git.NewMeta()
+	move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: oldTip, NewRevision: tip}
+	if err := e.commitRestack(ctx, snap, move, meta.WithParentBranchRevision(&parentRev), reflogRestack); err != nil {
+		return result, err
 	}
-	meta = meta.WithParentBranchRevision(&parentRev)
-	metadataJSON, err := json.Marshal(meta)
-	if err != nil {
-		return RestackBranchResult{
-			Result:            RestackConflict,
-			RebasedBranchBase: parentRev,
-			Reparented:        reparented,
-			OldParent:         oldParent,
-			NewParent:         parent,
-		}, fmt.Errorf("failed to marshal metadata: %w", err)
-	}
-	metadataSHA, err := git.One(e.git.CreateBlobs(ctx, string(metadataJSON)))
-	if err != nil {
-		return RestackBranchResult{
-			Result:            RestackConflict,
-			RebasedBranchBase: parentRev,
-			Reparented:        reparented,
-			OldParent:         oldParent,
-			NewParent:         parent,
-		}, fmt.Errorf("failed to prepare metadata blob: %w", err)
-	}
-
-	// Atomic update of both branch ref and metadata ref with OldSHA verification
-	updates := []git.RefUpdate{
-		{RefName: git.BranchRefName(branchName), NewSHA: newRev, OldSHA: oldBranchSHA},
-		{RefName: git.MetadataRefName(branchName), NewSHA: metadataSHA, OldSHA: oldMetadataSHA},
-	}
-	if err := e.git.UpdateRefs(ctx, updates, reflogRestack); err != nil {
-		return RestackBranchResult{
-			Result:            RestackConflict,
-			RebasedBranchBase: parentRev,
-			Reparented:        reparented,
-			OldParent:         oldParent,
-			NewParent:         parent,
-		}, fmt.Errorf("failed to update refs atomically: %w", err)
-	}
-	e.recordRestackMetadata(branchName, metadataSHA, meta)
-
-	// Update the cached metadata if we're using a metaMap, so subsequent branches in the batch
-	// see the updated ParentBranchRevision.
-	if snap.meta != nil {
-		if updatedMeta, err := e.readMetadata(branchName); err == nil {
-			snap.meta[branchName] = updatedMeta
-		}
-	}
-
-	return RestackBranchResult{
-		Result:              RestackDone,
-		RebasedBranchBase:   parentRev,
-		NewRev:              newRev,
-		Reparented:          reparented,
-		OldParent:           oldParent,
-		NewParent:           parent,
-		RerereResolvedCount: gitResult.RerereResolvedCount,
-	}, nil
+	result.Result = RestackDone
+	result.NewRev = tip
+	return result, nil
 }
 
 func (e *engineImpl) restackBranchWithValidatedRebase(
@@ -884,7 +797,7 @@ func (e *engineImpl) applyMetadataRefresh(
 	// Metadata records the parent SHA consumed by later planning, so advancing
 	// it past a held parent would create the same phantom-parent state as a ref
 	// move. A held branch and every descendant must remain completely unchanged.
-	if reason := e.holdBranch(ctx, branch, snap); reason != "" {
+	if reason := e.holdBranch(ctx, branch, snap, item.ParentRev); reason != "" {
 		return RestackBranchResult{Result: RestackUnneeded, RebasedBranchBase: item.ParentRev, HeldBy: reason}, nil
 	}
 	meta := snap.meta.Get(branchName)
@@ -910,9 +823,10 @@ func (e *engineImpl) applyMetadataRefresh(
 	}
 
 	updates := []git.RefUpdate{
-		{RefName: git.MetadataRefName(branchName), NewSHA: metadataSHA, OldSHA: oldMetadataSHA},
+		{RefName: git.MetadataRefName(branchName), NewSHA: metadataSHA, OldSHA: oldMetadataSHA, MustNotExist: oldMetadataSHA == ""},
 	}
 	if err := e.git.UpdateRefs(ctx, updates, reflogRestack); err != nil {
+		e.metadata.InvalidateMetadata(branchName)
 		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, fmt.Errorf("failed to update metadata ref: %w", err)
 	}
 	e.recordRestackMetadata(branchName, metadataSHA, updatedMeta)
@@ -939,11 +853,11 @@ func (e *engineImpl) applyBranchAndMetadata(
 
 	// See the matching guard in restackBranch: moving the ref without resetting
 	// the worktree leaves a staged revert that the next `modify -a` commits, and
-	// resetWorktreeIfClean refuses to reset while there is uncommitted work.
+	// commitRestack refuses to reset while there is uncommitted work.
 	// Hold the branch back instead. This is the plan path, reached by every
 	// caller of the restack Executor (modify, squash, absorb, delete, split,
 	// reorder, pluck) as well as the `restack` command.
-	if reason := e.holdBranch(ctx, branch, snap); reason != "" {
+	if reason := e.holdBranch(ctx, branch, snap, newRev); reason != "" {
 		return RestackBranchResult{Result: RestackUnneeded, RebasedBranchBase: parentRev, HeldBy: reason}, nil
 	}
 
@@ -960,44 +874,15 @@ func (e *engineImpl) applyBranchAndMetadata(
 	if err != nil {
 		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, fmt.Errorf("failed to get current branch revision for %s: %w", branchName, err)
 	}
-	oldMetadataSHA := snap.metaRefSHAs[branchName]
 
 	updatedMeta := meta.WithParentBranchRevision(&parentRev)
 	if item.Reparented {
 		updatedMeta = updatedMeta.WithParentBranchName(&item.NewParent)
 		updatedMeta = e.withMergedDownstack(updatedMeta, item.OldParent, snap.meta)
 	}
-	metadataJSON, err := json.Marshal(updatedMeta)
-	if err != nil {
-		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, fmt.Errorf("failed to marshal metadata: %w", err)
-	}
-
-	metadataSHA := snap.metadataBlobs[string(metadataJSON)]
-	if metadataSHA == "" {
-		metadataSHA, err = git.One(e.git.CreateBlobs(ctx, string(metadataJSON)))
-		if err != nil {
-			return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, fmt.Errorf("failed to prepare metadata blob: %w", err)
-		}
-	}
-
-	updates := []git.RefUpdate{
-		{RefName: git.BranchRefName(branchName), NewSHA: newRev, OldSHA: oldBranchSHA},
-		{RefName: git.MetadataRefName(branchName), NewSHA: metadataSHA, OldSHA: oldMetadataSHA},
-	}
-	if err := e.git.UpdateRefs(ctx, updates, reflogRestack); err != nil {
-		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, fmt.Errorf("failed to update refs atomically: %w", err)
-	}
-	e.recordRestackMetadata(branchName, metadataSHA, updatedMeta)
-
-	if err := e.resetWorktreeIfClean(ctx, branchName, snap); err != nil {
+	move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: oldBranchSHA, NewRevision: newRev}
+	if err := e.commitRestack(ctx, snap, move, updatedMeta, reflogRestack); err != nil {
 		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, err
-	}
-
-	if snap.meta != nil {
-		snap.meta[branchName] = updatedMeta
-	}
-	if snap.revs != nil {
-		snap.revs[branchName] = newRev
 	}
 
 	return RestackBranchResult{

@@ -253,7 +253,8 @@ commits that deletion into the stack. So Stackit does not restack the branch at
 all. The branch is **held**, and it self-heals on the next restack once the
 worktree is clean.
 
-During application, restack finishes the current branch before honoring a
+Restack prepares the rebased commit before updating the branch and its
+metadata together. During application, restack finishes the current branch before honoring a
 cancellation request. This includes updating the checkout after moving the
 ref. A reset failure names the affected branch and path. Inspect the index
 and files there before staging anything.
@@ -280,7 +281,8 @@ overwrites an untracked file only when the incoming commit contains that same
 path, and leaves every other one alone. Holding on *any* untracked file would
 stop a restack for the ordinary state of having written a new file and not
 staged it — so the collision is checked per branch, once the incoming tree is
-known.
+known. For a frozen branch, Stackit checks the remote commit that would
+replace the local tip. That commit can add files absent from the parent.
 
 This applies to **every** physical checkout, not just Stackit-managed worktrees.
 A plain `git worktree` holding one of your branches is inspected the same way.

@@ -112,6 +112,8 @@ blob or SHA this process last read.**
 
 ### Required Behavior
 
+- Use `git.RebaseDetached` for restack replay and `commitRestack` for branch
+  publication. Keep the metadata value and version from the same read.
 - Do not short-circuit a write of unchanged content as a no-op. The expectation
   is what this process last read, not what the ref holds now; short-circuiting
   reports success for a ref another process may have moved.

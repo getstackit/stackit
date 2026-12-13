@@ -113,45 +113,9 @@ type RebaseValidation struct {
 	ConflictingFiles []string            // Files that have conflicts (if ErrorType is ValidationErrorConflict)
 	Failed           []FailedRebase      // Every spec that failed validation, across all levels
 	Blocked          []string            // Specs never attempted because a tracked ancestor's spec failed
+	originalTips     RevisionMap         // Input commit for each replay, retained until application
 	NewSHAs          RevisionMap         // Branch -> resulting SHA after rebase (if successful)
 	RerereResolved   map[string]int      // Branch -> number of conflicts auto-resolved by rerere during validation
-}
-
-// dryRunRebase performs a rebase without updating branch refs.
-// This allows testing if a rebase would succeed without modifying the repository.
-// Returns the rebase result, the new SHA (if successful), conflicting files (if any), and any error.
-func dryRunRebase(ctx context.Context, g git.Runner, branchName, upstream, oldUpstream string) (git.RebaseOutcome, string, []string, error) {
-	outcome := git.RebaseOutcome{Result: git.RebaseDone}
-
-	// Perform rebase in detached HEAD mode using branchName~0.
-	// The ~0 suffix resolves to the same commit as branchName but tells git to check out
-	// the commit directly (detached HEAD) rather than the branch ref. This means the rebase
-	// results stay on the detached HEAD and the actual branch ref remains unchanged,
-	// keeping the main repository unmodified during validation.
-	_, err := g.Run(ctx, "rebase", "--onto", upstream, oldUpstream, branchName+"~0")
-	if err != nil {
-		if g.IsRebaseInProgress(ctx) {
-			autoOutcome, conflictFiles, autoErr := git.AutoContinueRerereRebase(ctx, g, err)
-			if autoErr != nil || autoOutcome.Result == git.RebaseConflict {
-				return autoOutcome, "", conflictFiles, autoErr
-			}
-			outcome = autoOutcome
-		} else {
-			// Abort rebase if it failed for other reasons
-			_, _ = g.Run(ctx, "rebase", "--abort")
-			return git.RebaseOutcome{Result: git.RebaseConflict}, "", nil, err
-		}
-	}
-
-	newSHA, err := g.ReadRevisions(ctx, "HEAD").One()
-	if err != nil {
-		return git.RebaseOutcome{Result: git.RebaseConflict, RerereResolvedCount: outcome.RerereResolvedCount}, "", nil, fmt.Errorf("failed to get revision after rebase: %w", err)
-	}
-
-	// DO NOT update the branch ref - this is the key difference from normal Rebase
-	// The branch ref stays unchanged, keeping the main repo unmodified
-
-	return outcome, newSHA, nil, nil
 }
 
 // validationLevel represents a group of specs that can be validated in parallel
@@ -202,9 +166,8 @@ type validationResult struct {
 // independent of replay order. Only the new parent tips depend on earlier levels.
 type validationState struct {
 	inputs        map[string]replayInput
-	rebasedByName sync.Map    // branch name -> new SHA
-	rebasedBySHA  sync.Map    // old SHA -> new SHA
-	originalTips  RevisionMap // written by the result collector only
+	rebasedByName sync.Map // branch name -> new SHA
+	rebasedBySHA  sync.Map // old SHA -> new SHA
 }
 
 // ValidateRebases tests if a sequence of rebases will succeed by performing them
@@ -254,12 +217,12 @@ func (e *engineImpl) ValidateRebases(ctx context.Context, specs []RebaseSpec, op
 	result := &RebaseValidation{
 		Success:        true,
 		NewSHAs:        make(RevisionMap),
+		originalTips:   make(RevisionMap),
 		RerereResolved: make(map[string]int),
 	}
 
 	state := &validationState{
-		inputs:       e.readReplayInputs(ctx, specs),
-		originalTips: make(RevisionMap),
+		inputs: e.readReplayInputs(ctx, specs),
 	}
 
 	// Maximum number of concurrent worktrees
@@ -306,9 +269,9 @@ func (e *engineImpl) ValidateRebases(ctx context.Context, specs []RebaseSpec, op
 	// A branch can advance while earlier levels are replaying. Verify the
 	// input tips together before handing any results to callers. Application
 	// still takes its own snapshot and uses compare-and-swap ref updates.
-	if len(state.originalTips) > 0 {
-		current := e.git.ReadRevisions(ctx, slices.Collect(maps.Keys(state.originalTips))...)
-		for branch, tip := range state.originalTips {
+	if len(result.originalTips) > 0 {
+		current := e.git.ReadRevisions(ctx, slices.Collect(maps.Keys(result.originalTips))...)
+		for branch, tip := range result.originalTips {
 			rev, err := current.Get(branch)
 			if err != nil {
 				return nil, fmt.Errorf("failed to verify %s after rebase validation: %w", branch, err)
@@ -508,7 +471,7 @@ func (e *engineImpl) processValidationLevel(
 		state.rebasedByName.Store(valResult.spec.Branch, valResult.newSHA)
 		if valResult.oldSHA != "" {
 			state.rebasedBySHA.Store(valResult.oldSHA, valResult.newSHA)
-			state.originalTips[valResult.spec.Branch] = valResult.oldSHA
+			result.originalTips[valResult.spec.Branch] = valResult.oldSHA
 		}
 	}
 
@@ -588,15 +551,20 @@ func (e *engineImpl) validateSingleSpec(
 
 	wtGit := git.NewRunnerWithPath(worktreePath.String(), nil)
 
-	// Get the branch's current SHA before rebasing (to track old SHA -> new SHA mapping).
+	// Replay the exact input we will verify again before applying the result.
 	oldBranchSHA, err := wtGit.ReadRevisions(ctx, spec.Branch).One()
 	if err != nil {
-		// Branch may not exist — not fatal, just means we can't track the SHA mapping.
-		oldBranchSHA = ""
+		reusable = true
+		return validationResult{
+			spec: spec, errorType: ValidationErrorSystem,
+			errorMessage: fmt.Sprintf("failed to read rebase input for %s: %v", spec.Branch, err),
+		}
 	}
 
 	// Perform dry-run rebase
-	rebaseResult, newSHA, conflictFiles, err := dryRunRebase(ctx, wtGit, spec.Branch, resolvedParent, spec.OldUpstream)
+	rebaseResult, newSHA, conflictFiles, err := git.RebaseDetached(ctx, wtGit, git.RebaseSpec{
+		Branch: oldBranchSHA, Onto: resolvedParent, OldBase: spec.OldUpstream,
+	})
 	if err != nil || rebaseResult.Result == git.RebaseConflict {
 		errorMsg := fmt.Sprintf("conflict rebasing %s onto %s", spec.Branch, spec.NewParent)
 		errorType := ValidationErrorConflict

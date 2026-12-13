@@ -18,6 +18,41 @@
 
 ---
 
+## Interactive commands
+
+### Tree and checkout
+
+In `st tree -i` and `st co`, use the arrow keys or `j` and `k` to move.
+Press `/` to search by branch, scope, or cached PR number. Enter jumps to
+the match in the tree and checks it out in the checkout picker. Esc clears
+the search. Display names can be shortened, so keep the full ref for actions.
+
+| Key | Action |
+| --- | --- |
+| Space | Collapse or expand descendants |
+| `.`, `t`, `]` | Jump to the current branch, trunk, or next stack root |
+| `f`, `s`, `-` | Show the full ref, toggle stack scope, or revisit the previous checkout |
+| `c`, `o` | Check out a branch or open its PR from the tree |
+| `?` | Toggle shortcut help |
+
+### Staging
+
+When the index is empty and there are local changes, interactive `st create`
+and plain `st modify` offer to stage everything, tracked files only, individual
+files (Space toggles selection), or tracked hunks with Git. Only `create`
+offers an empty branch. Esc or Ctrl+C cancels the prompt.
+
+### Sync progress
+
+`internal/cli/stack/sync_compact.go` renders changes and holds as rows and
+keeps transient GitHub activity out of the completed output. The summary
+counts holds and suggests recovery steps. Use `--verbose` for full branch
+names and revisions. Piped output always uses full names.
+
+Sync, restack, and submit set `BaseModel.OnCancel`. Pressing `q` or Ctrl+C
+requests cancellation once. Keep rendering until the action completes so
+the user sees partial results.
+
 ## Key Files
 
 - `internal/tui/core/base_model.go` - BaseModel, ReadySignaler, key constants

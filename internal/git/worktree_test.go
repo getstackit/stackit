@@ -142,26 +142,15 @@ func TestWorktree(t *testing.T) {
 		require.NotContains(t, worktrees.Paths(), git.WorktreePath(worktreePath))
 	})
 
-	t.Run("omits worktrees whose directory is gone", func(t *testing.T) {
+	t.Run("omits abandoned detached temporary worktrees", func(t *testing.T) {
 		t.Parallel()
-		// A temp worktree deleted without `git worktree remove` — what a
-		// crashed or interrupted merge leaves behind. Git keeps the
-		// registration and marks it prunable.
-		//
-		// Such an entry used to reach the hold logic, which cannot inspect a
-		// missing directory and treats "unknown" as "hold". That pinned the
-		// branch and its descendants out of every restack, permanently, over a
-		// worktree with nothing in it to protect.
 		scene := testhelpers.NewSceneParallel(t, testhelpers.InitialCommitSceneSetup)
 		runner := git.NewRunnerWithPath(scene.Repo.Dir, nil)
-
-		require.NoError(t, scene.Repo.CreateAndCheckoutBranch("stale-branch"))
-		require.NoError(t, scene.Repo.RunGitCommand("checkout", "main"))
 
 		tmpDir, err := filepath.EvalSymlinks(t.TempDir())
 		require.NoError(t, err)
 		worktreePath := filepath.Join(tmpDir, "doomed")
-		require.NoError(t, runner.AddWorktree(t.Context(), git.WorktreePath(worktreePath), "stale-branch", git.WorktreeAttached))
+		require.NoError(t, runner.AddWorktree(t.Context(), git.WorktreePath(worktreePath), "HEAD", git.WorktreeDetached))
 
 		worktrees, err := runner.ListWorktrees(t.Context())
 		require.NoError(t, err)
@@ -174,8 +163,8 @@ func TestWorktree(t *testing.T) {
 		require.NoError(t, err)
 		require.NotContains(t, worktrees.Paths(), git.WorktreePath(worktreePath),
 			"a worktree whose directory is gone must not be reported as a checkout")
-		require.Empty(t, worktrees.PathForBranch("stale-branch"),
-			"no worktree should be reported as holding the branch")
+		require.NoError(t, runner.PruneWorktrees(t.Context()))
+		require.NoError(t, runner.AddWorktree(t.Context(), git.WorktreePath(worktreePath), "HEAD", git.WorktreeDetached))
 	})
 
 	t.Run("add detached worktree", func(t *testing.T) {

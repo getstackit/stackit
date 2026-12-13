@@ -35,8 +35,8 @@ func DetachAction(ctx context.Context, deps Deps, opts DetachOptions) error {
 			if _, err := worktreeutil.RemovePath(ctx, deps.Engine, entry.Path, opts.Policy); err != nil {
 				return fmt.Errorf("failed to remove worktree at %s: %w", entry.Path, err)
 			}
-		} else if err := deps.Engine.PruneWorktrees(ctx); err != nil {
-			return fmt.Errorf("failed to prune stale worktree entries: %w", err)
+		} else if err := removeMissingRegistration(ctx, deps, entry.Path); err != nil {
+			return fmt.Errorf("failed to remove missing worktree registration: %w", err)
 		}
 		if err := deps.Engine.UnregisterWorktree(ctx, entry.AnchorBranch); err != nil {
 			return fmt.Errorf("failed to unregister invalid worktree: %w", err)

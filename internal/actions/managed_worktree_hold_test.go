@@ -9,12 +9,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 )
 
 type stubInspector struct {
+	worktrees  git.WorktreeList
+	listErr    error
 	rebasing   bool
 	hasChanges bool
 	err        error
+}
+
+func (s stubInspector) ListWorktrees(context.Context) (git.WorktreeList, error) {
+	return s.worktrees, s.listErr
 }
 
 func (s stubInspector) WorktreeRebaseInProgress(context.Context, engine.WorktreePath) bool {
@@ -64,7 +71,16 @@ func TestManagedWorktreeHoldReason(t *testing.T) {
 		require.Equal(t, restackWorktreeHoldReasonRebase, reason)
 	})
 
-	t.Run("missing directory is not skipped", func(t *testing.T) {
+	t.Run("missing directory with a registered branch holds its stack", func(t *testing.T) {
+		t.Parallel()
+		path := engine.WorktreePath(filepath.Join(t.TempDir(), "moved"))
+		inspector := stubInspector{worktrees: git.WorktreeList{{Path: path, Branch: "tip", Prunable: true}}}
+		require.Contains(t, ManagedWorktreeHoldReason(t.Context(), inspector, path), "git worktree repair")
+		inspector.listErr = errors.New("cannot list worktrees")
+		require.Contains(t, ManagedWorktreeHoldReason(t.Context(), inspector, path), "cannot list worktrees")
+	})
+
+	t.Run("missing directory without a Git registration allows cleanup", func(t *testing.T) {
 		t.Parallel()
 		// Nothing left to protect, and skipping would block the orphan cleanup
 		// whose whole job is retiring this registration. The probe would fail

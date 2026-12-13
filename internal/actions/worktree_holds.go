@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 )
 
 const (
@@ -70,6 +71,12 @@ func CollectRestackWorktreeHolds(ctx context.Context, eng engine.Engine) Restack
 	if worktrees, err := eng.ListWorktrees(ctx); err == nil {
 		for _, wt := range worktrees {
 			if wt.Branch == "" || report.blocksStack(wt.Branch) || wt.Branch == trunk {
+				continue
+			}
+			if wt.Prunable {
+				if !report.blocksStack(eng.GetStackRootForBranch(eng.GetBranch(wt.Branch))) {
+					addBranchHold(wt.Branch, wt.Path, git.PrunableWorktreeReason)
+				}
 				continue
 			}
 			if reason := branchWorktreeHoldReason(ctx, eng, wt.Branch, wt.Path); reason != "" {
@@ -210,6 +217,7 @@ func (h RestackWorktreeHold) HeldBy() string {
 // ManagedWorktreeInspector is the narrow dependency ManagedWorktreeHoldReason
 // needs.
 type ManagedWorktreeInspector interface {
+	ListWorktrees(ctx context.Context) (git.WorktreeList, error)
 	WorktreeRebaseInProgress(ctx context.Context, worktreePath engine.WorktreePath) bool
 	WorktreeHasUncommittedChanges(ctx context.Context, worktreePath engine.WorktreePath) (bool, error)
 }
@@ -222,11 +230,19 @@ type ManagedWorktreeInspector interface {
 // — and reading that as clean would move refs under a checkout whose contents
 // are unknown, which is exactly what the hold exists to prevent.
 //
-// A missing directory is the one exception: there is no working tree left to
-// protect, and holding it would block sync's orphan cleanup, which exists to
-// retire its registration.
+// Orphan metadata can be cleaned up only when Git no longer reports a
+// branch at the missing path. A moved checkout may still own that branch.
 func ManagedWorktreeHoldReason(ctx context.Context, eng ManagedWorktreeInspector, path engine.WorktreePath) string {
 	if _, err := os.Stat(path.String()); errors.Is(err, os.ErrNotExist) {
+		worktrees, listErr := eng.ListWorktrees(ctx)
+		if listErr != nil {
+			return fmt.Sprintf("could not be inspected: %v", listErr)
+		}
+		for _, wt := range worktrees {
+			if wt.Path == path && wt.Branch != "" {
+				return git.PrunableWorktreeReason
+			}
+		}
 		return ""
 	}
 	if eng.WorktreeRebaseInProgress(ctx, path) {

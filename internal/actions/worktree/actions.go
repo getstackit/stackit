@@ -214,10 +214,8 @@ func rollbackWorktree(cause error, restorations ...func() error) error {
 	return fmt.Errorf("%w (rollback failed: %s)", cause, strings.Join(rollbackErrs, "; "))
 }
 
-// removeWorktreeOrPruneMissing removes a registered Git worktree. A manually
-// deleted directory still needs its Git administrative entry pruned, but a
-// prune failure is non-fatal: the lifecycle operation can safely continue and
-// a later creation will retry the prune.
+// removeWorktreeOrPruneMissing handles an explicit remove or detach. Git can
+// remove the registration by its old path even when that directory is gone.
 func removeWorktreeOrPruneMissing(ctx context.Context, deps Deps, path WorktreePath, policy RemovalPolicy) (bool, error) {
 	removed, err := worktreeutil.RemovePath(ctx, deps.Engine, path, policy)
 	if err != nil {
@@ -227,11 +225,21 @@ func removeWorktreeOrPruneMissing(ctx context.Context, deps Deps, path WorktreeP
 		return true, nil
 	}
 
-	deps.Out.Debug("Worktree path %s does not exist, skipping removal", path)
-	if err := deps.Engine.PruneWorktrees(ctx); err != nil {
-		deps.Out.Debug("Failed to prune worktrees: %v", err)
+	return false, removeMissingRegistration(ctx, deps, path)
+}
+
+// Never prune unrelated registrations. Another missing worktree may have moved.
+func removeMissingRegistration(ctx context.Context, deps Deps, path WorktreePath) error {
+	worktrees, err := deps.Engine.ListWorktrees(ctx)
+	if err != nil {
+		return err
 	}
-	return false, nil
+	for _, wt := range worktrees {
+		if wt.Path == path && wt.Prunable {
+			return deps.Engine.RemoveWorktree(ctx, path)
+		}
+	}
+	return nil
 }
 
 // RemoveAction removes a worktree for a stack

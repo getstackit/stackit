@@ -162,6 +162,11 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 
 	for _, worktree := range worktrees {
 		path := worktree.Path
+		if worktree.Prunable {
+			dirtyWorktrees[path] = true
+			hold(worktree.Branch, fmt.Sprintf("worktree %s %s", path, git.PrunableWorktreeReason))
+			continue
+		}
 		tracked, trackedErr := e.git.WorktreeHasTrackedChanges(ctx, path)
 		if trackedErr != nil {
 			dirtyWorktrees[path] = true

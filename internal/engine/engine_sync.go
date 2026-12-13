@@ -114,95 +114,19 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, pre
 		}
 	}
 
-	// Snapshot the worktree list once. Restacking N branches used to call
-	// `git worktree list` N times for the "reset other worktree's working dir"
-	// check; the snapshot is stable across the restack loop since we don't
-	// add or remove worktrees here.
-	//
-	// A failure here is fatal rather than conservative. Without the checkout map
-	// no ref move is safe, so branchHeldBack holds every branch — and a held
-	// branch returns RestackUnneeded, which every caller renders as "up to
-	// date". That turned an unreadable worktree list into commands reporting
-	// success while leaving the whole stack unrestacked, with only the restack
-	// command printing a warning and modify/sync/squash/absorb printing nothing.
-	worktrees, err := e.git.ListWorktrees(ctx)
+	checkouts, err := git.InspectRestackCheckouts(ctx, e.git)
 	if err != nil {
-		return RestackBatchResult{}, fmt.Errorf("cannot restack without inspecting Git worktrees: %w", err)
-	}
-
-	// Snapshot which of those worktrees have tracked-file changes before any
-	// branch in this pass is touched. This must happen up front: restacking a
-	// branch moves its ref before its worktree gets reset, so checking
-	// dirtiness lazily at reset time would compare the worktree's now-stale
-	// content against its own new ref and read as dirty every time, not just
-	// when the user actually had uncommitted work. Bounded by worktree count,
-	// not branch count, so this stays a handful of calls even for a large stack.
-	//
-	// Changes to tracked files hold their branch unconditionally: the reset
-	// would discard them.
-	//
-	// Untracked files are recorded but not decided here. `git reset --hard`
-	// overwrites an untracked file only when the incoming commit contains that
-	// same path, and leaves every other untracked file untouched — so holding
-	// on any untracked file at all stops a restack for the ordinary state of
-	// having written a new file and not staged it yet. The collision is checked
-	// per branch once its incoming tree is known; see untrackedCollisionHold.
-	dirtyWorktrees := make(map[WorktreePath]bool, len(worktrees))
-	untrackedByWorktree := make(map[WorktreePath][]string)
-	heldReasons := make(map[string]string)
-
-	e.mu.RLock()
-	trunk := e.trunk
-	e.mu.RUnlock()
-
-	// A dirty worktree holds the branch it has checked out, because restacking
-	// that branch would reset the worktree and discard the work. Trunk is the
-	// exception: restack never moves trunk's ref and never resets trunk's
-	// worktree, so there is nothing to protect — while holding it would
-	// propagate through branchHeldBack's ancestry walk and silently hold every
-	// trunk-rooted branch in the repository. Marking the worktree dirty still
-	// stops any reset of it.
-	hold := func(branch string, reason string) {
-		if branch != "" && branch != trunk {
-			heldReasons[branch] = reason
-		}
-	}
-
-	for _, worktree := range worktrees {
-		path := worktree.Path
-		if worktree.Prunable {
-			dirtyWorktrees[path] = true
-			hold(worktree.Branch, fmt.Sprintf("worktree %s %s", path, git.PrunableWorktreeReason))
-			continue
-		}
-		tracked, trackedErr := e.git.WorktreeHasTrackedChanges(ctx, path)
-		if trackedErr != nil {
-			dirtyWorktrees[path] = true
-			hold(worktree.Branch, fmt.Sprintf("worktree %s could not be inspected: %v", path, trackedErr))
-			continue
-		}
-		if tracked {
-			dirtyWorktrees[path] = true
-			hold(worktree.Branch, fmt.Sprintf("worktree %s has uncommitted changes", path))
-			continue
-		}
-		untracked, untrackedErr := e.git.GetUntrackedFilesIn(ctx, path)
-		if untrackedErr != nil {
-			// Cannot tell what is there, so no reset is safe.
-			dirtyWorktrees[path] = true
-			hold(worktree.Branch, fmt.Sprintf("untracked files in worktree %s could not be listed: %v", path, untrackedErr))
-			continue
-		}
-		if len(untracked) > 0 {
-			untrackedByWorktree[path] = untracked
-		}
+		return RestackBatchResult{}, err
 	}
 
 	applyingBranches := make(BranchNameSet, len(branches))
 	for _, branch := range branches {
 		applyingBranches[branch.Name()] = true
 	}
-	snap := &restackSnapshot{meta: allMeta, revs: allRevisions, worktrees: worktrees, metaRefSHAs: metaRefSHAs, dirtyWorktrees: dirtyWorktrees, untrackedByWorktree: untrackedByWorktree, heldReasons: heldReasons, applyingBranches: applyingBranches}
+	snap := &restackSnapshot{
+		meta: allMeta, revs: allRevisions, metaRefSHAs: metaRefSHAs,
+		checkouts: checkouts, applyingBranches: applyingBranches,
+	}
 
 	e.prepareRestackBlobs(ctx, branches, prepared, snap)
 

@@ -113,7 +113,10 @@ blob or SHA this process last read.**
 ### Required Behavior
 
 - Use `git.RebaseDetached` for restack replay and `commitRestack` for branch
-  publication. Keep the metadata value and version from the same read.
+  publication. Only `git.InspectRestackCheckouts` builds the checkout state
+  that can commit a move. Keep the metadata value and version from the same
+  read. Pass prepared work to `ApplyRestack` and use validation reports only
+  for diagnostics.
 - Do not short-circuit a write of unchanged content as a no-op. The expectation
   is what this process last read, not what the ref holds now; short-circuiting
   reports success for a ref another process may have moved.

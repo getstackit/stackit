@@ -9,10 +9,7 @@ func TestStackIDPreservation(t *testing.T) {
 
 	t.Run("restack preserves stack IDs", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		// Create a stack: main -> a -> b -> c
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 
 		// Set a description to trigger stack ID creation
 		sh.Run("describe -m 'Test stack'")
@@ -32,10 +29,7 @@ func TestStackIDPreservation(t *testing.T) {
 
 	t.Run("fold preserves stack IDs", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		// Create a stack: main -> a -> b -> c
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 
 		// Set a description to trigger stack ID creation
 		sh.Run("describe -m 'Test stack'")

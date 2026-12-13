@@ -14,10 +14,8 @@ import (
 // line, so replaying c over a different b conflicts. Each branch comes from
 // `stackit create`, so the newest snapshot on disk belongs to `create c` and
 // was taken before c existed — restoring it deletes c.
-func buildConflictingTrio(t *testing.T) *TestShell {
-	t.Helper()
+var buildConflictingTrio = cachedStack("conflict", func(t *testing.T) *TestShell {
 	sh := NewTestShellInProcess(t)
-
 	sh.WriteFile("shared.txt", "l1\nl2-A\nl3\n").
 		Run("create a -m 'feat: a'")
 	sh.WriteFile("shared.txt", "l1\nl2-A\nl3-B\n").
@@ -25,9 +23,8 @@ func buildConflictingTrio(t *testing.T) *TestShell {
 	sh.WriteFile("shared.txt", "l1\nl2-A\nl3-B-C\n").
 		Run("create c -m 'feat: c'")
 
-	sh.HasBranches("a", "b", "c", "main")
-	return sh
-}
+	return sh.HasBranches("a", "b", "c", "main")
+})
 
 // gitAllowError runs a raw git command that is expected to fail (a rebase that
 // conflicts), leaving the repository in the halted state under test.

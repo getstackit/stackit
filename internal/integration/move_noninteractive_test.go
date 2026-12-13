@@ -9,10 +9,7 @@ func TestMoveNonInteractive(t *testing.T) {
 
 	t.Run("requires onto flag in non-interactive mode", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		// Create a stack: main → a → b
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 		sh.Checkout("b")
 
 		// Running move without --onto in non-interactive mode should fail
@@ -22,10 +19,7 @@ func TestMoveNonInteractive(t *testing.T) {
 
 	t.Run("works with onto flag in non-interactive mode", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		// Create a stack: main → a → b → c
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 		sh.Checkout("b")
 
 		// Moving b onto main with --onto flag should work
@@ -40,10 +34,7 @@ func TestMoveNonInteractive(t *testing.T) {
 
 	t.Run("dry-run works with onto flag", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		// Create a stack: main → a → b → c
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 		sh.Checkout("b")
 
 		// Dry-run should show what would happen

@@ -11,10 +11,7 @@ func TestShareCommand(t *testing.T) {
 
 	t.Run("renders stack base-first with current marker", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		// main -> a -> b -> c, currently on c.
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 
 		sh.Run("share").
 			OutputContains("• `a` _(no PR)_").
@@ -24,9 +21,7 @@ func TestShareCommand(t *testing.T) {
 
 	t.Run("shares the stack for an explicit branch", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 		sh.Checkout("main")
 
 		sh.Run("share --branch b").
@@ -37,9 +32,7 @@ func TestShareCommand(t *testing.T) {
 
 	t.Run("uses a custom marker", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 
 		sh.Run("share --marker (here)").
 			OutputContains("• `c` _(no PR)_ (here)")
@@ -47,9 +40,7 @@ func TestShareCommand(t *testing.T) {
 
 	t.Run("errors on trunk", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 		sh.Checkout("main")
 
 		sh.RunExpectError("share").

@@ -3,8 +3,12 @@ set -euo pipefail
 
 tier="${1:-all}"
 
-integration_packages='/internal/integration($|/)|/internal/cli/integrations($|/)|/internal/actions/integrations($|/)'
-git_scenario_packages='/internal/actions($|/absorb$|/create$|/delete$|/describe$|/flatten$|/fold$|/foreach$|/lock$|/merge$|/move$|/navigation$|/pluck$|/scope$|/submit$|/sync$|/track$|/undo$|/untrack$|/worktree$)|/internal/cli($|/branch$|/navigation$|/stack($|/merge$))|/internal/engine$|/internal/git$|/internal/pr$|/internal/worktree$|/testhelpers($|/inprocess$|/scenario$)'
+integration_packages='/internal/(integration|cli/integrations|actions/integrations|api/store)($|/)'
+git_actions='absorb|checkout|create|delete|describe|doctor|flatten|fold|foreach|freeze|get|hooks|lock|merge|modify|move|navigation|pluck|pop|restack|scope|split|squash|stacklog|submit|sync|track|undo|untrack|validation|worktree'
+git_scenario_packages="/internal/actions(/(${git_actions}))?$"
+git_scenario_packages+='|/internal/cli(/(branch|navigation|stack(/merge)?))?$'
+git_scenario_packages+='|/internal/(api/handlers|api/provision|engine|git|pr|shippable|tui|worktree)$'
+git_scenario_packages+='|/testhelpers(/(inprocess|scenario))?$'
 
 list_all_packages() {
   go list ./... | grep -v '/node_modules/'
@@ -24,7 +28,7 @@ case "$tier" in
     ;;
 
   integration)
-    go list ./internal/integration/... ./internal/cli/integrations/... ./internal/actions/integrations/...
+    list_all_packages | grep -E "$integration_packages"
     ;;
 
   unit)

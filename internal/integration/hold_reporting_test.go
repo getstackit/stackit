@@ -24,8 +24,7 @@ import (
 func TestModifyReportsHeldBranchInsteadOfUpToDate(t *testing.T) {
 	t.Parallel()
 
-	sh := NewTestShellInProcess(t)
-	sh.CreateLinearStack3()
+	sh := newLinearStackShell(t)
 
 	// Park b in a plain git worktree and leave uncommitted tracked work there,
 	// so restacking b would have to reset over it.
@@ -116,8 +115,7 @@ func TestSyncReportsTrunkHoldInsteadOfFailing(t *testing.T) {
 func TestRestackReportsHeldDescendantInsteadOfUpToDate(t *testing.T) {
 	t.Parallel()
 
-	sh := NewTestShellInProcess(t)
-	sh.CreateLinearStack3()
+	sh := newLinearStackShell(t)
 
 	// Trunk advances so the whole stack genuinely needs restacking.
 	sh.Checkout("main").
@@ -149,8 +147,7 @@ func TestRestackReportsPlanTimeHoldAsIncomplete(t *testing.T) {
 	// Plain `git worktree` checkout of a mid-stack branch: only b is held.
 	t.Run("plain git worktree holds one branch", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 
 		worktreeDir := t.TempDir()
 		sh.Checkout("a")
@@ -203,8 +200,7 @@ func TestRestackReportsPlanTimeHoldAsIncomplete(t *testing.T) {
 	// trunk-rooted branches incomplete.
 	t.Run("dirty trunk worktree holds nothing", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
-		sh.CreateLinearStack3()
+		sh := newLinearStackShell(t)
 		sh.Checkout("main").
 			WriteFile("trunk1.txt", "trunk content").
 			Git("commit -m 'chore: trunk commit'").

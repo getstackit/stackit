@@ -96,7 +96,11 @@ func NewTestShellInProcess(t *testing.T, opts ...TestShellOption) *TestShell {
 		return sh
 	}
 
-	scene := testhelpers.NewSceneParallel(t, testhelpers.InitialCommitSceneSetup)
+	return newLocalShell(t, testhelpers.NewSceneParallel(t, testhelpers.InitialCommitSceneSetup))
+}
+
+func newLocalShell(t *testing.T, scene *testhelpers.Scene) *TestShell {
+	t.Helper()
 	sh := &TestShell{
 		t:            t,
 		scene:        scene,

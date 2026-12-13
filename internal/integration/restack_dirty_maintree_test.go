@@ -15,9 +15,7 @@ import (
 func TestRestackWithHarmlessUntrackedFileProceeds(t *testing.T) {
 	t.Parallel()
 
-	sh := NewTestShellInProcess(t)
-
-	sh.CreateLinearStack3().Checkout("a")
+	sh := newLinearStackShell(t).Checkout("a")
 
 	// Trunk advances so the stack genuinely needs restacking. WriteFile stages
 	// under the exact name, which the assertions below rely on.
@@ -49,8 +47,7 @@ func TestRestackWithHarmlessUntrackedFileProceeds(t *testing.T) {
 func TestRestackWithManyHarmlessUntrackedFilesProceeds(t *testing.T) {
 	t.Parallel()
 
-	sh := NewTestShellInProcess(t)
-	sh.CreateLinearStack3().Checkout("a")
+	sh := newLinearStackShell(t).Checkout("a")
 
 	sh.Checkout("main").
 		WriteFile("trunk1.txt", "trunk content").
@@ -80,9 +77,7 @@ func TestRestackWithManyHarmlessUntrackedFilesProceeds(t *testing.T) {
 func TestRestackHoldsBranchWhenUntrackedFileWouldBeOverwritten(t *testing.T) {
 	t.Parallel()
 
-	sh := NewTestShellInProcess(t)
-
-	sh.CreateLinearStack3().Checkout("a")
+	sh := newLinearStackShell(t).Checkout("a")
 	sh.Git("rev-parse a")
 	revBefore := sh.Output()
 
@@ -120,9 +115,7 @@ func TestRestackHoldsBranchWhenUntrackedFileWouldBeOverwritten(t *testing.T) {
 func TestRestackSkipsBranchWithTrackedChangesInItsWorktree(t *testing.T) {
 	t.Parallel()
 
-	sh := NewTestShellInProcess(t)
-
-	sh.CreateLinearStack3().Checkout("a")
+	sh := newLinearStackShell(t).Checkout("a")
 	sh.Git("rev-parse a")
 	revBefore := sh.Output()
 

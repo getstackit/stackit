@@ -92,7 +92,7 @@ func (p *RestackPlan) HasWork() bool {
 		if g.enginePlan == nil {
 			continue
 		}
-		if len(g.enginePlan.Specs) > 0 || len(g.enginePlan.ApplyMap) > 0 {
+		if g.enginePlan.HasWork() {
 			return true
 		}
 	}

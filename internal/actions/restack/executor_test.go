@@ -31,17 +31,18 @@ func TestExecutorHoldsBackConflictedStacks(t *testing.T) {
 	}
 
 	a, b, x := s.Engine.GetBranch("a"), s.Engine.GetBranch("b"), s.Engine.GetBranch("x")
-	plan := &restack.Plan{
-		Branches:  engine.BranchesOf(a, b, x),
-		Engine:    &engine.RestackPlan{ApplyMap: map[string]bool{"a": true, "b": true, "x": true}},
-		Apply:     engine.BranchesOf(b, x),
-		Conflicts: []string{"a"},
-	}
+	s.CommitChange("trunk.txt", "advance trunk")
+	planner := restack.Planner{Engine: s.Engine, Log: s.Context.Logger}
+	plan, err := planner.Plan(t.Context(), engine.BranchesOf(a, b, x), nil)
+	require.NoError(t, err)
+	plan.Apply = engine.BranchesOf(b, x)
+	plan.Conflicts = []string{"a"}
 	require.NoError(t, exec.Execute(t.Context(), plan, restack.ConflictContinue, nil))
 
 	// b shares a's stack, so a's conflict holds it back; x is independent and
 	// still applies.
 	require.NotContains(t, restacked, "b")
+	require.Contains(t, restacked, "x")
 	require.Contains(t, got, restack.Progress{Branch: "a", Result: engine.RestackConflict, Conflict: true})
 	require.Contains(t, got, restack.Progress{Branch: "b", Result: engine.RestackBlocked})
 }

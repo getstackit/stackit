@@ -43,7 +43,7 @@ func TestValidatedRestackBatchesBlobsAndChecksRefs(t *testing.T) {
 			branches := engine.BranchesFromNames(eng, []string{"a", "b", "c"})
 			plan, err := eng.PlanRestack(ctx, branches)
 			require.NoError(t, err)
-			validation, err := eng.ValidateRebases(ctx, plan.Specs, engine.ValidateRebasesOpts{})
+			prepared, validation, err := eng.PrepareRestack(ctx, plan, engine.ValidateRebasesOpts{})
 			require.NoError(t, err)
 			require.True(t, validation.Success)
 
@@ -77,7 +77,7 @@ func TestValidatedRestackBatchesBlobsAndChecksRefs(t *testing.T) {
 				return nil
 			}
 
-			_, err = eng.RestackBranches(ctx, branches, engine.RestackOpts{Plan: plan, Validation: validation})
+			_, err = eng.ApplyRestack(ctx, branches, prepared, engine.RestackOpts{})
 			switch mode {
 			case "late commit":
 				require.ErrorContains(t, err, "branch c changed after rebase validation")

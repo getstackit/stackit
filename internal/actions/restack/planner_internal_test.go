@@ -159,14 +159,10 @@ func TestClassifyValidatedBranches(t *testing.T) {
 	mkBranch := func(name string) engine.Branch {
 		return engine.NewBranch(name, nil)
 	}
-	mkPlan := func(items map[string]engine.RestackPlanAction) *engine.RestackPlan {
-		plan := &engine.RestackPlan{
-			Items:    map[string]engine.RestackPlanItem{},
-			ApplyMap: map[string]bool{},
-		}
+	mkPlan := func(items map[string]engine.RestackPlanAction) map[string]engine.RestackPlanItem {
+		plan := make(map[string]engine.RestackPlanItem)
 		for name, action := range items {
-			plan.Items[name] = engine.RestackPlanItem{Branch: name, Action: action}
-			plan.ApplyMap[name] = true
+			plan[name] = engine.RestackPlanItem{Branch: name, Action: action}
 		}
 		return plan
 	}
@@ -276,9 +272,9 @@ func TestClassifyValidatedBranches(t *testing.T) {
 
 func TestPlanParentActivity(t *testing.T) {
 	t.Parallel()
-	plan := &engine.RestackPlan{Items: map[string]engine.RestackPlanItem{
+	plan := map[string]engine.RestackPlanItem{
 		"feat/web": {Branch: "feat/web", NewParent: "feat/api"},
-	}}
+	}
 
 	require.Nil(t, planParentActivity(plan, nil), "no callback means no reporting closure")
 

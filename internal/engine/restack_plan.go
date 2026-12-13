@@ -3,22 +3,37 @@ package engine
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/getstackit/stackit/internal/git"
 )
 
+// Specs returns a copy of the replay requests for inspection.
+func (p *RestackPlan) Specs() []RebaseSpec { return slices.Clone(p.specs) }
+
+// Items returns a snapshot of the decisions. Editing it cannot change the plan.
+func (p *RestackPlan) Items() map[string]RestackPlanItem { return maps.Clone(p.items) }
+
+// HasWork includes metadata repairs and direct ref updates that need no replay.
+func (p *RestackPlan) HasWork() bool {
+	for _, item := range p.items {
+		if item.Action != RestackPlanSkip {
+			return true
+		}
+	}
+	return false
+}
+
 // PlanRestack builds the rebase specs and branch decisions for a restack.
-// Branches that are locked or provably up to date are reported in
-// PlannedResults so callers can skip validation worktrees for them.
+// Locked and up-to-date branches need no validation worktree.
 // Every requested branch gets a decision. A failed inspection invalidates
 // the whole plan because later branches may depend on the missing decision.
 func (e *engineImpl) PlanRestack(ctx context.Context, branches Branches) (*RestackPlan, error) {
 	plan := &RestackPlan{
-		Specs:          make([]RebaseSpec, 0, len(branches)),
-		BranchMap:      make(BranchNameSet),
-		ApplyMap:       make(BranchNameSet),
-		PlannedResults: make(map[string]RestackBranchResult),
-		Items:          make(map[string]RestackPlanItem),
+		owner: e,
+		specs: make([]RebaseSpec, 0, len(branches)),
+		items: make(map[string]RestackPlanItem, len(branches)),
 	}
 	squashCache := git.NewSquashMergeCache()
 	// Planning never changes refs or PR metadata. Reuse landing decisions when
@@ -39,6 +54,7 @@ func (e *engineImpl) PlanRestack(ctx context.Context, branches Branches) (*Resta
 	// and trunk in two batched reads instead of per-branch git calls. Planning
 	// is read-only, so the snapshot stays valid for the whole loop.
 	metaMap, revMap, _ := e.collectRestackData(ctx, branches.Names())
+	plan.tips = revMap
 	ancestryRanges := make([]git.RevRange, 0, len(branches))
 	remoteRefs := make([]string, 0)
 	for _, branch := range branches {
@@ -101,40 +117,24 @@ type restackPlanner struct {
 }
 
 func (p *restackPlanner) add(ctx context.Context, item RestackPlanItem) {
-	p.plan.Items[item.Branch] = item
-	if item.Action == RestackPlanSkip {
-		p.plan.PlannedResults[item.Branch] = item.SkipResult
-		return
-	}
-	p.plan.ApplyMap[item.Branch] = true
-	if item.Action == RestackPlanApplyAnchor || item.Action == RestackPlanApplyFrozen {
-		// A moved anchor or frozen branch has to invalidate its children
-		// exactly like any other moved parent. Without this they stay "up
-		// to date" against the parent's previous tip, so their recorded
-		// parent revision never catches up and every consumer reading it
-		// keeps drifting. For frozen this matters when the remote ref
-		// advanced: the branch hard-resets to the remote SHA, and its
-		// children must follow in the same pass.
-		p.plan.BranchMap[item.Branch] = true
-	}
+	p.plan.items[item.Branch] = item
 	if item.Action == RestackPlanApplyValidated {
 		specNewParent := item.NewParent
 		// Anchor and frozen parents move to a known TargetRev at apply
 		// time; validate their children against that revision, not the
 		// parent's current (stale) ref.
-		if parentItem, ok := p.plan.Items[item.NewParent]; ok && parentItem.TargetRev != "" {
+		if parentItem, ok := p.plan.items[item.NewParent]; ok && parentItem.TargetRev != "" {
 			specNewParent = parentItem.TargetRev
 		} else if p.engine.IsWorktreeAnchor(p.engine.GetBranch(item.NewParent)) && item.ParentRev != "" {
 			if parentRev, err := p.engine.planRev(ctx, p.revisions, item.NewParent); err == nil && parentRev != item.ParentRev {
 				specNewParent = item.ParentRev
 			}
 		}
-		p.plan.Specs = append(p.plan.Specs, RebaseSpec{
+		p.plan.specs = append(p.plan.specs, RebaseSpec{
 			Branch:      item.Branch,
 			NewParent:   specNewParent,
 			OldUpstream: item.OldUpstream,
 		})
-		p.plan.BranchMap[item.Branch] = true
 	}
 }
 
@@ -333,7 +333,10 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 		recordedRev = *rev
 	}
 	correctlyBased := parentRev == oldParentRev
-	skippable := !p.plan.BranchMap.Contains(parentName) && !item.Reparented
+	// Children follow any moving parent, including frozen branches and anchors.
+	parentItem, planned := p.plan.items[parentName]
+	parentMoves := planned && parentItem.Action != RestackPlanSkip && parentItem.Action != RestackPlanApplyMetadataRefresh
+	skippable := !parentMoves && !item.Reparented
 	switch {
 	case correctlyBased && oldParentRev == recordedRev && skippable:
 		return skippedRestack(branchName, RestackBranchResult{

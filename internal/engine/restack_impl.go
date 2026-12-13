@@ -20,49 +20,21 @@ const (
 // store aware of the new version.
 func (e *engineImpl) commitRestack(ctx context.Context, snap *restackSnapshot, move git.BranchRefUpdate, meta *git.Meta, reflog string) error {
 	name := move.Branch
-	if move.ExpectedOld == "" || move.NewRevision == "" {
-		return fmt.Errorf("missing revision for restack of %s", name)
+	if err := snap.checkouts.Commit(ctx, e.metadata, git.RestackUpdate{
+		Move: move, PreviousMetadataSHA: snap.metaRefSHAs[name], Reflog: reflog,
+		Metadata: meta,
+	}); err != nil {
+		return err
 	}
-	path := snap.worktrees.PathForBranch(name)
-	if path != "" && snap.dirtyWorktrees[path] {
-		return fmt.Errorf("refusing to move %s: worktree %s is unsafe to reset", name, path)
-	}
-	data, err := json.Marshal(meta)
-	if err != nil {
-		return fmt.Errorf("failed to marshal metadata for %s: %w", name, err)
-	}
-	sha := snap.metadataBlobs[string(data)]
-	if sha == "" {
-		sha, err = git.One(e.git.CreateBlobs(ctx, string(data)))
-		if err != nil {
-			return fmt.Errorf("failed to prepare metadata blob for %s: %w", name, err)
-		}
-	}
-
-	oldMeta := snap.metaRefSHAs[name]
-	updates := []git.RefUpdate{
-		{RefName: git.BranchRefName(name), NewSHA: move.NewRevision, OldSHA: move.ExpectedOld},
-		{RefName: git.MetadataRefName(name), NewSHA: sha, OldSHA: oldMeta, MustNotExist: oldMeta == ""},
-	}
-	if err := e.git.UpdateRefs(ctx, updates, reflog); err != nil {
-		e.metadata.InvalidateMetadata(name)
-		return fmt.Errorf("failed to update refs atomically for %s: %w", name, err)
-	}
-	e.recordRestackMetadata(name, sha, meta)
 	if snap.meta != nil {
 		snap.meta[name] = meta
-	}
-	if path != "" {
-		if err := e.git.ResetWorktreeWorkingDir(ctx, path); err != nil {
-			return fmt.Errorf("updated %s but failed to reset worktree %s: %w", name, path, err)
-		}
 	}
 	return nil
 }
 
 // branchWorktreeResetTarget resolves the worktree holding branchName and
 // reports whether it is safe to reset once the branch's ref moves. It is the
-// one-off equivalent of the restack snapshot's dirtyWorktrees for paths that
+// one-off equivalent of the batch checkout inspection for paths that
 // move a single ref outside a restack pass.
 //
 // This MUST be called before the ref moves. Asking afterwards compares the
@@ -98,7 +70,7 @@ func (e *engineImpl) branchWorktreeResetTarget(ctx context.Context, branchName s
 	// cannot see the one case `git reset --hard` does overwrite them: an
 	// untracked file sitting at a path the incoming tree also contains. That
 	// file was never in git, so there is no reflog or stash to recover it from.
-	// The batch path guards this through untrackedCollisionHold; this one-off
+	// The batch path guards this through CheckIncoming; this one-off
 	// path has to ask the same question.
 	switch collides, known := e.UntrackedCollision(ctx, branchName, worktreePath); {
 	case !known:
@@ -131,24 +103,9 @@ type restackSnapshot struct {
 	// blind overwrite. Never use a cached revision as a RefUpdate's *NewSHA* —
 	// staleness there is not caught by the compare-and-swap and writes a wrong
 	// value rather than failing.
-	revs          RevisionMap
-	worktrees     git.WorktreeList
-	metaRefSHAs   MetadataSHAMap
-	metadataBlobs map[string]string // exact serialized metadata -> prepared blob SHA
-	// dirtyWorktrees records, per worktree path, whether it had changes to
-	// local changes before this restack pass began. This cannot be checked
-	// lazily; see commitRestack for why.
-	dirtyWorktrees map[WorktreePath]bool
-	// untrackedByWorktree holds the untracked (non-ignored) paths found in
-	// worktrees that had no tracked changes. Whether those hold their branch
-	// depends on the incoming tree, which is only known per branch.
-	untrackedByWorktree map[WorktreePath][]string
-	// heldReasons maps every branch whose checked-out worktree was dirty or
-	// could not be inspected before this pass to the reason, phrased for the
-	// user and naming the worktree. A held branch reports RestackUnneeded —
-	// the same status as one that needed no work — so the reason is what lets
-	// callers tell "I protected your work" from "there was nothing to do".
-	heldReasons map[string]string
+	revs        RevisionMap
+	checkouts   git.RestackCheckouts
+	metaRefSHAs MetadataSHAMap
 	// applyingBranches is the subset this restack pass will actually move. A
 	// held ancestor only blocks a validated child when it is in this set: then
 	// the child's plan may name the ancestor's would-be target SHA even though
@@ -158,78 +115,28 @@ type restackSnapshot struct {
 	applyingBranches BranchNameSet
 }
 
-// untrackedCollisionHold decides whether a worktree holding only untracked
-// files must still hold its branch back.
-//
-// `git reset --hard` silently overwrites an untracked file whose path the
-// incoming commit also contains, and leaves every other untracked file alone.
-// So the question is not "are there untracked files" — which is the ordinary
-// state of having written a new file and not staged it — but "does any of them
-// collide with what is about to land".
-//
-// Use the actual target for planned moves and frozen branches. A remote
-// tip can introduce paths absent from the parent. An ordinary rebase checks
-// the parent before replay, while its final commit is still unknown.
-//
-// The decision is recorded in the snapshot. If this branch is also being
-// applied in the validated plan, its descendants must be held; its worktree
-// must not be reset in either case.
-func (e *engineImpl) untrackedCollisionHold(ctx context.Context, branch Branch, snap *restackSnapshot, incoming string) string {
-	branchName := branch.Name()
-	worktreePath := snap.worktrees.PathForBranch(branchName)
-	if worktreePath == "" {
-		return ""
-	}
-	untracked := snap.untrackedByWorktree[worktreePath]
-	if len(untracked) == 0 {
-		return ""
-	}
-
-	hold := func(reason string) string {
-		snap.dirtyWorktrees[worktreePath] = true
-		snap.heldReasons[branchName] = reason
-		return reason
-	}
-
-	if incoming == "" {
-		e.mu.RLock()
-		state := e.readState(branchName)
-		parent := e.trunk
-		if state != nil && state.Parent != "" {
-			parent = state.Parent
-		}
-		e.mu.RUnlock()
-		var err error
-		incoming, err = e.GetBranch(parent).Revision(ctx)
-		if err != nil || incoming == "" {
-			return hold(fmt.Sprintf("untracked files in worktree %s could not be checked against the incoming commit", worktreePath))
-		}
-	}
-
-	collides, known := e.git.TreeContainsAnyPath(ctx, incoming, untracked)
-	switch {
-	case !known:
-		return hold(fmt.Sprintf("untracked files in worktree %s could not be checked against the incoming commit", worktreePath))
-	case collides:
-		return hold(fmt.Sprintf("worktree %s has untracked files the incoming commit would overwrite", worktreePath))
-	}
-	return ""
-}
-
-// holdBranchInOwnWorktree is the hold decision for the ordinary rebase path.
-// That path rebases onto the parent's current ref, so a dirty ancestor does not
-// make this branch unsafe to move. Only this branch's own worktree can need
-// protection from the reset that follows its ref update.
-// It returns the reason the branch is held, or "" when it is free to move.
+// Ordinary replays may need to check out the parent before the final
+// commit exists. Frozen branches go straight to their remote tip. Commit
+// always verifies the actual target, even after a successful preflight.
 func (e *engineImpl) holdBranchInOwnWorktree(ctx context.Context, branch Branch, snap *restackSnapshot) string {
-	if reason := snap.heldReasons[branch.Name()]; reason != "" {
+	name := branch.Name()
+	if reason := snap.checkouts.HoldReason(name); reason != "" || !snap.checkouts.HasUntracked(name) {
 		return reason
 	}
-	// The frozen path checks its remote tip once resolved.
-	if len(snap.untrackedByWorktree) > 0 && e.IsFrozen(branch) && !e.IsWorktreeAnchor(branch) {
+	if e.IsFrozen(branch) && !e.IsWorktreeAnchor(branch) {
 		return ""
 	}
-	return e.untrackedCollisionHold(ctx, branch, snap, "")
+	e.mu.RLock()
+	parent := e.trunk
+	if state := e.readState(name); state != nil && state.Parent != "" {
+		parent = state.Parent
+	}
+	e.mu.RUnlock()
+	revision, err := e.GetBranch(parent).Revision(ctx)
+	if err != nil {
+		revision = ""
+	}
+	return snap.checkouts.CheckIncoming(ctx, name, revision)
 }
 
 // holdBranch is the hold decision for the validated-plan application path: an
@@ -242,7 +149,7 @@ func (e *engineImpl) holdBranch(ctx context.Context, branch Branch, snap *restac
 	if reason := e.branchHeldBack(branch, snap); reason != "" {
 		return reason
 	}
-	return e.untrackedCollisionHold(ctx, branch, snap, incoming)
+	return snap.checkouts.CheckIncoming(ctx, branch.Name(), incoming)
 }
 
 // branchHeldBack returns why branch cannot move — its own worktree, or a held
@@ -255,9 +162,10 @@ func (e *engineImpl) branchHeldBack(branch Branch, snap *restackSnapshot) string
 	// against malformed or concurrently changing parent metadata — a parent
 	// loop here would hang the whole restack pass. See GetStackRootForBranch,
 	// which guards its own walk the same way.
+	trunk := e.Trunk().Name()
 	maxSteps := e.BranchNames().Len() + 1
 	for range maxSteps {
-		if current == "" {
+		if current == "" || current == trunk {
 			return ""
 		}
 		if visited[current] {
@@ -266,7 +174,7 @@ func (e *engineImpl) branchHeldBack(branch Branch, snap *restackSnapshot) string
 			return "its recorded parent chain contains a cycle, so what it is stacked on cannot be determined"
 		}
 		visited[current] = true
-		if reason := snap.heldReasons[current]; reason != "" && snap.applyingBranches.Contains(current) {
+		if reason := snap.checkouts.HoldReason(current); reason != "" && snap.applyingBranches.Contains(current) {
 			if current == start {
 				return reason
 			}
@@ -274,9 +182,8 @@ func (e *engineImpl) branchHeldBack(branch Branch, snap *restackSnapshot) string
 		}
 		e.mu.RLock()
 		state := e.readState(current)
-		trunk := e.trunk
 		e.mu.RUnlock()
-		if state == nil || state.Parent == "" || current == trunk {
+		if state == nil || state.Parent == "" {
 			return ""
 		}
 		current = state.Parent
@@ -469,7 +376,7 @@ func (e *engineImpl) restackBranch(
 			return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("failed to get local revision for frozen branch %s: %w", branchName, err)
 		}
 		if localSha != remoteSha {
-			if reason := e.untrackedCollisionHold(ctx, branch, snap, remoteSha); reason != "" {
+			if reason := snap.checkouts.CheckIncoming(ctx, branchName, remoteSha); reason != "" {
 				return RestackBranchResult{Result: RestackUnneeded, Frozen: true, HeldBy: reason}, nil
 			}
 			// Get parent revision for metadata update
@@ -641,144 +548,39 @@ func (e *engineImpl) restackBranch(
 	return result, nil
 }
 
-func (e *engineImpl) restackBranchWithValidatedRebase(
-	ctx context.Context,
-	branch Branch,
-	validation *RebaseValidation,
-	plan *RestackPlan,
-	snap *restackSnapshot,
-) (RestackBranchResult, error) {
-	branchName := branch.Name()
-	if e.IsTrunk(branch) {
-		return RestackBranchResult{Result: RestackUnneeded}, nil
-	}
-
-	item, ok := RestackPlanItem{}, false
-	if plan != nil && plan.Items != nil {
-		item, ok = plan.Items[branchName]
-	}
-	if !ok {
-		return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("missing restack plan item for %s", branchName)
-	}
-	if item.Action == RestackPlanSkip {
-		return item.SkipResult, nil
-	}
-
-	switch item.Action {
-	case RestackPlanApplyFrozen, RestackPlanApplyAnchor:
-		return e.applyPlannedRefUpdate(ctx, branch, item, snap)
-	case RestackPlanApplyMetadataRefresh:
+func (e *engineImpl) applyPreparedStep(ctx context.Context, branch Branch, step preparedStep, snap *restackSnapshot) (RestackBranchResult, error) {
+	item := step.item
+	if item.Action == RestackPlanApplyMetadataRefresh {
 		return e.applyMetadataRefresh(ctx, branch, item, snap)
-	case RestackPlanApplyValidated:
-		return e.applyValidatedRestack(ctx, branch, validation, item, snap)
-	default:
-		return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("unknown restack plan action for %s", branchName)
 	}
-}
-
-func validatedParentRevision(validation *RebaseValidation, item RestackPlanItem, snap *restackSnapshot) string {
-	if rev := validation.NewSHAs[item.NewParent]; rev != "" {
-		return rev
-	}
-	if rev := snap.revs[item.NewParent]; rev != "" {
-		return rev
-	}
-	return item.ParentRev
+	result, err := e.applyBranchAndMetadata(ctx, branch, step, snap)
+	result.RerereResolvedCount = step.rerereResolved
+	return result, err
 }
 
 // prepareRestackBlobs hashes the predictable metadata changes together. This
 // writes only immutable objects. Worktree holds, revision checks and paired
 // ref updates still run in order. A miss or batch failure uses the normal
 // single-blob write with the metadata computed at apply time.
-func (e *engineImpl) prepareRestackBlobs(ctx context.Context, branches Branches, validation *RebaseValidation, plan *RestackPlan, snap *restackSnapshot) {
-	if validation == nil || plan == nil || len(branches) < 2 {
+func (e *engineImpl) prepareRestackBlobs(ctx context.Context, branches Branches, prepared *PreparedRestack, snap *restackSnapshot) {
+	if prepared == nil || len(branches) < 2 {
 		return
 	}
-	contents := make([]string, 0, len(branches))
+	values := make([]*git.Meta, 0, len(branches))
 	for _, branch := range branches {
 		name := branch.Name()
-		item, ok := plan.Items[name]
-		if !ok || item.Action != RestackPlanApplyValidated || item.Reparented || validation.NewSHAs[name] == "" {
+		item := prepared.steps[name].item
+		if item.Action != RestackPlanApplyValidated || item.Reparented {
 			continue
 		}
 		meta := snap.meta.Get(name)
-		parent := validatedParentRevision(validation, item, snap)
+		parent := item.ParentRev
 		if meta == nil || parent == "" {
 			continue
 		}
-		if data, err := json.Marshal(meta.WithParentBranchRevision(&parent)); err == nil {
-			contents = append(contents, string(data))
-		}
+		values = append(values, meta.WithParentBranchRevision(&parent))
 	}
-	if len(contents) < 2 {
-		return
-	}
-	shas, err := e.git.CreateBlobs(ctx, contents...)
-	if err != nil || len(shas) != len(contents) {
-		return
-	}
-	snap.metadataBlobs = make(map[string]string, len(contents))
-	for i, content := range contents {
-		snap.metadataBlobs[content] = shas[i]
-	}
-}
-
-func (e *engineImpl) applyValidatedRestack(
-	ctx context.Context,
-	branch Branch,
-	validation *RebaseValidation,
-	item RestackPlanItem,
-	snap *restackSnapshot,
-) (RestackBranchResult, error) {
-	branchName := branch.Name()
-	newRev := ""
-	if validation != nil && validation.NewSHAs != nil {
-		newRev = validation.NewSHAs[branchName]
-	}
-	if newRev == "" {
-		return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("missing validated SHA for %s", branchName)
-	}
-
-	parentRev := validatedParentRevision(validation, item, snap)
-	if parentRev == "" {
-		rev, err := e.GetBranch(item.NewParent).Revision(ctx)
-		if err != nil {
-			return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("failed to get parent revision: %w", err)
-		}
-		parentRev = rev
-	}
-
-	result, err := e.applyBranchAndMetadata(ctx, branch, item, newRev, parentRev, snap)
-	if err != nil {
-		return result, err
-	}
-
-	if validation != nil && validation.RerereResolved != nil {
-		result.RerereResolvedCount = validation.RerereResolved[branchName]
-	}
-	return result, nil
-}
-
-func (e *engineImpl) applyPlannedRefUpdate(
-	ctx context.Context,
-	branch Branch,
-	item RestackPlanItem,
-	snap *restackSnapshot,
-) (RestackBranchResult, error) {
-	if item.TargetRev == "" {
-		return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("missing target revision for %s", item.Branch)
-	}
-
-	parentRev := item.ParentRev
-	if parentRev == "" {
-		rev, err := e.GetBranch(item.NewParent).Revision(ctx)
-		if err != nil {
-			return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("failed to get parent revision: %w", err)
-		}
-		parentRev = rev
-	}
-
-	return e.applyBranchAndMetadata(ctx, branch, item, item.TargetRev, parentRev, snap)
+	snap.checkouts.PrepareMetadata(ctx, values)
 }
 
 // applyMetadataRefresh corrects a branch's recorded parent revision without
@@ -844,12 +646,11 @@ func (e *engineImpl) applyMetadataRefresh(
 func (e *engineImpl) applyBranchAndMetadata(
 	ctx context.Context,
 	branch Branch,
-	item RestackPlanItem,
-	newRev string,
-	parentRev string,
+	step preparedStep,
 	snap *restackSnapshot,
 ) (RestackBranchResult, error) {
-	branchName := branch.Name()
+	item := step.item
+	branchName, newRev, parentRev := item.Branch, item.TargetRev, item.ParentRev
 
 	// See the matching guard in restackBranch: moving the ref without resetting
 	// the worktree leaves a staged revert that the next `modify -a` commits, and
@@ -870,17 +671,12 @@ func (e *engineImpl) applyBranchAndMetadata(
 		}
 	}
 
-	oldBranchSHA, err := e.branchRev(ctx, snap, branch)
-	if err != nil {
-		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, fmt.Errorf("failed to get current branch revision for %s: %w", branchName, err)
-	}
-
 	updatedMeta := meta.WithParentBranchRevision(&parentRev)
 	if item.Reparented {
 		updatedMeta = updatedMeta.WithParentBranchName(&item.NewParent)
 		updatedMeta = e.withMergedDownstack(updatedMeta, item.OldParent, snap.meta)
 	}
-	move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: oldBranchSHA, NewRevision: newRev}
+	move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: step.expectedTip, NewRevision: newRev}
 	if err := e.commitRestack(ctx, snap, move, updatedMeta, reflogRestack); err != nil {
 		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, err
 	}

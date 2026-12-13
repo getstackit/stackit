@@ -51,6 +51,8 @@ type SyncManager interface {
 	UpdateBranchFromRemote(ctx context.Context, remote, branchName string) (PullResult, error)
 	ResetTrunkToRemote(ctx context.Context) error
 	PlanRestack(ctx context.Context, branches Branches) (*RestackPlan, error)
+	PrepareRestack(ctx context.Context, plan *RestackPlan, opts ValidateRebasesOpts) (PreparedRestack, *RebaseValidation, error)
+	ApplyRestack(ctx context.Context, branches Branches, prepared PreparedRestack, opts RestackOpts) (RestackBatchResult, error)
 	RestackBranches(ctx context.Context, branches Branches, opts RestackOpts) (RestackBatchResult, error)
 	ContinueRebase(ctx context.Context, spec ContinueRebaseSpec) (ContinueRebaseResult, error)
 	Rebase(ctx context.Context, spec git.RebaseSpec) (RestackResult, error)

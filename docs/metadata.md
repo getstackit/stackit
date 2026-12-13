@@ -462,8 +462,14 @@ An existing empty blob retains its SHA and is distinct from a missing ref.
 Higher-level operations use `WithRetry` to rebuild and retry concurrent
 modifications with exponential backoff. `Commit` itself does not retry.
 
+`PlanRestack` produces a read-only plan. `PrepareRestack` pins the inputs
+and returns a `PreparedRestack` plus a separate report. Only the originating
+engine can apply the prepared value. Changing the report cannot change which
+commits are written. `ApplyRestack` checks the selected branches, their order,
+and current branch and parent tips before writing.
+
 Restack replays commits on detached HEAD with Git's automatic ref updates
-disabled. It prepares the metadata blob before `commitRestack` moves the branch
+disabled. `git.RestackCheckouts.Commit` prepares the metadata blob and moves the branch
 and metadata together in one conditional ref transaction. A failed blob write
 or rejected transaction leaves both refs at their prior values. The checkout
 reset is a separate Git operation. Restack checks for cancellation between

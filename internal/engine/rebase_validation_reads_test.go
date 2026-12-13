@@ -39,16 +39,16 @@ func TestValidationBatchesOriginalRangesAcrossLevels(t *testing.T) {
 	branches := engine.BranchesFromNames(eng, []string{"a", "b", "c"})
 	plan, err := eng.PlanRestack(ctx, branches)
 	require.NoError(t, err)
-	require.Len(t, plan.Specs, 3)
+	require.Len(t, plan.Specs(), 3)
 	tips := eng.BatchRevisions(ctx, branches)
 
-	result, err := eng.ValidateRebases(ctx, plan.Specs, engine.ValidateRebasesOpts{})
+	result, err := eng.ValidateRebases(ctx, plan.Specs(), engine.ValidateRebasesOpts{})
 	require.NoError(t, err)
 	require.True(t, result.Success)
 	require.Equal(t, []int{3}, g.commitBatches)
 	require.Len(t, g.diffBatches, 4)
 	require.Len(t, g.diffBatches[0], 3)
-	for i, spec := range plan.Specs {
+	for i, spec := range plan.Specs() {
 		require.Equal(t, git.RevRange{Base: spec.OldUpstream, Head: tips[spec.Branch]}, g.diffBatches[0][i])
 		parent := spec.NewParent
 		if i > 0 {
@@ -65,7 +65,7 @@ func TestValidationBatchesOriginalRangesAcrossLevels(t *testing.T) {
 
 	// Move the last branch after the batch read, before its turn to replay.
 	var moveErr error
-	result, err = eng.ValidateRebases(ctx, plan.Specs, engine.ValidateRebasesOpts{Progress: func(event engine.RebaseProgress) {
+	result, err = eng.ValidateRebases(ctx, plan.Specs(), engine.ValidateRebasesOpts{Progress: func(event engine.RebaseProgress) {
 		if event.Branch == "a" && event.Finished {
 			moveErr = s.Git.UpdateBranchRefCAS(ctx, git.BranchRefUpdate{Branch: "c", ExpectedOld: tips["c"], NewRevision: tips["b"]})
 		}

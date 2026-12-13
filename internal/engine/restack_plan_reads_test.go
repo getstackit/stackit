@@ -44,7 +44,7 @@ func TestRestackPlanningSharesReadsOnlyWithinPlan(t *testing.T) {
 	branches := engine.BranchesFromNames(eng, []string{"a", "b", "c"})
 	plan, err := eng.PlanRestack(t.Context(), branches)
 	require.NoError(t, err)
-	require.Empty(t, plan.ApplyMap)
+	require.False(t, plan.HasWork())
 	require.Equal(t, []int{3}, g.ancestryBatches)
 	require.Zero(t, g.individualAncestry)
 	require.Equal(t, 1, g.landingChecks["a:main"], "the root is also checked as b's parent")
@@ -53,7 +53,22 @@ func TestRestackPlanningSharesReadsOnlyWithinPlan(t *testing.T) {
 	s.Checkout("a").CommitChange("advanced.txt", "new root commit")
 	plan, err = eng.PlanRestack(t.Context(), branches)
 	require.NoError(t, err)
-	require.NotEmpty(t, plan.ApplyMap)
+	require.True(t, plan.HasWork())
 	require.Equal(t, []int{3, 3}, g.ancestryBatches)
 	require.Equal(t, 2, g.landingChecks["a:main"])
+}
+
+func TestRestackPlanInspectionsAreIndependent(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack("feature")
+	s.Checkout("main").CommitChange("advance.txt", "advance main")
+	plan, err := s.Engine.PlanRestack(t.Context(), engine.BranchesOf(s.Engine.GetBranch("feature")))
+	require.NoError(t, err)
+	specs := plan.Specs()
+	require.Len(t, specs, 1)
+	specs[0].NewParent = "other"
+	delete(plan.Items(), "feature")
+	require.True(t, plan.HasWork())
+	require.Equal(t, "main", plan.Items()["feature"].NewParent)
+	require.Equal(t, "main", plan.Specs()[0].NewParent)
 }

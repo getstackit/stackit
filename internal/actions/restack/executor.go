@@ -16,6 +16,7 @@ type ApplyEngine interface {
 	StackSnapshot(ctx context.Context, strategy engine.SortStrategy) *engine.StackSnapshot
 	CurrentBranch(ctx context.Context) *engine.Branch
 	GetCurrentRevision(ctx context.Context) (string, error)
+	ApplyRestack(ctx context.Context, branches engine.Branches, prepared engine.PreparedRestack, opts engine.RestackOpts) (engine.RestackBatchResult, error)
 	RestackBranches(ctx context.Context, branches engine.Branches, opts engine.RestackOpts) (engine.RestackBatchResult, error)
 	IsRebaseInProgress(ctx context.Context) bool
 	RebaseAbort(ctx context.Context) error
@@ -82,7 +83,7 @@ func (e Executor) Execute(ctx context.Context, plan *Plan, mode ConflictMode, re
 
 	if mode == ConflictEnterWorkflow && len(plan.Conflicts) > 0 {
 		if len(apply) > 0 {
-			if _, err := e.Engine.RestackBranches(ctx, apply, e.restackOpts(ctx, plan)); err != nil {
+			if _, err := e.Engine.ApplyRestack(ctx, apply, plan.prepared, e.restackOpts(ctx)); err != nil {
 				return fmt.Errorf("failed to restack branches before conflict: %w", err)
 			}
 		}
@@ -108,11 +109,9 @@ func (e Executor) Execute(ctx context.Context, plan *Plan, mode ConflictMode, re
 	return nil
 }
 
-func (e Executor) restackOpts(ctx context.Context, plan *Plan) engine.RestackOpts {
+func (e Executor) restackOpts(ctx context.Context) engine.RestackOpts {
 	current := currentBranchName(ctx, e.Engine)
 	return engine.RestackOpts{
-		Validation: plan.Validation,
-		Plan:       plan.Engine,
 		Progress: func(branch engine.Branch, result engine.RestackBranchResult) {
 			e.reportResult(ctx, branch, result, current)
 		},
@@ -128,7 +127,7 @@ func (e Executor) apply(ctx context.Context, plan *Plan, apply engine.Branches, 
 		originalRev, _ = e.Engine.GetCurrentRevision(ctx)
 	}
 
-	batch, err := e.Engine.RestackBranches(ctx, apply, e.restackOpts(ctx, plan))
+	batch, err := e.Engine.ApplyRestack(ctx, apply, plan.prepared, e.restackOpts(ctx))
 	if err != nil {
 		return fmt.Errorf("batch restack failed: %w", err)
 	}
@@ -169,13 +168,13 @@ func (e Executor) apply(ctx context.Context, plan *Plan, apply engine.Branches, 
 // (locked, frozen, anchor, held). Branches that go through the rebase loop
 // are reported by the engine's progress callback instead.
 func (e Executor) reportPlanned(ctx context.Context, plan *Plan) {
-	if plan.Engine == nil || len(plan.Engine.PlannedResults) == 0 {
+	if len(plan.skipped) == 0 {
 		return
 	}
-	e.logResults(plan.Engine.PlannedResults)
+	e.logResults(plan.skipped)
 	current := currentBranchName(ctx, e.Engine)
 	for _, branch := range plan.Branches {
-		if result, ok := plan.Engine.PlannedResults[branch.Name()]; ok {
+		if result, ok := plan.skipped[branch.Name()]; ok {
 			e.reportResult(ctx, branch, result, current)
 		}
 	}

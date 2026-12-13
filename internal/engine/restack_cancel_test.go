@@ -53,18 +53,23 @@ func TestRestackCancellationAfterRefMove(t *testing.T) {
 			require.NoError(t, err)
 			branches := engine.BranchesFromNames(eng, []string{"a", "b"})
 			before := eng.BatchRevisions(ctx, branches)
-			var opts engine.RestackOpts
+			apply := func() (engine.RestackBatchResult, error) {
+				return eng.RestackBranches(runCtx, branches, engine.RestackOpts{})
+			}
 			if mode != "ordinary" {
-				opts.Plan, err = eng.PlanRestack(ctx, branches)
+				plan, err := eng.PlanRestack(ctx, branches)
 				require.NoError(t, err)
-				opts.Validation, err = eng.ValidateRebases(ctx, opts.Plan.Specs, engine.ValidateRebasesOpts{})
+				prepared, report, err := eng.PrepareRestack(ctx, plan, engine.ValidateRebasesOpts{})
 				require.NoError(t, err)
-				require.True(t, opts.Validation.Success)
+				require.True(t, report.Success)
+				apply = func() (engine.RestackBatchResult, error) {
+					return eng.ApplyRestack(runCtx, branches, prepared, engine.RestackOpts{})
+				}
 			}
 			if mode == "reset failure" {
 				g.resetErr = errors.New("index locked")
 			}
-			batch, err := eng.RestackBranches(runCtx, branches, opts)
+			batch, err := apply()
 			after := g.ReadRevisions(ctx, "a", "b").Values()
 			require.NotEqual(t, before["a"], after["a"])
 			require.Equal(t, before["b"], after["b"])

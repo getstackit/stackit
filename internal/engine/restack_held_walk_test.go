@@ -1,11 +1,20 @@
 package engine
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/git"
 )
+
+type heldParentRunner struct{ git.Runner }
+
+func (heldParentRunner) ListWorktrees(context.Context) (git.WorktreeList, error) {
+	return git.WorktreeList{{Branch: "parent", Path: "/wt", Prunable: true}}, nil
+}
 
 // TestBranchHeldBackCyclicMetadata covers the ancestry walk that decides whether
 // a branch sits behind a held one.
@@ -55,7 +64,7 @@ func TestBranchHeldBackCyclicMetadata(t *testing.T) {
 			"b": "c",
 			"c": "a",
 		})
-		snap := &restackSnapshot{heldReasons: make(map[string]string)}
+		snap := &restackSnapshot{}
 
 		// Nothing is held, but the parent chain never reaches trunk. Metadata
 		// that cannot say what a branch is stacked on is not safe to build on.
@@ -69,7 +78,7 @@ func TestBranchHeldBackCyclicMetadata(t *testing.T) {
 	t.Run("self-parent terminates", func(t *testing.T) {
 		t.Parallel()
 		e := newEngine(t, map[string]string{"a": "a"})
-		snap := &restackSnapshot{heldReasons: make(map[string]string)}
+		snap := &restackSnapshot{}
 
 		held := within(t, func() string { return e.branchHeldBack(NewBranch("a", nil), snap) })
 		require.NotEmpty(t, held)
@@ -82,10 +91,12 @@ func TestBranchHeldBackCyclicMetadata(t *testing.T) {
 			"parent": "main",
 		})
 
-		snap := &restackSnapshot{heldReasons: make(map[string]string), applyingBranches: make(BranchNameSet)}
+		snap := &restackSnapshot{applyingBranches: make(BranchNameSet)}
 		require.Empty(t, e.branchHeldBack(NewBranch("child", nil), snap))
 
-		snap.heldReasons["parent"] = "worktree /wt has uncommitted changes"
+		checkouts, err := git.InspectRestackCheckouts(t.Context(), heldParentRunner{})
+		require.NoError(t, err)
+		snap.checkouts = checkouts
 		require.Empty(t, e.branchHeldBack(NewBranch("child", nil), snap),
 			"a held ancestor that is not being applied already has its final ref")
 
@@ -93,7 +104,7 @@ func TestBranchHeldBackCyclicMetadata(t *testing.T) {
 		held := e.branchHeldBack(NewBranch("child", nil), snap)
 		require.Contains(t, held, "ancestor parent",
 			"the reason must name the ancestor, not just report the child as up to date")
-		require.Contains(t, held, "worktree /wt has uncommitted changes",
+		require.Contains(t, held, "worktree /wt is missing",
 			"the reason must carry the originating worktree so the remedy is findable")
 		require.Empty(t, e.holdBranchInOwnWorktree(t.Context(), NewBranch("child", nil), snap),
 			"ordinary rebases use the parent's current ref, so a held parent does not make its clean child unsafe")

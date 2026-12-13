@@ -26,6 +26,10 @@ func (f *fakeApplyEngine) GetCurrentRevision(context.Context) (string, error) {
 	return "head", nil
 }
 
+func (f *fakeApplyEngine) ApplyRestack(ctx context.Context, branches engine.Branches, _ engine.PreparedRestack, opts engine.RestackOpts) (engine.RestackBatchResult, error) {
+	return f.RestackBranches(ctx, branches, opts)
+}
+
 func (f *fakeApplyEngine) RestackBranches(_ context.Context, branches engine.Branches, opts engine.RestackOpts) (engine.RestackBatchResult, error) {
 	f.restacked = append(f.restacked, branches)
 	for _, b := range branches {
@@ -67,9 +71,9 @@ func TestExecutorExecute(t *testing.T) {
 
 		plan := &Plan{
 			Branches: engine.BranchesOf(a, b),
-			Engine: &engine.RestackPlan{PlannedResults: map[string]engine.RestackBranchResult{
+			skipped: map[string]engine.RestackBranchResult{
 				"b": {Result: engine.RestackUnneeded, Frozen: true},
-			}},
+			},
 		}
 		require.NoError(t, exec.Execute(t.Context(), plan, ConflictEnterWorkflow, nil))
 
@@ -89,7 +93,6 @@ func TestExecutorExecute(t *testing.T) {
 
 		plan := &Plan{
 			Branches: engine.BranchesOf(a, b),
-			Engine:   &engine.RestackPlan{ApplyMap: map[string]bool{"a": true}},
 			Apply:    engine.BranchesOf(a),
 		}
 		require.NoError(t, exec.Execute(t.Context(), plan, ConflictContinue, nil))

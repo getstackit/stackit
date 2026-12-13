@@ -46,6 +46,8 @@ type RebaseSpec struct {
 	Branch      string // Branch to rebase
 	NewParent   string // New upstream to rebase onto
 	OldUpstream string // Current base to replay commits from
+	// A restack can pin a fixed parent while retaining its name for progress.
+	fixedParent string
 }
 
 func (s RebaseSpec) commitRange() git.RevRange {
@@ -501,7 +503,9 @@ func (e *engineImpl) validateSingleSpec(
 ) validationResult {
 	// Resolve NewParent to handle rebased parents: try branch name first, then SHA lookup.
 	resolvedParent := spec.NewParent
-	if val, ok := state.rebasedByName.Load(spec.NewParent); ok {
+	if spec.fixedParent != "" {
+		resolvedParent = spec.fixedParent
+	} else if val, ok := state.rebasedByName.Load(spec.NewParent); ok {
 		if str, ok := val.(string); ok {
 			resolvedParent = str
 		}

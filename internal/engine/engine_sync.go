@@ -10,34 +10,14 @@ import (
 	"github.com/getstackit/stackit/internal/git"
 )
 
-// RestackOpts tunes RestackBranches. The zero value performs a plain restack.
+// RestackOpts controls progress reporting for both restack paths.
 type RestackOpts struct {
-	// Progress, when set, is called after each branch is processed.
 	Progress RestackBranchProgressFunc
-	// Validation carries successful dry-run rebase results. Their commits are
-	// applied directly to branch refs: validation worktrees share the
-	// repository's object database, so the rebased commits can be reused
-	// instead of replaying the same rebase a second time.
-	Validation *RebaseValidation
-	// Plan is the restack plan Validation was computed from. When Validation
-	// is set and Plan is nil, the plan is computed from branches.
-	Plan *RestackPlan
 }
 
-// RestackBranches implements a hybrid batch approach for performance:
-// 1. Collect all data required for the restack (in bulk)
-// 2. Process branches using individual restackBranch calls with deferred rebuilds
-// 3. Final cache rebuild
+// RestackBranches replays branches directly. Use ApplyRestack for prepared work.
 func (e *engineImpl) RestackBranches(ctx context.Context, branches Branches, opts RestackOpts) (RestackBatchResult, error) {
-	plan := opts.Plan
-	if opts.Validation != nil && plan == nil {
-		var err error
-		plan, err = e.PlanRestack(ctx, branches)
-		if err != nil {
-			return RestackBatchResult{}, err
-		}
-	}
-	return e.restackBranches(ctx, branches, opts.Validation, plan, opts.Progress)
+	return e.restackBranches(ctx, branches, nil, opts.Progress)
 }
 
 // collectRestackData resolves the metadata and revisions restack planning and
@@ -73,15 +53,15 @@ func (e *engineImpl) collectRestackData(ctx context.Context, branchNames []strin
 	return metadata.Values(), revMap, metadata.Versions
 }
 
-func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, validation *RebaseValidation, plan *RestackPlan, progress RestackBranchProgressFunc) (RestackBatchResult, error) {
+func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, prepared *PreparedRestack, progress RestackBranchProgressFunc) (RestackBatchResult, error) {
 	// Validated restacks apply parent metadata directly from the plan to reuse
 	// dry-run rebase commits. Validate all of those moves as one final graph so
 	// this fast path observes the same linear-stack constraint as SetParent.
-	if plan != nil && e.linearStacks {
+	if prepared != nil && e.linearStacks {
 		moves := make([]BranchParentMove, 0, len(branches))
 		for _, branch := range branches {
-			item, ok := plan.Items[branch.Name()]
-			if ok && item.Action != RestackPlanSkip && item.Reparented {
+			item := prepared.steps[branch.Name()].item
+			if item.Reparented {
 				moves = append(moves, BranchParentMove{Branch: item.Branch, NewParent: item.NewParent})
 			}
 		}
@@ -115,112 +95,40 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 	// 1. Collect all the data required for the restack (in bulk)
 	allMeta, allRevisions, metaRefSHAs := e.collectRestackData(ctx, branches.Names())
 
-	// A new commit between validation and application must not become the
-	// expected old tip for a replay that never included it. Check the whole
-	// requested set before moving any branch. CAS covers subsequent changes.
-	if validation != nil {
+	// Check the entire selection before moving any ref. A parent can
+	// advance independently of the branch that was replayed onto it.
+	if err := ctx.Err(); err != nil {
+		return RestackBatchResult{RemainingBranches: branches.Names()}, err
+	}
+	if prepared != nil {
 		for _, branch := range branches {
 			name := branch.Name()
-			if tip, ok := validation.originalTips[name]; ok && allRevisions[name] != tip {
-				if err := ctx.Err(); err != nil {
-					return RestackBatchResult{RemainingBranches: branches.Names()}, err
-				}
+			step := prepared.steps[name]
+			if allRevisions[name] != step.expectedTip {
 				return RestackBatchResult{}, fmt.Errorf("branch %s changed after rebase validation, retry restack", name)
+			}
+			parent := step.item.NewParent
+			if step.expectedParent == "" || allRevisions[parent] != step.expectedParent {
+				return RestackBatchResult{}, fmt.Errorf("parent %s changed since restack planning, retry restack", parent)
 			}
 		}
 	}
 
-	// Snapshot the worktree list once. Restacking N branches used to call
-	// `git worktree list` N times for the "reset other worktree's working dir"
-	// check; the snapshot is stable across the restack loop since we don't
-	// add or remove worktrees here.
-	//
-	// A failure here is fatal rather than conservative. Without the checkout map
-	// no ref move is safe, so branchHeldBack holds every branch — and a held
-	// branch returns RestackUnneeded, which every caller renders as "up to
-	// date". That turned an unreadable worktree list into commands reporting
-	// success while leaving the whole stack unrestacked, with only the restack
-	// command printing a warning and modify/sync/squash/absorb printing nothing.
-	worktrees, err := e.git.ListWorktrees(ctx)
+	checkouts, err := git.InspectRestackCheckouts(ctx, e.git)
 	if err != nil {
-		return RestackBatchResult{}, fmt.Errorf("cannot restack without inspecting Git worktrees: %w", err)
-	}
-
-	// Snapshot which of those worktrees have tracked-file changes before any
-	// branch in this pass is touched. This must happen up front: restacking a
-	// branch moves its ref before its worktree gets reset, so checking
-	// dirtiness lazily at reset time would compare the worktree's now-stale
-	// content against its own new ref and read as dirty every time, not just
-	// when the user actually had uncommitted work. Bounded by worktree count,
-	// not branch count, so this stays a handful of calls even for a large stack.
-	//
-	// Changes to tracked files hold their branch unconditionally: the reset
-	// would discard them.
-	//
-	// Untracked files are recorded but not decided here. `git reset --hard`
-	// overwrites an untracked file only when the incoming commit contains that
-	// same path, and leaves every other untracked file untouched — so holding
-	// on any untracked file at all stops a restack for the ordinary state of
-	// having written a new file and not staged it yet. The collision is checked
-	// per branch once its incoming tree is known; see untrackedCollisionHold.
-	dirtyWorktrees := make(map[WorktreePath]bool, len(worktrees))
-	untrackedByWorktree := make(map[WorktreePath][]string)
-	heldReasons := make(map[string]string)
-
-	e.mu.RLock()
-	trunk := e.trunk
-	e.mu.RUnlock()
-
-	// A dirty worktree holds the branch it has checked out, because restacking
-	// that branch would reset the worktree and discard the work. Trunk is the
-	// exception: restack never moves trunk's ref and never resets trunk's
-	// worktree, so there is nothing to protect — while holding it would
-	// propagate through branchHeldBack's ancestry walk and silently hold every
-	// trunk-rooted branch in the repository. Marking the worktree dirty still
-	// stops any reset of it.
-	hold := func(branch string, reason string) {
-		if branch != "" && branch != trunk {
-			heldReasons[branch] = reason
-		}
-	}
-
-	for _, worktree := range worktrees {
-		path := worktree.Path
-		if worktree.Prunable {
-			dirtyWorktrees[path] = true
-			hold(worktree.Branch, fmt.Sprintf("worktree %s %s", path, git.PrunableWorktreeReason))
-			continue
-		}
-		tracked, trackedErr := e.git.WorktreeHasTrackedChanges(ctx, path)
-		if trackedErr != nil {
-			dirtyWorktrees[path] = true
-			hold(worktree.Branch, fmt.Sprintf("worktree %s could not be inspected: %v", path, trackedErr))
-			continue
-		}
-		if tracked {
-			dirtyWorktrees[path] = true
-			hold(worktree.Branch, fmt.Sprintf("worktree %s has uncommitted changes", path))
-			continue
-		}
-		untracked, untrackedErr := e.git.GetUntrackedFilesIn(ctx, path)
-		if untrackedErr != nil {
-			// Cannot tell what is there, so no reset is safe.
-			dirtyWorktrees[path] = true
-			hold(worktree.Branch, fmt.Sprintf("untracked files in worktree %s could not be listed: %v", path, untrackedErr))
-			continue
-		}
-		if len(untracked) > 0 {
-			untrackedByWorktree[path] = untracked
-		}
+		return RestackBatchResult{}, err
 	}
 
 	applyingBranches := make(BranchNameSet, len(branches))
 	for _, branch := range branches {
 		applyingBranches[branch.Name()] = true
 	}
-	snap := &restackSnapshot{meta: allMeta, revs: allRevisions, worktrees: worktrees, metaRefSHAs: metaRefSHAs, dirtyWorktrees: dirtyWorktrees, untrackedByWorktree: untrackedByWorktree, heldReasons: heldReasons, applyingBranches: applyingBranches}
+	snap := &restackSnapshot{
+		meta: allMeta, revs: allRevisions, metaRefSHAs: metaRefSHAs,
+		checkouts: checkouts, applyingBranches: applyingBranches,
+	}
 
-	e.prepareRestackBlobs(ctx, branches, validation, plan, snap)
+	e.prepareRestackBlobs(ctx, branches, prepared, snap)
 
 	// 2. Apply the restack changes
 	results := make(map[string]RestackBranchResult)
@@ -236,8 +144,8 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 		branchName := branch.Name()
 		var result RestackBranchResult
 		var err error
-		if validation != nil {
-			result, err = e.restackBranchWithValidatedRebase(applyCtx, branch, validation, plan, snap)
+		if prepared != nil {
+			result, err = e.applyPreparedStep(applyCtx, branch, prepared.steps[branchName], snap)
 		} else {
 			result, err = e.restackBranch(applyCtx, branch, snap, squashCache)
 		}

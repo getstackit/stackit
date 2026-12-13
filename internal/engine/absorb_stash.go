@@ -44,7 +44,7 @@ func (e *engineImpl) PendingAbsorb(ctx context.Context) (AbsorbStash, error) {
 	return AbsorbStash{}, nil
 }
 
-func (e *engineImpl) SaveAbsorb(ctx context.Context, branch string) (AbsorbStash, error) {
+func (e *engineImpl) SaveAbsorb(ctx context.Context, branch, outputPath string) (AbsorbStash, error) {
 	saved, err := e.PendingAbsorb(ctx)
 	if err != nil {
 		return AbsorbStash{}, err
@@ -52,7 +52,13 @@ func (e *engineImpl) SaveAbsorb(ctx context.Context, branch string) (AbsorbStash
 	if saved.SHA != "" {
 		return AbsorbStash{}, fmt.Errorf("previous absorb has pending changes in %s. Recover them before absorbing again", saved.ref)
 	}
-	if _, err := e.git.StashPush(ctx, e.absorbMarker()+branch); err != nil {
+	message := e.absorbMarker() + branch
+	if outputPath == "" {
+		_, err = e.git.StashPush(ctx, message)
+	} else {
+		_, err = e.git.Run(ctx, "stash", "push", "-u", "-m", message, "--", ":(top,literal,exclude)"+outputPath)
+	}
+	if err != nil {
 		return AbsorbStash{}, err
 	}
 	saved, err = e.PendingAbsorb(ctx)

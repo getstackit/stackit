@@ -116,6 +116,7 @@ type StagingOperations interface {
 	HasUnstagedChanges(ctx context.Context) (bool, error)
 	HasUntrackedFiles(ctx context.Context) (bool, error)
 	GetUntrackedFiles(ctx context.Context) ([]string, error)
+	PreviewStagedHunks(ctx context.Context, opts StagingOptions) ([]Hunk, error)
 	ParseStagedHunks(ctx context.Context) ([]Hunk, error)
 	StageHunks(ctx context.Context, hunks []Hunk) error
 	UnstageAll(ctx context.Context) error

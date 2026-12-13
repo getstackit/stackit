@@ -16,7 +16,7 @@ func TestAbortOwnsOnlySavedAbsorb(t *testing.T) {
 	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack("a")
 	s.Checkout("a")
 	stageFile(t, s, "a_test.txt", "staged")
-	_, err := s.Engine.SaveAbsorb(t.Context(), "a")
+	_, err := s.Engine.SaveAbsorb(t.Context(), "a", "")
 	require.NoError(t, err)
 	stageFile(t, s, "a_test.txt", "other")
 	s.RunGit("stash", "push", "-m", "unrelated stackit-absorb-temp")

@@ -977,7 +977,7 @@ func TestAbsorbDryRunDoesNotMutateRepository(t *testing.T) {
 	require.Contains(t, cachedAfter, "test.txt")
 }
 
-func TestAbsorbAllAndPatchStagesTrackedOnly(t *testing.T) {
+func TestAbsorbAllAndPatchPreviewTrackedOnly(t *testing.T) {
 	t.Parallel()
 	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
 
@@ -1006,8 +1006,9 @@ func TestAbsorbAllAndPatchStagesTrackedOnly(t *testing.T) {
 	untracked, err := s.Scene.Repo.RunGitCommandAndGetOutput("ls-files", "--others", "--exclude-standard")
 	require.NoError(t, err)
 
-	require.Contains(t, cached, "tracked.txt")
-	require.NotContains(t, cached, "new.txt")
+	require.Empty(t, cached)
+	require.Contains(t, s.Output.String(), "tracked.txt")
+	require.NotContains(t, s.Output.String(), "new.txt")
 	require.Contains(t, untracked, "new.txt")
 }
 
@@ -1085,13 +1086,8 @@ func TestAbsorbDryRunJSONIncludesUnabsorbableReasons(t *testing.T) {
 	require.NoError(t, err)
 
 	out := s.Output.String()
-	start := strings.Index(out, "{\n  \"current_branch\"")
-	require.NotEqual(t, -1, start, "expected JSON output in absorb dry-run output")
-	end := strings.LastIndex(out, "}")
-	require.Greater(t, end, start, "expected complete JSON output")
-
 	var plan PlanJSON
-	err = json.Unmarshal([]byte(out[start:end+1]), &plan)
+	err = json.Unmarshal([]byte(out), &plan)
 	require.NoError(t, err)
 
 	reasons := make(map[string]bool)

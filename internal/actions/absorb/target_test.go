@@ -1,6 +1,7 @@
 package absorb
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
@@ -71,4 +73,61 @@ func TestAbsorbCurrentRestacksPathToTip(t *testing.T) {
 	for _, name := range []string{"a", "b", "c"} {
 		require.Equal(t, "review fix", gitOutput(t, s, "show", name+":a_test.txt"))
 	}
+}
+
+func TestAbsorbRedirectedJSON(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack3()
+	s.Checkout("c")
+	stageFile(t, s, "a_test.txt", "feedback\n")
+	path := filepath.Join(s.Scene.Dir, "report[1].json")
+	f, err := os.Create(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	other := filepath.Join(s.Scene.Dir, "report1.json")
+	require.NoError(t, os.WriteFile(other, []byte("keep"), 0600))
+
+	d := deps(s)
+	d.Stdout = f
+	d.Out = output.NewConsoleOutput(f, false)
+	require.NoError(t, Action(t.Context(), d, Options{JSON: true, Force: true}, nil))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var plan PlanJSON
+	require.NoError(t, json.Unmarshal(data, &plan))
+	require.Len(t, plan.Absorbed, 1)
+	require.Equal(t, []string{"report1.json"}, plan.NewFiles)
+	data, err = os.ReadFile(other)
+	require.NoError(t, err)
+	require.Equal(t, "keep", string(data))
+}
+
+func TestAbsorbJSONFromTip(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack3()
+	s.Checkout("c")
+	for _, step := range []string{"empty", "skipped", "preview", "apply"} {
+		opts := Options{JSON: true}
+		switch step {
+		case "skipped":
+			stageFile(t, s, "new.txt", "added")
+		case "preview":
+			stageFile(t, s, "a_test.txt", "feedback")
+		case "apply":
+			opts.Force = true
+		}
+		s.Output.Reset()
+		require.NoError(t, Action(t.Context(), deps(s), opts, nil))
+		var plan PlanJSON
+		require.NoError(t, json.Unmarshal(s.Output.Bytes(), &plan))
+		require.Equal(t, "c", plan.CurrentBranch)
+		if step != "empty" {
+			require.Len(t, plan.Unabsorbable, 1)
+		}
+		if step == "preview" || step == "apply" {
+			require.Len(t, plan.Absorbed, 1)
+			require.Equal(t, "a", plan.Absorbed[0].TargetBranch)
+		}
+	}
+	require.Equal(t, "feedback", gitOutput(t, s, "show", "c:a_test.txt"))
 }

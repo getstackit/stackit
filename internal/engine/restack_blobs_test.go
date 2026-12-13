@@ -31,7 +31,7 @@ func (g *restackBlobRunner) CreateBlobs(ctx context.Context, contents ...string)
 
 func TestValidatedRestackBatchesBlobsAndChecksRefs(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"batch", "fallback", "branch moved", "metadata moved"} {
+	for _, mode := range []string{"batch", "fallback", "branch moved", "metadata moved", "late commit", "late metadata"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -50,6 +50,18 @@ func TestValidatedRestackBatchesBlobsAndChecksRefs(t *testing.T) {
 			refs := []string{"a", "b", "c", git.MetadataRefName("a"), git.MetadataRefName("b"), git.MetadataRefName("c")}
 			expected := s.Git.ReadRevisions(ctx, refs...).Values()
 			require.Len(t, expected, len(refs))
+			// Changes after validation but before the apply snapshot must be
+			// preserved just like changes during the transaction below.
+			switch mode {
+			case "late commit":
+				s.Checkout("c").CommitChange("late.txt", "concurrent commit").Checkout("main")
+				expected["c"], err = s.Git.ReadRevisions(ctx, "c").One()
+				require.NoError(t, err)
+			case "late metadata":
+				a, b := git.MetadataRefName("a"), git.MetadataRefName("b")
+				require.NoError(t, s.Git.UpdateRefs(ctx, []git.RefUpdate{{RefName: a, OldSHA: expected[a], NewSHA: expected[b]}}, "concurrent edit"))
+				expected[a] = expected[b]
+			}
 			g.onBatch = func() error {
 				switch mode {
 				case "fallback":
@@ -67,7 +79,12 @@ func TestValidatedRestackBatchesBlobsAndChecksRefs(t *testing.T) {
 
 			_, err = eng.RestackBranches(ctx, branches, engine.RestackOpts{Plan: plan, Validation: validation})
 			switch mode {
-			case "branch moved", "metadata moved":
+			case "late commit":
+				require.ErrorContains(t, err, "branch c changed after rebase validation")
+				require.Equal(t, expected, s.Git.ReadRevisions(ctx, refs...).Values())
+				require.Empty(t, g.batches)
+				return
+			case "branch moved", "metadata moved", "late metadata":
 				require.ErrorContains(t, err, "failed to update refs atomically")
 				require.Equal(t, expected, s.Git.ReadRevisions(ctx, refs...).Values())
 				return

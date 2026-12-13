@@ -115,6 +115,21 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 	// 1. Collect all the data required for the restack (in bulk)
 	allMeta, allRevisions, metaRefSHAs := e.collectRestackData(ctx, branches.Names())
 
+	// A new commit between validation and application must not become the
+	// expected old tip for a replay that never included it. Check the whole
+	// requested set before moving any branch. CAS covers subsequent changes.
+	if validation != nil {
+		for _, branch := range branches {
+			name := branch.Name()
+			if tip, ok := validation.originalTips[name]; ok && allRevisions[name] != tip {
+				if err := ctx.Err(); err != nil {
+					return RestackBatchResult{RemainingBranches: branches.Names()}, err
+				}
+				return RestackBatchResult{}, fmt.Errorf("branch %s changed after rebase validation, retry restack", name)
+			}
+		}
+	}
+
 	// Snapshot the worktree list once. Restacking N branches used to call
 	// `git worktree list` N times for the "reset other worktree's working dir"
 	// check; the snapshot is stable across the restack loop since we don't

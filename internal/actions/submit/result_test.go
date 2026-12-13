@@ -2,6 +2,10 @@ package submit
 
 import (
 	"errors"
+	"runtime"
+	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -78,4 +82,41 @@ func TestSubmissionCollectsEveryGitHubStackEvent(t *testing.T) {
 	require.Equal(t, []string{"first skipped component", "second skipped component"}, h.result.GitHubStackSkips)
 	require.Nil(t, h.result.GitHubStack, "the legacy field must not silently discard all but the final Stack")
 	require.Empty(t, h.result.GitHubStackSkipped, "the legacy field must not silently discard skipped components")
+}
+
+type overlapObserver struct {
+	silentHandler
+	active  atomic.Int32
+	overlap atomic.Bool
+	count   atomic.Int32
+}
+
+func (o *overlapObserver) OnEvent(Event) {
+	if o.active.Add(1) != 1 {
+		o.overlap.Store(true)
+	}
+	// Give other workers a chance to publish during the callback.
+	runtime.Gosched()
+	o.count.Add(1)
+	o.active.Add(-1)
+}
+
+func TestSubmissionSerializesObserverCallbacks(t *testing.T) {
+	t.Parallel()
+	observer := &overlapObserver{}
+	h := newSubmission(observer)
+	const workers = 32
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Go(func() {
+			name := strconv.Itoa(i)
+			h.OnEvent(BranchWarningEvent{BranchName: name, Warning: "warning"})
+			h.finishBranch(name, "", nil)
+		})
+	}
+	wg.Wait()
+	h.complete(CompletionEvent{Outcome: OutcomeComplete})
+	require.False(t, observer.overlap.Load())
+	require.Equal(t, int32(2*workers+1), observer.count.Load())
+	require.Len(t, h.result.Submitted(), workers)
 }

@@ -69,9 +69,10 @@ func (r Result) Success() bool {
 // change whether a PR write succeeded or which pending markers are cleared.
 type submission struct {
 	Handler
-	mu     sync.Mutex
-	result Result
-	index  map[string]int
+	mu         sync.Mutex
+	observerMu sync.Mutex
+	result     Result
+	index      map[string]int
 }
 
 func newSubmission(observer Handler) *submission {
@@ -81,10 +82,18 @@ func newSubmission(observer Handler) *submission {
 	return &submission{Handler: observer, result: Result{Branches: []BranchResult{}}, index: make(map[string]int)}
 }
 
+// Serialize callbacks per run. Keep the result lock independent so a slow
+// UI cannot block other workers from recording a completed PR write.
+func (h *submission) notify(event Event) {
+	h.observerMu.Lock()
+	defer h.observerMu.Unlock()
+	h.Handler.OnEvent(event)
+}
+
 func (h *submission) complete(e CompletionEvent) {
 	h.result.Outcome = e.Outcome
 	h.result.Message = e.Message
-	h.Handler.OnEvent(e)
+	h.notify(e)
 }
 
 // Only the worker that performed the PR write can finalize a branch.
@@ -103,7 +112,7 @@ func (h *submission) finishBranch(name, url string, err error) {
 		b.PR = prNumberFromPullURL(url)
 	}
 	h.mu.Unlock()
-	h.Handler.OnEvent(BranchProgressEvent{BranchName: name, Status: status, URL: url, Error: err})
+	h.notify(BranchProgressEvent{BranchName: name, Status: status, URL: url, Error: err})
 }
 
 // Record plan details and warnings synchronously before forwarding them.
@@ -145,7 +154,7 @@ func (h *submission) OnEvent(e Event) {
 		}
 	}
 	h.mu.Unlock()
-	h.Handler.OnEvent(e)
+	h.notify(e)
 }
 
 // branch returns the result entry for name, creating it on first sight so

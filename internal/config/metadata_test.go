@@ -1,14 +1,18 @@
 package config
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/testhelpers"
 )
 
 // Check declarations independently of Options so a missing entry cannot
@@ -28,6 +32,7 @@ func TestOptionsCoversAllKeys(t *testing.T) {
 			if !strings.HasPrefix(name.Name, "Key") || name.Name == "KeyApprovedHooks" || name.Name == "KeyApprovedHookPrefix" {
 				continue
 			}
+			require.Greater(t, len(spec.Values), i, name.Name)
 			lit, ok := spec.Values[i].(*ast.BasicLit)
 			require.True(t, ok, "%s must be a string literal", name.Name)
 			key, err := strconv.Unquote(lit.Value)
@@ -84,5 +89,84 @@ func TestOptionsHaveYAMLPaths(t *testing.T) {
 	for _, opt := range Options {
 		require.NotEmpty(t, opt.YAMLPath, "Option with GitKey %q must have a YAMLPath", opt.GitKey)
 		require.NotEmpty(t, opt.Section, "Option %q must have a Section", opt.YAMLPath)
+	}
+}
+
+// Collect YAML leaves from ProjectConfig independently of the registry.
+// Hook phase names are dynamic, so check their representative path separately.
+func TestOptionProjectCoverage(t *testing.T) {
+	t.Parallel()
+	fields := map[string]reflect.Type{}
+	var collect func(reflect.Type, string)
+	collect = func(typ reflect.Type, prefix string) {
+		for i := range typ.NumField() {
+			field := typ.Field(i)
+			name, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+			path := prefix + name
+			ft := field.Type
+			if ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			switch {
+			case ft.Kind() == reflect.Struct:
+				collect(ft, path+".")
+			case ft == reflect.TypeFor[HooksConfig]():
+				fields[path+"."+PhasePostWorktreeCreate] = ft.Elem()
+			default:
+				fields[path] = ft
+			}
+		}
+	}
+	collect(reflect.TypeFor[ProjectConfig](), "")
+	for _, opt := range Options {
+		if opt.YAMLPath == "" {
+			continue
+		}
+		require.Contains(t, fields, opt.YAMLPath)
+		require.Equal(t, fields[opt.YAMLPath], reflect.TypeOf(opt.Default), opt.YAMLPath)
+		if opt.GitKey != "" {
+			require.NotNil(t, opt.project, opt.YAMLPath)
+		}
+		delete(fields, opt.YAMLPath)
+	}
+	require.Empty(t, fields, "YAML fields missing from Options")
+}
+
+func TestPersonalOptionBindings(t *testing.T) {
+	t.Parallel()
+	scene := testhelpers.NewSceneParallel(t, nil)
+	removeDefaultConfig(t, scene.Dir)
+	cfg, err := LoadGitConfig(scene.Dir)
+	require.NoError(t, err)
+	for _, opt := range Options {
+		if opt.GitKey == "" {
+			continue
+		}
+		key := opt.CLIKey()
+		require.NotNil(t, opt.read, key)
+		require.Equal(t, "default", opt.Source(cfg), key)
+		if opt.Type == StringList {
+			require.Nil(t, opt.write, key)
+			require.Empty(t, opt.Value(cfg), key)
+			continue
+		}
+		require.NotNil(t, opt.write, key)
+		require.Equal(t, string(opt.Type), reflect.TypeOf(opt.Default).String(), key)
+		require.Equal(t, fmt.Sprint(opt.Default), opt.Value(cfg), key)
+		for _, value := range opt.ValidValues {
+			_, err := opt.Set(cfg, value)
+			require.NoError(t, err, key)
+			require.Equal(t, value, opt.Value(cfg), key)
+			require.NoError(t, opt.Unset(cfg))
+		}
+		if len(opt.ValidValues) > 0 || opt.Type == Bool || opt.Type == Int {
+			_, err := opt.Set(cfg, "invalid")
+			require.Error(t, err, key)
+		}
+		if opt.Type == Int {
+			_, err := opt.Set(cfg, strconv.Itoa(opt.Min-1))
+			require.Error(t, err, key)
+		}
+		require.False(t, cfg.store.Exists(opt.GitKey), key)
 	}
 }

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -41,7 +42,7 @@ func generateYAML(commented bool, overrides map[string]string) string {
 	}
 
 	for _, section := range Sections {
-		opts := GetOptionsForSection(section.Name)
+		opts := slices.DeleteFunc(GetOptionsForSection(section.Name), func(o Option) bool { return o.YAMLPath == "" })
 		if len(opts) == 0 {
 			continue
 		}
@@ -121,7 +122,7 @@ func writeSingleOption(sb *strings.Builder, opt Option, key string, commented bo
 
 	// Write the value
 	value := getOptionValue(opt, overrides)
-	if opt.IsArray {
+	if opt.Type == StringList {
 		fmt.Fprintf(sb, "%s%s:\n", prefix, key)
 		writeArrayValue(sb, opt, overrides, prefix+"  ")
 	} else {
@@ -145,7 +146,7 @@ func writeNestedOption(sb *strings.Builder, opt Option, subKey string, commented
 		fmt.Fprintf(sb, "#   # %s\n", opt.Comment)
 	}
 
-	if opt.IsArray {
+	if opt.Type == StringList {
 		if hasArrayValues(opt, overrides) {
 			fmt.Fprintf(sb, "%s%s:\n", prefix, subKey)
 			writeArrayValue(sb, opt, overrides, prefix+"  ")
@@ -198,7 +199,7 @@ func getOptionValue(opt Option, overrides map[string]string) string {
 	}
 
 	// Use default if available
-	if opt.Default != nil {
+	if opt.Default != nil && opt.Default != "" {
 		return formatDefaultValue(opt.Default)
 	}
 

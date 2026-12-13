@@ -111,22 +111,16 @@ func (h HooksConfig) For(phase string) []string {
 }
 
 // knownTopLevelKeys contains all valid top-level keys in .stackit.yaml
-var knownTopLevelKeys = map[string]bool{
-	SectionTrunk:      true,
-	SectionTrunks:     true,
-	SectionBranch:     true,
-	SectionStack:      true,
-	SectionSubmit:     true,
-	SectionGitHub:     true,
-	SectionMerge:      true,
-	SectionCI:         true,
-	SectionUndo:       true,
-	SectionWorktree:   true,
-	SectionSplit:      true,
-	SectionHooks:      true,
-	"maxConcurrency":  true,
-	SectionNavigation: true,
-}
+var knownTopLevelKeys = func() map[string]bool {
+	keys := make(map[string]bool)
+	for _, opt := range Options {
+		if opt.YAMLPath != "" {
+			key, _, _ := strings.Cut(opt.YAMLPath, ".")
+			keys[key] = true
+		}
+	}
+	return keys
+}()
 
 // LoadProjectConfig reads the project configuration from .stackit.yaml in the repo root.
 // Returns an empty config (not an error) if the file doesn't exist.
@@ -352,57 +346,19 @@ func (c *ProjectConfig) Validate() error {
 		}
 	}
 
-	if c.HasStackShape() && !slices.Contains(ValidStackShapes, c.Stack.Shape) {
-		return fmt.Errorf("invalid stack.shape in %s: %q (must be one of: %s)", ProjectConfigFileName, c.Stack.Shape, strings.Join(ValidStackShapes, ", "))
-	}
-
-	// Validate merge method if set
-	if c.HasMergeMethod() {
-		if !slices.Contains(ValidMergeMethods, c.Merge.Method) {
-			return fmt.Errorf("invalid merge.method in %s: %q (must be one of: %s)", ProjectConfigFileName, c.Merge.Method, strings.Join(ValidMergeMethods, ", "))
+	for _, opt := range Options {
+		if opt.project == nil || (opt.Type != Int && len(opt.ValidValues) == 0) {
+			continue
 		}
-	}
-
-	// Validate submit.web if set
-	if c.HasSubmitWeb() {
-		if !slices.Contains(ValidSubmitWeb, c.Submit.Web) {
-			return fmt.Errorf("invalid submit.web in %s: %q (must be one of: %s)", ProjectConfigFileName, c.Submit.Web, strings.Join(ValidSubmitWeb, ", "))
-		}
-	}
-
-	// Validate CI timeout if set (0 means not set in YAML, which is fine)
-	if c.CI.Timeout < 0 {
-		return fmt.Errorf("invalid ci.timeout in %s: must be a positive number", ProjectConfigFileName)
-	}
-
-	// Validate undo depth if set
-	if c.Undo.Depth < 0 {
-		return fmt.Errorf("invalid undo.depth in %s: must be >= 0", ProjectConfigFileName)
-	}
-
-	// Validate split hunk selector if set
-	if c.HasSplitHunkSelector() {
-		if !slices.Contains(ValidHunkSelectors, c.Split.HunkSelector) {
-			return fmt.Errorf("invalid split.hunkSelector in %s: %q (must be one of: %s)", ProjectConfigFileName, c.Split.HunkSelector, strings.Join(ValidHunkSelectors, ", "))
-		}
-	}
-
-	// Validate maxConcurrency if set
-	if c.HasMaxConcurrency() && *c.MaxConcurrency < 0 {
-		return fmt.Errorf("invalid maxConcurrency in %s: must be >= 0", ProjectConfigFileName)
-	}
-
-	// Validate navigation.when if set
-	if c.HasNavigationWhen() {
-		if !slices.Contains(ValidNavigationWhen, c.Navigation.When) {
-			return fmt.Errorf("invalid navigation.when in %s: %q (must be one of: %s)", ProjectConfigFileName, c.Navigation.When, strings.Join(ValidNavigationWhen, ", "))
-		}
-	}
-
-	// Validate navigation.location if set
-	if c.HasNavigationLocation() {
-		if !slices.Contains(ValidNavigationLocation, c.Navigation.Location) {
-			return fmt.Errorf("invalid navigation.location in %s: %q (must be one of: %s)", ProjectConfigFileName, c.Navigation.Location, strings.Join(ValidNavigationLocation, ", "))
+		switch v := opt.project(c).(type) {
+		case string:
+			if !slices.Contains(opt.ValidValues, v) {
+				return fmt.Errorf("invalid %s in %s: %q (must be one of: %s)", opt.YAMLPath, ProjectConfigFileName, v, strings.Join(opt.ValidValues, ", "))
+			}
+		case int:
+			if v < opt.Min {
+				return fmt.Errorf("invalid %s in %s: must be >= %d", opt.YAMLPath, ProjectConfigFileName, opt.Min)
+			}
 		}
 	}
 

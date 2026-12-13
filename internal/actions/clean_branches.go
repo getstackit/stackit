@@ -44,6 +44,9 @@ type CleanBranchesResult struct {
 
 // BranchDeletionPlan contains the planned branch deletions before execution
 type BranchDeletionPlan struct {
+	// Topology is the read-only view used for filtering and previews.
+	// Execution rechecks the repository after interactive confirmation.
+	Topology *engine.StackSnapshot
 	// BranchesToDelete maps branch name to deletion reason
 	BranchesToDelete map[string]string
 	// BranchesWithNewParents lists branches that will be reparented
@@ -103,11 +106,6 @@ func (p *deletionPlan) add(name string, status engine.DeletionStatus, blockers m
 	}
 }
 
-func (p *deletionPlan) isDeleting(name string) bool {
-	_, ok := p.branches[name]
-	return ok
-}
-
 func (p *deletionPlan) removeBlocker(branchName, blockerName string) {
 	if info, ok := p.branches[branchName]; ok {
 		delete(info.blockers, blockerName)
@@ -117,6 +115,10 @@ func (p *deletionPlan) removeBlocker(branchName, blockerName string) {
 // PlanBranchDeletions identifies branches that should be deleted and builds a deletion plan.
 // This does NOT execute any deletions - use ExecuteBranchDeletions to apply the plan.
 func PlanBranchDeletions(ctx context.Context, deps CleanBranchesDeps, opts CleanBranchesOptions) (*BranchDeletionPlan, error) {
+	topology := deps.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+	if opts.CurrentBranch == "" {
+		opts.CurrentBranch = topology.CurrentBranch()
+	}
 	// Phase 1: Identify candidates for deletion
 	deleteStatuses, skippedInWorktree, utilityBranches, err := identifyBranchesToDelete(ctx, deps, opts)
 	if err != nil {
@@ -124,7 +126,7 @@ func PlanBranchDeletions(ctx context.Context, deps CleanBranchesDeps, opts Clean
 	}
 
 	// Phase 2: Build deletion plan
-	plan, branchesWithNewParents, reparentMoves := buildDeletionPlan(ctx, deps, deleteStatuses)
+	plan, branchesWithNewParents, reparentMoves := buildDeletionPlan(ctx, deps, topology, deleteStatuses)
 
 	// Build the public plan
 	branchesToDelete := make(map[string]string)
@@ -139,6 +141,7 @@ func PlanBranchDeletions(ctx context.Context, deps CleanBranchesDeps, opts Clean
 	}
 
 	return &BranchDeletionPlan{
+		Topology:               topology,
 		BranchesToDelete:       branchesToDelete,
 		BranchesWithNewParents: branchesWithNewParents,
 		SkippedInWorktree:      skippedInWorktree,
@@ -154,7 +157,7 @@ func PlanBranchDeletions(ctx context.Context, deps CleanBranchesDeps, opts Clean
 // The branchesToDelete parameter allows filtering which branches from the plan to actually delete.
 // If nil, all planned branches are deleted.
 func ExecuteBranchDeletions(ctx context.Context, deps CleanBranchesDeps, plannedDeletion *BranchDeletionPlan, branchesToDelete map[string]bool) (*CleanBranchesResult, error) {
-	result, deleted, moves := resolveDeletions(ctx, deps, plannedDeletion, branchesToDelete, removeWorktreeIfCheckedOut)
+	result, deleted, moves := resolveDeletions(ctx, deps, plannedDeletion, branchesToDelete, nil, removeWorktreeIfCheckedOut)
 	if err := applyReparentMoves(ctx, deps, moves, deleted); err != nil {
 		return nil, err
 	}
@@ -167,22 +170,24 @@ func ExecuteBranchDeletions(ctx context.Context, deps CleanBranchesDeps, planned
 // PreviewBranchDeletions consumes the plan using read-only checkout checks.
 // A veto holds its ancestors just as it does when freeing real checkouts.
 func PreviewBranchDeletions(ctx context.Context, deps CleanBranchesDeps, plan *BranchDeletionPlan, selected map[string]bool) *CleanBranchesResult {
-	result, _, _ := resolveDeletions(ctx, deps, plan, selected, inspectDeletionCheckout)
+	result, _, _ := resolveDeletions(ctx, deps, plan, selected, plan.Topology, inspectDeletionCheckout)
 	return result
 }
 
 type checkDeletionCheckout func(context.Context, string, git.WorktreeList, engine.Engine, output.Output) (engine.WorktreePath, error)
 
-func resolveDeletions(ctx context.Context, deps CleanBranchesDeps, plannedDeletion *BranchDeletionPlan, branchesToDelete map[string]bool, check checkDeletionCheckout) (*CleanBranchesResult, []string, []plannedReparentMove) {
+func resolveDeletions(ctx context.Context, deps CleanBranchesDeps, plannedDeletion *BranchDeletionPlan, branchesToDelete map[string]bool, preview *engine.StackSnapshot, check checkDeletionCheckout) (*CleanBranchesResult, []string, []plannedReparentMove) {
 	plan := plannedDeletion.plan
 	branchesWithNewParents := plannedDeletion.BranchesWithNewParents
 	reparentMoves := plannedDeletion.reparentMoves
 
-	// If branchesToDelete filter is provided, remove branches not in the filter
-	if branchesToDelete != nil {
+	// Filter the user's selection against the captured candidates. Execution
+	// replans even when all candidates were accepted, since branch parents
+	// may have changed while the prompt was open.
+	if branchesToDelete != nil || preview == nil {
 		filteredStatuses := make(engine.DeletionStatuses)
 		for name := range plannedDeletion.plan.branches {
-			if !branchesToDelete[name] {
+			if branchesToDelete != nil && !branchesToDelete[name] {
 				continue
 			}
 			status := plannedDeletion.deleteStatuses.For(name)
@@ -197,13 +202,13 @@ func resolveDeletions(ctx context.Context, deps CleanBranchesDeps, plannedDeleti
 			filteredStatuses[name] = status
 		}
 
-		plan, branchesWithNewParents, reparentMoves = buildDeletionPlan(ctx, deps, filteredStatuses)
+		plan, branchesWithNewParents, reparentMoves = buildDeletionPlan(ctx, deps, preview, filteredStatuses)
 	}
 
 	// Selection consumes the plan. A checkout can veto a deletion and block
 	// its ancestors, so resolve the whole batch before moving any children.
 	candidates := maps.Clone(plan.branches)
-	deleted, skippedCheckedOut := prepareDeletions(ctx, deps, plan, check)
+	deleted, skippedCheckedOut := prepareDeletions(ctx, deps, plan, preview, check)
 	var blocked []string
 	deletedBranches := make(map[string]string, len(deleted))
 	for _, name := range deleted {
@@ -216,7 +221,7 @@ func resolveDeletions(ctx context.Context, deps CleanBranchesDeps, plannedDeleti
 		for _, name := range deleted {
 			selected[name] = plannedDeletion.deleteStatuses.For(name)
 		}
-		_, branchesWithNewParents, reparentMoves = buildDeletionPlan(ctx, deps, selected)
+		_, branchesWithNewParents, reparentMoves = buildDeletionPlan(ctx, deps, preview, selected)
 	}
 
 	return &CleanBranchesResult{
@@ -313,7 +318,7 @@ func identifyBranchesToDelete(ctx context.Context, deps CleanBranchesDeps, opts 
 
 // buildDeletionPlan constructs the deletion hierarchy and records parent updates
 // for surviving branches. It does not mutate branch metadata.
-func buildDeletionPlan(ctx context.Context, deps CleanBranchesDeps, deleteStatuses engine.DeletionStatuses) (*deletionPlan, []string, []plannedReparentMove) {
+func buildDeletionPlan(ctx context.Context, deps CleanBranchesDeps, topology *engine.StackSnapshot, deleteStatuses engine.DeletionStatuses) (*deletionPlan, []string, []plannedReparentMove) {
 	eng := deps.Engine
 	out := deps.Out
 
@@ -322,16 +327,15 @@ func buildDeletionPlan(ctx context.Context, deps CleanBranchesDeps, deleteStatus
 	reparentMoves := []plannedReparentMove{}
 	visited := make(map[string]bool)
 
-	// Build StackGraph for efficient traversals
-	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-
-	// Start DFS from trunk children to handle the tracked hierarchy
-	trunk := eng.Trunk()
-	trunkChildren := graph.ChildBranches(trunk)
-	branchesToProcess := make([]string, len(trunkChildren))
-	for i, child := range trunkChildren {
-		branchesToProcess[i] = child.Name()
+	// A preview has one immutable view. Execution can follow a prompt or
+	// worktree removal, so resolve the actual topology on each replan.
+	if topology == nil {
+		topology = eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
 	}
+	branchesToProcess := topology.Children(topology.TrunkName())
+	// DFS visits parents first. Carry the nearest surviving parent past
+	// deleted nodes once, even when many children share the same path.
+	replacements := make(map[string]string, len(deleteStatuses))
 
 	// Adopt branches stranded by ghost ancestors. If the user manually ran
 	// `git branch -D` on a parent, its metadata is still on disk but the git
@@ -339,7 +343,7 @@ func buildDeletionPlan(ctx context.Context, deps CleanBranchesDeps, deleteStatus
 	// trunk-children DFS above misses them entirely. Synthesize deletion
 	// entries for each ghost so the existing reparent + cleanup machinery
 	// runs against them.
-	branchesToProcess = appendStrandedRoots(ctx, eng, graph, deleteStatuses, branchesToProcess)
+	branchesToProcess = appendStrandedRoots(ctx, eng, topology, deleteStatuses, branchesToProcess)
 
 	for len(branchesToProcess) > 0 {
 		branchName := branchesToProcess[len(branchesToProcess)-1]
@@ -351,33 +355,32 @@ func buildDeletionPlan(ctx context.Context, deps CleanBranchesDeps, deleteStatus
 		visited[branchName] = true
 
 		status, shouldDelete := deleteStatuses[branchName]
-		branch := eng.GetBranch(branchName)
-		children := graph.ChildBranches(branch)
+		branch, _ := topology.Branch(branchName)
+		children := topology.Children(branchName)
+		branchesToProcess = append(branchesToProcess, children...)
 
-		// Add children to DFS stack
-		for _, child := range children {
-			branchesToProcess = append(branchesToProcess, child.Name())
+		parent := branch.Parent
+		survivor, replacing := replacements[parent]
+		if !replacing {
+			survivor = parent
 		}
-
 		if shouldDelete {
-			// Add to plan with its children as initial blockers
-			blockers := make(map[string]bool)
-			for _, child := range children {
-				blockers[child.Name()] = true
-			}
+			replacements[branchName] = survivor
+			blockers := children.Set()
 			plan.add(branchName, status, blockers)
 			out.Debug("Marked %s for deletion. Reason: %s. Blockers: %v", branchName, status.Reason, blockers)
-		} else {
-			// Branch is NOT being deleted. Check if it needs a new parent.
-			move := planReparentIfNecessary(branch, plan, eng, out)
-			if move != nil {
-				branchesWithNewParents = append(branchesWithNewParents, branchName)
-				reparentMoves = append(reparentMoves, *move)
-			}
+		} else if replacing {
+			out.Debug("Planned parent update for %s from %s to %s.", branchName, parent, survivor)
+			plan.removeBlocker(parent, branchName)
+			branchesWithNewParents = append(branchesWithNewParents, branchName)
+			reparentMoves = append(reparentMoves, plannedReparentMove{
+				branchName: branchName, oldParentName: parent, newParentName: survivor,
+				preserveDivergence: shouldPreserveDivergenceOnReparent(plan, parent),
+			})
 		}
 	}
 
-	// NEW: Handle "orphan" branches (untracked branches identified for deletion)
+	// Handle "orphan" branches (untracked branches identified for deletion)
 	for branchName, status := range deleteStatuses {
 		if !visited[branchName] {
 			// This branch is disconnected from the trunk hierarchy but should still be deleted
@@ -397,7 +400,7 @@ var errMainWorktreeCheckout = errors.New("checked out in the main working tree")
 
 // prepareDeletions frees linked worktrees and selects a children-first batch.
 // The second result lists branches held by the main working tree.
-func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletionPlan, check checkDeletionCheckout) ([]string, []string) {
+func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletionPlan, preview *engine.StackSnapshot, check checkDeletionCheckout) ([]string, []string) {
 	if len(plan.branches) == 0 {
 		return nil, nil
 	}
@@ -440,7 +443,12 @@ func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletio
 		}
 		return true
 	}, func(name string) string {
-		return getParentName(eng.GetBranch(name))
+		if preview != nil {
+			if branch, ok := preview.Branch(name); ok {
+				return branch.Parent
+			}
+		}
+		return eng.GetBranch(name).ParentOrTrunk()
 	})
 	deps.Log.Info("select branches for cleanup completed durationMs=%d branchCount=%d worktreesRemoved=%d worktreesFailed=%d skippedCheckedOut=%d",
 		time.Since(selectionStart).Milliseconds(), len(branchNames), worktreesRemoved, worktreesFailed, len(skippedCheckedOut))
@@ -522,11 +530,6 @@ func selectBranchesForDeletion(plan *deletionPlan, canDelete func(string) bool, 
 	}
 }
 
-// getParentName returns the name of the parent branch or trunk if no parent exists
-func getParentName(branch engine.Branch) string {
-	return branch.ParentOrTrunk()
-}
-
 // appendStrandedRoots adds branches whose metadata-parent no longer exists
 // as a git ref to the DFS queue, and synthesizes deletion entries for every
 // ghost ancestor along the way. Returns the updated queue.
@@ -535,25 +538,21 @@ func getParentName(branch engine.Branch) string {
 // corresponding refs/heads/<name>. The most common cause is the user
 // running `git branch -D <merged-branch>` directly instead of letting
 // stackit clean up.
-func appendStrandedRoots(ctx context.Context, eng engine.Engine, graph *engine.StackGraph, deleteStatuses engine.DeletionStatuses, queue []string) []string {
-	trunkName := eng.Trunk().Name()
-	branchNames := eng.BranchNames()
-
-	for _, rootName := range graph.RootBranches() {
-		if rootName == trunkName {
-			continue
-		}
-		root := eng.GetBranch(rootName)
-		parent := root.Parent()
-		// Skip genuine roots (no metadata parent) and roots whose parent is
-		// real — those would already have been visited from trunkChildren.
-		if parent == nil || branchNames.Contains(parent.Name()) {
+func appendStrandedRoots(ctx context.Context, eng engine.Engine, topology *engine.StackSnapshot, deleteStatuses engine.DeletionStatuses, queue []string) []string {
+	trunkName := topology.TrunkName()
+	for _, rootName := range topology.RootBranches() {
+		root, _ := topology.Branch(rootName)
+		if rootName == trunkName || root.Parent == "" {
 			continue
 		}
 
-		// Walk the ghost chain, registering each ghost for deletion.
-		ghostName := parent.Name()
-		for ghostName != "" && ghostName != trunkName && !branchNames.Contains(ghostName) {
+		// Missing parents have no snapshot node. Inspect only this ghost
+		// chain live to recover metadata for branches whose refs are gone.
+		ghostName := root.Parent
+		for ghostName != "" && ghostName != trunkName {
+			if _, exists := topology.Branch(ghostName); exists {
+				break
+			}
 			if _, already := deleteStatuses[ghostName]; already {
 				break
 			}
@@ -581,32 +580,6 @@ func appendStrandedRoots(ctx context.Context, eng engine.Engine, graph *engine.S
 		queue = append(queue, rootName)
 	}
 	return queue
-}
-
-// planReparentIfNecessary records a parent update if the branch's current parent
-// is being deleted. It returns nil when no parent change is needed.
-func planReparentIfNecessary(branch engine.Branch, plan *deletionPlan, eng engine.Engine, out output.Output) *plannedReparentMove {
-	branchName := branch.Name()
-	parentName := getParentName(branch)
-
-	// Find nearest ancestor that isn't being deleted
-	newParentName := eng.FindNearestNonExcludedAncestor(parentName, plan.isDeleting)
-
-	// If parent changed, update it
-	if newParentName != parentName {
-		out.Debug("Planned parent update for %s from %s to %s.", branchName, parentName, newParentName)
-
-		// Remove this branch as a blocker for its old parent in the plan
-		plan.removeBlocker(parentName, branchName)
-		return &plannedReparentMove{
-			branchName:         branchName,
-			oldParentName:      parentName,
-			newParentName:      newParentName,
-			preserveDivergence: shouldPreserveDivergenceOnReparent(plan, parentName),
-		}
-	}
-
-	return nil
 }
 
 // Preserve divergence when old parent is being removed as merged/empty.

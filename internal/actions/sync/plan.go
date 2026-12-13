@@ -106,7 +106,7 @@ func PlanDryRun(ctx context.Context, deps Deps, opts Options) (DryRunPlan, error
 	for _, name := range slices.Sorted(maps.Keys(cleanup.DeletedBranches)) {
 		plan.Clean = append(plan.Clean, DryRunCleanItem{Branch: name, Reason: cleanup.DeletedBranches[name]})
 	}
-	snapshot := afterCleanup(eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical), cleanup)
+	snapshot := afterCleanup(deletion.Topology, cleanup)
 	names := restackCandidates(snapshot, opts, dirty, cleanup)
 	statuses := eng.ReadBranchStatuses(ctx, engine.BranchesFromNames(eng, names))
 	roots := map[string]bool{}

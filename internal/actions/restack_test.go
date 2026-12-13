@@ -452,3 +452,40 @@ func TestRestackAccountsForUnfinishedGroups(t *testing.T) {
 	require.Equal(t, []string{"b", "c"}, outcome.Summary.Blocked)
 	require.Len(t, handler.events, len(branches))
 }
+
+type restackPlanningReads struct {
+	engine.Engine
+	graphs, snapshots, sorts int
+}
+
+func (e *restackPlanningReads) Graph(ctx context.Context, strategy engine.SortStrategy) *engine.StackGraph {
+	e.graphs++
+	return e.Engine.Graph(ctx, strategy)
+}
+
+func (e *restackPlanningReads) StackSnapshot(ctx context.Context, strategy engine.SortStrategy) *engine.StackSnapshot {
+	e.snapshots++
+	return e.Engine.StackSnapshot(ctx, strategy)
+}
+
+func (e *restackPlanningReads) SortBranchesTopologically(ctx context.Context, branches engine.Branches) engine.Branches {
+	e.sorts++
+	return e.Engine.SortBranchesTopologically(ctx, branches)
+}
+
+func TestRestackSharesTopologyAcrossGroups(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithStack(map[string]string{
+		"a": "main", "b": "a", "c": "b", "d": "a", "x": "main", "y": "x",
+	})
+	deps := restackDepsFrom(s.Context)
+	reads := &restackPlanningReads{Engine: deps.Engine}
+	deps.Engine = reads
+	plan, err := PlanRestack(t.Context(), deps, RestackOptions{AllStacks: true})
+	require.NoError(t, err)
+	require.Len(t, plan.groups, 2)
+	require.Equal(t, []string{"a", "b", "d", "c"}, plan.groups[0].sortedBranches.Names())
+	require.Equal(t, []string{"x", "y"}, plan.groups[1].sortedBranches.Names())
+	require.Equal(t, 1, reads.graphs+reads.snapshots)
+	require.Zero(t, reads.sorts, "each live sort would take another snapshot")
+}

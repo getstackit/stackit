@@ -128,19 +128,20 @@ func (e *RestackPlanningError) Unwrap() error { return e.Cause }
 // state.
 func PlanRestack(ctx context.Context, deps RestackDeps, opts RestackOptions) (*RestackPlan, error) {
 	eng := deps.Engine
-	rawGroups, err := planRestackBranchGroups(ctx, eng, opts)
+	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
+	rawGroups, err := planRestackBranchGroups(eng, graph, opts)
 	if err != nil {
 		return nil, err
 	}
 	// Drop dirty-worktree stacks before the guard so a restack that has nothing
 	// left to move is a no-op rather than a guard error.
-	rawGroups, held := skipDirtyWorktreeStacks(ctx, deps, rawGroups)
+	rawGroups, held := skipDirtyWorktreeStacks(ctx, deps, graph.Snapshot(), rawGroups)
 	if err := guardUnpushedTrunk(ctx, eng, rawGroups); err != nil {
 		return nil, err
 	}
 	plan := &RestackPlan{opts: opts, held: held}
 	for _, g := range rawGroups {
-		sorted := eng.SortBranchesTopologically(ctx, g.branches)
+		sorted := graph.Snapshot().SortBranchesTopologically(g.branches)
 		var enginePlan *engine.RestackPlan
 		if len(sorted) > 0 {
 			enginePlan, err = eng.PlanRestack(ctx, sorted)
@@ -281,17 +282,16 @@ type restackBranchGroup struct {
 // process for the given options. Extracted so callers can detect "no work"
 // before starting an interactive TUI (which would otherwise leak terminal
 // codes when the action returns immediately).
-func planRestackBranchGroups(ctx context.Context, eng engine.BranchReader, opts RestackOptions) ([]restackBranchGroup, error) {
+func planRestackBranchGroups(eng engine.BranchLookup, graph *engine.StackGraph, opts RestackOptions) ([]restackBranchGroup, error) {
 	if opts.AllStacks || len(opts.StackRoots) > 0 {
-		return branchGroupsForIndependentStacks(ctx, eng, opts)
+		return branchGroupsForIndependentStacks(eng, graph.Snapshot(), opts)
 	}
 	// A typo'd --branch would otherwise produce an empty range and a silent
 	// "No branches to restack." success.
-	if !eng.BranchNames().Contains(opts.BranchName) {
+	if _, exists := graph.Snapshot().Branch(opts.BranchName); !exists {
 		return nil, fmt.Errorf("branch %s does not exist", opts.BranchName)
 	}
 	branch := eng.GetBranch(opts.BranchName)
-	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
 	branches := graph.Range(branch, opts.Scope).WithoutTrunk()
 	return []restackBranchGroup{{
 		branches: branches,
@@ -318,8 +318,8 @@ func planRestackBranchGroups(ctx context.Context, eng engine.BranchReader, opts 
 //     normally run from — holds a single branch, so only that branch is dropped.
 //     Its descendants stay: they are still correctly based on a branch that did
 //     not move, so restacking them is a no-op rather than a hazard.
-func skipDirtyWorktreeStacks(ctx context.Context, deps RestackDeps, groups []restackBranchGroup) ([]restackBranchGroup, []RestackHeldInfo) {
-	report := CollectRestackWorktreeHolds(ctx, deps.Engine)
+func skipDirtyWorktreeStacks(ctx context.Context, deps RestackDeps, topology *engine.StackSnapshot, groups []restackBranchGroup) ([]restackBranchGroup, []RestackHeldInfo) {
+	report := CollectRestackWorktreeHolds(ctx, deps.Engine, topology)
 	for _, message := range report.Messages() {
 		deps.Out.Warn("%s", message)
 	}
@@ -327,7 +327,7 @@ func skipDirtyWorktreeStacks(ctx context.Context, deps RestackDeps, groups []res
 	var held []RestackHeldInfo
 	kept := make([]restackBranchGroup, 0, len(groups))
 	for _, g := range groups {
-		built, groupHeld := report.Filter(deps.Engine, g.branches)
+		built, groupHeld := report.Filter(topology, g.branches)
 		held = append(held, groupHeld...)
 		if len(built) > 0 {
 			kept = append(kept, restackBranchGroup{rootBranch: g.rootBranch, branches: built})
@@ -336,8 +336,7 @@ func skipDirtyWorktreeStacks(ctx context.Context, deps RestackDeps, groups []res
 	return kept, held
 }
 
-func branchGroupsForIndependentStacks(ctx context.Context, eng engine.BranchReader, opts RestackOptions) ([]restackBranchGroup, error) {
-	snapshot := eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+func branchGroupsForIndependentStacks(eng engine.BranchLookup, snapshot *engine.StackSnapshot, opts RestackOptions) ([]restackBranchGroup, error) {
 	stacks, err := snapshot.SelectStacks(opts.StackRoots)
 	if err != nil {
 		return nil, err
@@ -347,9 +346,10 @@ func branchGroupsForIndependentStacks(ctx context.Context, eng engine.BranchRead
 	for _, stack := range stacks {
 		names := stack.Branches()
 		branches := engine.NewBranchesBuilder(len(names))
-		for _, branch := range engine.BranchesFromNames(eng, names) {
-			if branch.IsTracked() && !branch.IsTrunk() {
-				branches.Add(branch)
+		for _, name := range names {
+			b, _ := snapshot.Branch(name)
+			if b.Parent != "" && name != snapshot.TrunkName() {
+				branches.Add(eng.GetBranch(name))
 			}
 		}
 		if built := branches.Build(); len(built) > 0 {

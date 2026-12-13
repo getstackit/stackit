@@ -140,17 +140,10 @@ func cleanBranches(ctx context.Context, deps Deps, opts *Options, dirtyAnchors d
 }
 
 func planCleanup(ctx context.Context, deps Deps, opts *Options, dirtyAnchors dirtyAnchorSet, remoteStatuses engine.BranchRemoteStatuses) (*actions.BranchDeletionPlan, error) {
-	// Get current branch name for worktree detection
-	currentBranchName := ""
-	if currentBranch := deps.Engine.CurrentBranch(ctx); currentBranch != nil {
-		currentBranchName = currentBranch.Name()
-	}
-
 	// Phase 1: Plan which branches to delete
 	plan, err := actions.PlanBranchDeletions(ctx, deps.Cleanup, actions.CleanBranchesOptions{
 		Force:             opts.Force,
 		InManagedWorktree: deps.Here.InManagedWorktree,
-		CurrentBranch:     currentBranchName,
 		RemoteStatuses:    remoteStatuses,
 	})
 	if err != nil {
@@ -159,7 +152,7 @@ func planCleanup(ctx context.Context, deps Deps, opts *Options, dirtyAnchors dir
 
 	// Filter out branches in dirty stacks - don't delete them while worktree has uncommitted changes
 	for name := range plan.BranchesToDelete {
-		if dirtyAnchors.includes(deps.Engine, name) {
+		if dirtyAnchors[plan.Topology.StackRoot(name)] {
 			delete(plan.BranchesToDelete, name)
 		}
 	}

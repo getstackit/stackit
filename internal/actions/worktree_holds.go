@@ -49,7 +49,7 @@ type RestackWorktreeHoldReport struct {
 // CollectRestackWorktreeHolds inspects every physical checkout and reports
 // the branches and stacks a restack must leave alone. sync and restack both
 // read this one report, so they hold back exactly the same work.
-func CollectRestackWorktreeHolds(ctx context.Context, eng engine.Engine) RestackWorktreeHoldReport {
+func CollectRestackWorktreeHolds(ctx context.Context, eng engine.Engine, topology *engine.StackSnapshot) RestackWorktreeHoldReport {
 	report := RestackWorktreeHoldReport{}
 
 	stackHolds, err := ManagedWorktreeHolds(ctx, eng)
@@ -62,19 +62,19 @@ func CollectRestackWorktreeHolds(ctx context.Context, eng engine.Engine) Restack
 		report.Holds = append(report.Holds, RestackWorktreeHold{
 			Scope:        RestackWorktreeHoldBranch,
 			Branch:       branch,
-			StackRoot:    eng.GetStackRootForBranch(eng.GetBranch(branch)),
+			StackRoot:    topology.StackRoot(branch),
 			WorktreePath: path,
 			Reason:       reason,
 		})
 	}
-	trunk := eng.Trunk().Name()
+	trunk := topology.TrunkName()
 	if worktrees, err := eng.ListWorktrees(ctx); err == nil {
 		for _, wt := range worktrees {
 			if wt.Branch == "" || report.blocksStack(wt.Branch) || wt.Branch == trunk {
 				continue
 			}
 			if wt.Prunable {
-				if !report.blocksStack(eng.GetStackRootForBranch(eng.GetBranch(wt.Branch))) {
+				if !report.blocksStack(topology.StackRoot(wt.Branch)) {
 					addBranchHold(wt.Branch, wt.Path, git.PrunableWorktreeReason)
 				}
 				continue
@@ -131,13 +131,13 @@ func (r RestackWorktreeHoldReport) Messages() []string {
 
 // Filter drops every branch a hold covers, preserving order, and returns the
 // dropped branches with the reason each was held.
-func (r RestackWorktreeHoldReport) Filter(eng engine.Engine, branches engine.Branches) (engine.Branches, []RestackHeldInfo) {
+func (r RestackWorktreeHoldReport) Filter(topology *engine.StackSnapshot, branches engine.Branches) (engine.Branches, []RestackHeldInfo) {
 	if len(r.Holds) == 0 {
 		return branches, nil
 	}
 	var held []RestackHeldInfo
 	kept := branches.Filter(func(branch engine.Branch) bool {
-		hold, ok := r.holdFor(branch.Name(), eng.GetStackRootForBranch(branch))
+		hold, ok := r.holdFor(branch.Name(), topology.StackRoot(branch.Name()))
 		if ok {
 			held = append(held, RestackHeldInfo{Branch: branch.Name(), Reason: hold.HeldBy()})
 		}

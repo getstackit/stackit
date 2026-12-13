@@ -80,8 +80,9 @@ func CanonicalWorktreePath(path WorktreePath) (WorktreePath, error) {
 
 // Worktree represents a single entry from `git worktree list`.
 type Worktree struct {
-	Path   WorktreePath
-	Branch string // empty when the worktree is at detached HEAD
+	Path     WorktreePath
+	Branch   string // empty when the worktree is at detached HEAD
+	Prunable bool   // Git cannot locate the checkout at its registered path
 }
 
 // WorktreeList is the parsed result of one `git worktree list --porcelain`
@@ -299,21 +300,14 @@ func (r *runner) ListWorktrees(ctx context.Context) (WorktreeList, error) {
 
 	var result WorktreeList
 	var current Worktree
-	var prunable bool
 	flush := func() {
-		// Drop worktrees git reports as prunable: their directory is gone, so
-		// they are registrations without a checkout. Every caller here asks a
-		// question about a physical checkout — does this worktree hold
-		// uncommitted work, which worktree owns this branch, is a branch
-		// checked out somewhere unmanaged — and a path that does not exist
-		// answers all of them wrongly. Worst of these, an inspection failure
-		// is treated as "unknown, so hold", which turned a leftover temp
-		// worktree into a permanent hold on a branch and its descendants.
-		if current.Path != "" && !prunable {
+		// Abandoned detached scratch worktrees hold no branch. A registered
+		// branch, however, may still be checked out after a plain directory
+		// rename. Git marks moved and deleted directories identically.
+		if current.Path != "" && (!current.Prunable || current.Branch != "") {
 			result = append(result, current)
 		}
 		current = Worktree{}
-		prunable = false
 	}
 	for line := range strings.SplitSeq(output, "\x00") {
 		switch {
@@ -325,20 +319,29 @@ func (r *runner) ListWorktrees(ctx context.Context) (WorktreeList, error) {
 		case strings.HasPrefix(line, "branch "):
 			current.Branch = strings.TrimPrefix(strings.TrimPrefix(line, "branch "), BranchRefPrefix)
 		case line == "prunable" || strings.HasPrefix(line, "prunable "):
-			prunable = true
+			current.Prunable = true
 		}
 	}
 	flush()
 	return result, nil
 }
 
-// PruneWorktrees removes stale worktree entries from .git/worktrees.
-// This cleans up worktree information for worktrees whose working directory
-// has been deleted or is otherwise unavailable. This should be called before
-// creating new worktrees to prevent "failed to read commondir" errors caused
-// by incomplete cleanup from previous operations.
+// PrunableWorktreeReason explains how to resolve an ambiguous registration.
+const PrunableWorktreeReason = "is missing. Run 'git worktree repair <new-path>' if moved, or 'git worktree remove <old-path>' if deleted."
+
+// PruneWorktrees cleans up stale temporary checkouts. Git prunes globally, so
+// defer automatic pruning if it would invalidate a potentially live checkout.
 func (r *runner) PruneWorktrees(ctx context.Context) error {
-	_, err := r.Run(ctx, "worktree", "prune")
+	worktrees, err := r.ListWorktrees(ctx)
+	if err != nil {
+		return err
+	}
+	for _, wt := range worktrees {
+		if wt.Prunable {
+			return nil
+		}
+	}
+	_, err = r.Run(ctx, "worktree", "prune")
 	if err != nil {
 		return fmt.Errorf("failed to prune worktrees: %w", err)
 	}

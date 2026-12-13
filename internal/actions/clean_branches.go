@@ -656,6 +656,12 @@ func removeWorktreeIfCheckedOut(ctx context.Context, branchName string, worktree
 		return "", nil // Branch not in any worktree
 	}
 
+	for _, wt := range worktrees {
+		if wt.Branch == branchName && wt.Prunable {
+			return "", fmt.Errorf("worktree %s %s", wt.Path, git.PrunableWorktreeReason)
+		}
+	}
+
 	// The main working tree can never be removed to free its branch.
 	if worktrees.IsMain(worktreePath) {
 		// Unless it is where we are running: DeleteBranches checks out trunk

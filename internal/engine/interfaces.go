@@ -466,5 +466,5 @@ type Absorber interface {
 	PendingAbsorb(ctx context.Context) (AbsorbStash, error)
 	SaveAbsorb(ctx context.Context, branch string) (AbsorbStash, error)
 	RestoreAbsorb(ctx context.Context, saved AbsorbStash, applied git.Hunks) error
-	ApplyHunksToBranch(ctx context.Context, branch Branch, hunksByCommit map[string][]git.Hunk) error
+	ApplyAbsorb(ctx context.Context, plans []AbsorbBranch) (published bool, err error)
 }

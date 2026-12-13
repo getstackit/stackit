@@ -167,15 +167,14 @@ type restackSnapshot struct {
 // state of having written a new file and not staged it — but "does any of them
 // collide with what is about to land".
 //
-// The incoming tree is the branch's new base. A branch's own commits cannot
-// introduce a colliding path: if they did, the file would be tracked rather
-// than untracked. Parents are restacked before their children, so by the time
-// this runs the parent ref already holds the tree that is about to arrive.
+// Use the actual target for planned moves and frozen branches. A remote
+// tip can introduce paths absent from the parent. An ordinary rebase checks
+// the parent before replay, while its final commit is still unknown.
 //
 // The decision is recorded in the snapshot. If this branch is also being
 // applied in the validated plan, its descendants must be held; its worktree
 // must not be reset in either case.
-func (e *engineImpl) untrackedCollisionHold(ctx context.Context, branch Branch, snap *restackSnapshot) string {
+func (e *engineImpl) untrackedCollisionHold(ctx context.Context, branch Branch, snap *restackSnapshot, incoming string) string {
 	branchName := branch.Name()
 	worktreePath := snap.worktrees.PathForBranch(branchName)
 	if worktreePath == "" {
@@ -192,20 +191,22 @@ func (e *engineImpl) untrackedCollisionHold(ctx context.Context, branch Branch, 
 		return reason
 	}
 
-	e.mu.RLock()
-	state := e.readState(branchName)
-	parent := e.trunk
-	e.mu.RUnlock()
-	if state != nil && state.Parent != "" {
-		parent = state.Parent
-	}
-	baseRev, err := e.GetBranch(parent).Revision(ctx)
-	if err != nil || baseRev == "" {
-		// Cannot see what is about to land, so cannot rule out a collision.
-		return hold(fmt.Sprintf("untracked files in worktree %s could not be checked against the incoming commit", worktreePath))
+	if incoming == "" {
+		e.mu.RLock()
+		state := e.readState(branchName)
+		parent := e.trunk
+		if state != nil && state.Parent != "" {
+			parent = state.Parent
+		}
+		e.mu.RUnlock()
+		var err error
+		incoming, err = e.GetBranch(parent).Revision(ctx)
+		if err != nil || incoming == "" {
+			return hold(fmt.Sprintf("untracked files in worktree %s could not be checked against the incoming commit", worktreePath))
+		}
 	}
 
-	collides, known := e.git.TreeContainsAnyPath(ctx, baseRev, untracked)
+	collides, known := e.git.TreeContainsAnyPath(ctx, incoming, untracked)
 	switch {
 	case !known:
 		return hold(fmt.Sprintf("untracked files in worktree %s could not be checked against the incoming commit", worktreePath))
@@ -224,7 +225,11 @@ func (e *engineImpl) holdBranchInOwnWorktree(ctx context.Context, branch Branch,
 	if reason := snap.heldReasons[branch.Name()]; reason != "" {
 		return reason
 	}
-	return e.untrackedCollisionHold(ctx, branch, snap)
+	// The frozen path checks its remote tip once resolved.
+	if len(snap.untrackedByWorktree) > 0 && e.IsFrozen(branch) && !e.IsWorktreeAnchor(branch) {
+		return ""
+	}
+	return e.untrackedCollisionHold(ctx, branch, snap, "")
 }
 
 // holdBranch is the hold decision for the validated-plan application path: an
@@ -233,11 +238,11 @@ func (e *engineImpl) holdBranchInOwnWorktree(ctx context.Context, branch Branch,
 // target SHA, so applying a child after holding its parent would record a
 // parent revision the child cannot actually be based on.
 // It returns the reason the branch is held, or "" when it is free to move.
-func (e *engineImpl) holdBranch(ctx context.Context, branch Branch, snap *restackSnapshot) string {
+func (e *engineImpl) holdBranch(ctx context.Context, branch Branch, snap *restackSnapshot, incoming string) string {
 	if reason := e.branchHeldBack(branch, snap); reason != "" {
 		return reason
 	}
-	return e.untrackedCollisionHold(ctx, branch, snap)
+	return e.untrackedCollisionHold(ctx, branch, snap, incoming)
 }
 
 // branchHeldBack returns why branch cannot move — its own worktree, or a held
@@ -464,6 +469,9 @@ func (e *engineImpl) restackBranch(
 			return RestackBranchResult{Result: RestackConflict}, fmt.Errorf("failed to get local revision for frozen branch %s: %w", branchName, err)
 		}
 		if localSha != remoteSha {
+			if reason := e.untrackedCollisionHold(ctx, branch, snap, remoteSha); reason != "" {
+				return RestackBranchResult{Result: RestackUnneeded, Frozen: true, HeldBy: reason}, nil
+			}
 			// Get parent revision for metadata update
 			parentBranch := e.GetBranch(parent)
 			parentRev, err := e.branchRev(ctx, snap, parentBranch)
@@ -789,7 +797,7 @@ func (e *engineImpl) applyMetadataRefresh(
 	// Metadata records the parent SHA consumed by later planning, so advancing
 	// it past a held parent would create the same phantom-parent state as a ref
 	// move. A held branch and every descendant must remain completely unchanged.
-	if reason := e.holdBranch(ctx, branch, snap); reason != "" {
+	if reason := e.holdBranch(ctx, branch, snap, item.ParentRev); reason != "" {
 		return RestackBranchResult{Result: RestackUnneeded, RebasedBranchBase: item.ParentRev, HeldBy: reason}, nil
 	}
 	meta := snap.meta.Get(branchName)
@@ -849,7 +857,7 @@ func (e *engineImpl) applyBranchAndMetadata(
 	// Hold the branch back instead. This is the plan path, reached by every
 	// caller of the restack Executor (modify, squash, absorb, delete, split,
 	// reorder, pluck) as well as the `restack` command.
-	if reason := e.holdBranch(ctx, branch, snap); reason != "" {
+	if reason := e.holdBranch(ctx, branch, snap, newRev); reason != "" {
 		return RestackBranchResult{Result: RestackUnneeded, RebasedBranchBase: parentRev, HeldBy: reason}, nil
 	}
 

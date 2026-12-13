@@ -1,11 +1,14 @@
 package engine_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
@@ -78,4 +81,46 @@ func TestRestackFrozenBranch(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, engine.RestackUnneeded, batchRes.Results["child"].Result)
 	})
+}
+
+func TestFrozenRestackProtectsUntrackedFilesFromRemote(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"ordinary", "validated"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack("child")
+			child := s.Engine.GetBranch("child")
+			branches := engine.BranchesOf(child)
+			_, err := s.Engine.SetFrozen(ctx, branches, engine.BranchFrozen)
+			require.NoError(t, err)
+
+			// Only the remote tip contains incoming.txt. Checking the parent's
+			// tree would miss the collision and let reset overwrite our file.
+			path := filepath.Join(s.Scene.Dir, "incoming.txt")
+			s.Checkout("child").CreateBranch("remote-child")
+			require.NoError(t, os.WriteFile(path, []byte("remote"), 0o600))
+			s.RunGit("add", "incoming.txt").RunGit("commit", "-m", "remote change")
+			s.RunGit("update-ref", "refs/remotes/origin/child", "HEAD").Checkout("child")
+			require.NoError(t, os.WriteFile(path, []byte("local draft"), 0o600))
+
+			var opts engine.RestackOpts
+			if mode == "validated" {
+				opts.Plan, err = s.Engine.PlanRestack(ctx, branches)
+				require.NoError(t, err)
+				opts.Validation, err = s.Engine.ValidateRebases(ctx, opts.Plan.Specs, engine.ValidateRebasesOpts{})
+				require.NoError(t, err)
+			}
+			refs := []string{"child", git.MetadataRefName("child")}
+			before := s.Git.ReadRevisions(ctx, refs...).Values()
+			require.Len(t, before, len(refs))
+			batch, err := s.Engine.RestackBranches(ctx, branches, opts)
+			require.NoError(t, err)
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			require.Equal(t, "local draft", string(data))
+			require.Contains(t, batch.Results["child"].HeldBy, "untracked")
+			require.Equal(t, before, s.Git.ReadRevisions(ctx, refs...).Values())
+		})
+	}
 }

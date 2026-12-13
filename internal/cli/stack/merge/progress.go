@@ -2,7 +2,6 @@ package merge
 
 import (
 	mergeAction "github.com/getstackit/stackit/internal/actions/merge"
-	"github.com/getstackit/stackit/internal/github"
 	"github.com/getstackit/stackit/internal/output"
 )
 
@@ -74,11 +73,7 @@ func (r *progressRenderer) OnProgress(event mergeAction.ProgressEvent) {
 			out.Warn("  %s", ev.Message)
 		}
 	case mergeAction.DrainGitHubStackSyncedEvent:
-		if ev.Action == github.StackSyncUnchanged {
-			out.Debug("Native GitHub Stack #%d unchanged: %v", ev.Number, ev.PullRequests)
-		} else {
-			out.Info("  ✓ Native GitHub Stack #%d %s: %v", ev.Number, ev.Action, ev.PullRequests)
-		}
+		out.Debug("Native GitHub Stack #%d %s: %v", ev.Number, ev.Action, ev.PullRequests)
 	case mergeAction.DrainStoppedEvent:
 		out.Debug("Stopping drain after %d merges: %v", ev.Merged, ev.Reason)
 	}

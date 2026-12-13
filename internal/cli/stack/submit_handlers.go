@@ -15,7 +15,6 @@ import (
 	"github.com/getstackit/stackit/internal/cli/common"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
-	"github.com/getstackit/stackit/internal/github"
 	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/internal/tui"
 	submitComponent "github.com/getstackit/stackit/internal/tui/components/submit"
@@ -584,9 +583,6 @@ func (h *SimpleSubmitHandler) OnEvent(e submit.Event) {
 	case submit.BranchWarningEvent:
 		h.Output.Warn("%s: %s", h.plan.name(ev.BranchName), ev.Warning)
 
-	case submit.GitHubStackSyncedEvent:
-		h.Output.Success("%s native GitHub Stack #%d from %s.", githubStackActionLabel(ev.Action), ev.Number, formatGitHubStackPRs(ev.PullRequests))
-
 	case submit.GitHubStackSkippedEvent:
 		h.Output.Warn("Skipped native GitHub Stack sync: %s", ev.Reason)
 
@@ -712,7 +708,6 @@ type InteractiveSubmitHandler struct {
 	out              output.Output
 	plan             planPrinter
 	inSubmitPhase    bool
-	githubStacks     []submit.GitHubStackSyncedEvent
 	githubStackSkips []string
 	preparingMu      sync.Mutex
 	preparingTimer   *time.Timer
@@ -822,13 +817,6 @@ func (h *InteractiveSubmitHandler) OnEvent(e submit.Event) {
 		}
 		h.out.Warn("%s: %s", h.plan.name(ev.BranchName), ev.Warning)
 
-	case submit.GitHubStackSyncedEvent:
-		if h.runner.IsRunning() {
-			h.githubStacks = append(h.githubStacks, ev)
-			return
-		}
-		h.out.Success("%s native GitHub Stack #%d from %s.", githubStackActionLabel(ev.Action), ev.Number, formatGitHubStackPRs(ev.PullRequests))
-
 	case submit.GitHubStackSkippedEvent:
 		if h.runner.IsRunning() {
 			h.githubStackSkips = append(h.githubStackSkips, ev.Reason)
@@ -862,7 +850,9 @@ func (h *InteractiveSubmitHandler) OnEvent(e submit.Event) {
 			Elapsed: ev.Duration,
 		})
 		h.runner.Wait()
-		h.printNativeStackEvents()
+		for _, reason := range h.githubStackSkips {
+			h.out.Warn("Skipped native GitHub Stack sync: %s", reason)
+		}
 	}
 }
 
@@ -899,36 +889,6 @@ func (h *InteractiveSubmitHandler) StopPreparationNotice() {
 	if h.preparingTimer != nil {
 		h.preparingTimer.Stop()
 		h.preparingTimer = nil
-	}
-}
-
-func (h *InteractiveSubmitHandler) printNativeStackEvents() {
-	for _, stack := range h.githubStacks {
-		h.out.Success("%s native GitHub Stack #%d from %s.", githubStackActionLabel(stack.Action), stack.Number, formatGitHubStackPRs(stack.PullRequests))
-	}
-	for _, reason := range h.githubStackSkips {
-		h.out.Warn("Skipped native GitHub Stack sync: %s", reason)
-	}
-}
-
-func formatGitHubStackPRs(pullRequests []git.PRNumber) string {
-	formatted := make([]string, len(pullRequests))
-	for i, number := range pullRequests {
-		formatted[i] = fmt.Sprintf("#%d", number)
-	}
-	return strings.Join(formatted, " → ")
-}
-
-func githubStackActionLabel(action github.StackSyncAction) string {
-	switch action {
-	case github.StackSyncCreated:
-		return "Created"
-	case github.StackSyncExtended:
-		return "Extended"
-	case github.StackSyncRebuilt:
-		return "Rebuilt"
-	default:
-		return "Already linked to"
 	}
 }
 

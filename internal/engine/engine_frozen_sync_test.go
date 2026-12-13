@@ -127,6 +127,23 @@ func TestFrozenRestackProtectsUntrackedFilesFromRemote(t *testing.T) {
 			require.Equal(t, "local draft", string(data))
 			require.Contains(t, batch.Results["child"].HeldBy, "untracked")
 			require.Equal(t, before, s.Git.ReadRevisions(ctx, refs...).Values())
+
+			// Moving the same draft out of the incoming tree should unblock
+			// the frozen reset and leave the unrelated file untouched.
+			draft := filepath.Join(s.Scene.Dir, "draft.txt")
+			require.NoError(t, os.Rename(path, draft))
+			batch, err = apply()
+			require.NoError(t, err)
+			require.Empty(t, batch.Results["child"].HeldBy)
+			tips := s.Git.ReadRevisions(ctx, "child", "refs/remotes/origin/child").Values()
+			require.Len(t, tips, 2)
+			require.Equal(t, tips["refs/remotes/origin/child"], tips["child"])
+			data, err = os.ReadFile(path)
+			require.NoError(t, err)
+			require.Equal(t, "remote", string(data))
+			data, err = os.ReadFile(draft)
+			require.NoError(t, err)
+			require.Equal(t, "local draft", string(data))
 		})
 	}
 }

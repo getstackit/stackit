@@ -59,9 +59,14 @@ flow is repeated so permission rules cover every invocation.
 
 ### PR recordings
 
-For each PR that changes visible TUI output, record the affected flow with VHS
-and embed the GIF in that PR's description. After `stackit submit` assigns a
-PR number, publish to `pr/<number>/demo.gif` on the single orphan branch
+Decide per PR, including within a stack. **Skip the VHS recording and GIF
+embed if the interactive TUI is unchanged.** Changes limited to JSON, plain
+CLI output, APIs, or internal logic do not need a preview.
+
+If the PR changes what users see or do in the interactive TUI, record the
+affected flow with VHS and embed the GIF in that PR's description.
+After `stackit submit` assigns a PR number, publish the recording to
+`pr/<number>/demo.gif` on the single orphan branch
 `review-media`. Pin the embed to the full media commit SHA, preserve the
 Stackit section, and verify the rendered recording. Keep review GIFs out of
 feature branches and `main`. Never create per-PR or per-batch media branches.

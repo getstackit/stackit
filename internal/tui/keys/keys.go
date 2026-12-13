@@ -56,7 +56,6 @@ type TreeKeyMap struct {
 	NavigationKeyMap
 	Search key.Binding
 	Expand key.Binding
-	Quit   key.Binding
 }
 
 // DefaultTree returns keybindings for log views.
@@ -69,10 +68,6 @@ var DefaultTree = TreeKeyMap{
 	Expand: key.NewBinding(
 		key.WithKeys("space", " ", "enter"),
 		key.WithHelp("space", "expand/collapse"),
-	),
-	Quit: key.NewBinding(
-		key.WithKeys("q", "ctrl+c"),
-		key.WithHelp("q", "quit"),
 	),
 }
 

@@ -2,11 +2,18 @@ package config
 
 import "github.com/getstackit/stackit/internal/github"
 
-// Option describes a single configuration option for documentation and template generation.
+// Option describes a single configuration option across storage, the CLI and documentation.
 type Option struct {
-	// YAMLPath is the path in the YAML config file (e.g., "submit.footer")
+	Binding
+	// Min is the minimum integer accepted by config set.
+	Min int
+	// OmitEmpty hides empty values from the overview.
+	OmitEmpty bool
+	// ClearOnly requires the dedicated .clear operation instead of unset.
+	ClearOnly bool
+	// YAMLPath is the path in the YAML config file, empty for personal-only settings.
 	YAMLPath string
-	// GitKey is the full git config key (e.g., "stackit.submit.footer")
+	// GitKey names the personal override cleared by reset. Empty for project-only settings.
 	GitKey string
 	// Description is a human-readable description of the option
 	Description string
@@ -14,10 +21,10 @@ type Option struct {
 	Default any
 	// ValidValues lists allowed values for enum-type options (nil if any value allowed)
 	ValidValues []string
-	// Example is an example value for the template (optional, used when Default is nil)
+	// Example supplies a template value for an unset default or list.
 	Example string
-	// IsArray indicates this is a multi-value option
-	IsArray bool
+	// CLIExample overrides the template example for a single CLI argument.
+	CLIExample string
 	// Section groups related options together in the generated template
 	Section string
 	// Comment provides additional context in the template (e.g., "Placeholders: {username}, {date}")
@@ -57,32 +64,42 @@ var Sections = []Section{
 var Options = []Option{
 	// Trunk section
 	{
-		YAMLPath:    YAMLPathTrunk,
+		YAMLPath: YAMLPathTrunk,
+		Binding: stringSetting((*GitConfig).Trunk, (*GitConfig).SetTrunk,
+			func(p *ProjectConfig) string { return p.Trunk }),
 		GitKey:      KeyTrunk,
 		Description: "Primary trunk branch",
 		Default:     DefaultTrunk,
 		Section:     SectionTrunk,
 	},
 	{
-		YAMLPath:    YAMLPathTrunks,
+		YAMLPath:  YAMLPathTrunks,
+		OmitEmpty: true,
+		ClearOnly: true,
+		Binding: listSetting(func(c *GitConfig) []string { return c.AllTrunks()[1:] },
+			func(p *ProjectConfig) []string { return p.Trunks }),
 		GitKey:      KeyTrunks,
 		Description: "Additional trunk branches (e.g., release branches)",
-		IsArray:     true,
+		Default:     []string{},
 		Example:     "develop, release",
 		Section:     SectionTrunk,
 	},
 
 	// Branch section
 	{
-		YAMLPath:    YAMLPathBranchPattern,
+		YAMLPath: YAMLPathBranchPattern,
+		Binding: stringSetting((*GitConfig).BranchNamePattern, (*GitConfig).SetBranchNamePattern,
+			func(p *ProjectConfig) string { return p.Branch.Pattern }),
 		GitKey:      KeyBranchPattern,
 		Description: "Branch naming pattern",
 		Comment:     "Placeholders: {username}, {date}, {message}, {scope}",
-		Example:     "{username}/{date}/{message}",
+		Default:     DefaultBranchPattern.String(),
 		Section:     SectionBranch,
 	},
 	{
-		YAMLPath:    YAMLPathStackShape,
+		YAMLPath: YAMLPathStackShape,
+		Binding: stringSetting((*GitConfig).StackShape, (*GitConfig).SetStackShape,
+			func(p *ProjectConfig) string { return p.Stack.Shape }),
 		GitKey:      KeyStackShape,
 		Description: "tree or linear (linear prevents forks below non-trunk branches)",
 		Default:     StackShapeTree,
@@ -92,21 +109,27 @@ var Options = []Option{
 
 	// Submit section
 	{
-		YAMLPath:    YAMLPathSubmitFooter,
+		YAMLPath: YAMLPathSubmitFooter,
+		Binding: boolSetting((*GitConfig).SubmitFooter, (*GitConfig).SetSubmitFooter,
+			func(p *ProjectConfig) *bool { return p.Submit.Footer }),
 		GitKey:      KeySubmitFooter,
 		Description: "Include navigation footer",
 		Default:     DefaultSubmitFooter,
 		Section:     SectionSubmit,
 	},
 	{
-		YAMLPath:    YAMLPathSubmitDraft,
+		YAMLPath: YAMLPathSubmitDraft,
+		Binding: boolSetting((*GitConfig).SubmitDraft, (*GitConfig).SetSubmitDraft,
+			func(p *ProjectConfig) *bool { return p.Submit.Draft }),
 		GitKey:      KeySubmitDraft,
 		Description: "Create as draft",
 		Default:     DefaultSubmitDraft,
 		Section:     SectionSubmit,
 	},
 	{
-		YAMLPath:    YAMLPathSubmitWeb,
+		YAMLPath: YAMLPathSubmitWeb,
+		Binding: stringSetting((*GitConfig).SubmitWeb, (*GitConfig).SetSubmitWeb,
+			func(p *ProjectConfig) string { return p.Submit.Web }),
 		GitKey:      KeySubmitWeb,
 		Description: "Open in browser: always, created, never",
 		Default:     DefaultSubmitWeb,
@@ -114,30 +137,41 @@ var Options = []Option{
 		Section:     SectionSubmit,
 	},
 	{
-		YAMLPath:    YAMLPathSubmitLabels,
+		YAMLPath: YAMLPathSubmitLabels,
+		Binding: listSetting((*GitConfig).SubmitLabels,
+			func(p *ProjectConfig) []string { return p.Submit.Labels }),
 		GitKey:      KeySubmitLabels,
+		CLIExample:  "needs-review",
 		Description: "Default labels",
-		IsArray:     true,
+		Default:     []string{},
 		Section:     SectionSubmit,
 	},
 	{
-		YAMLPath:    YAMLPathSubmitReviewers,
+		YAMLPath: YAMLPathSubmitReviewers,
+		Binding: listSetting((*GitConfig).SubmitReviewers,
+			func(p *ProjectConfig) []string { return p.Submit.Reviewers }),
 		GitKey:      KeySubmitReviewers,
+		CLIExample:  "teammate1",
 		Description: "Default reviewers",
-		IsArray:     true,
+		Default:     []string{},
 		Section:     SectionSubmit,
 	},
 	{
-		YAMLPath:    YAMLPathSubmitAssignees,
+		YAMLPath: YAMLPathSubmitAssignees,
+		Binding: listSetting((*GitConfig).SubmitAssignees,
+			func(p *ProjectConfig) []string { return p.Submit.Assignees }),
 		GitKey:      KeySubmitAssignees,
+		CLIExample:  "octocat",
 		Description: "Default assignees",
-		IsArray:     true,
+		Default:     []string{},
 		Section:     SectionSubmit,
 	},
 
 	// GitHub integration section
 	{
-		YAMLPath:    YAMLPathGitHubStack,
+		YAMLPath: YAMLPathGitHubStack,
+		Binding: boolSetting((*GitConfig).GitHubStack, (*GitConfig).SetGitHubStack,
+			func(p *ProjectConfig) *bool { return p.GitHub.Stack }),
 		GitKey:      KeyGitHubStack,
 		Description: "Sync native Stack metadata for eligible linear PR chains",
 		Default:     DefaultGitHubStack,
@@ -146,24 +180,33 @@ var Options = []Option{
 
 	// Merge section
 	{
-		YAMLPath:    YAMLPathMergeMethod,
+		YAMLPath: YAMLPathMergeMethod,
+		Binding: stringSetting((*GitConfig).MergeMethod, (*GitConfig).SetMergeMethod,
+			func(p *ProjectConfig) string { return p.Merge.Method }),
 		GitKey:      KeyMergeMethod,
 		Description: "Merge method: squash, merge, rebase",
 		ValidValues: ValidMergeMethods,
+		Default:     "",
 		Example:     string(github.MergeMethodSquash),
 		Section:     SectionMerge,
 	},
 
 	// CI section
 	{
-		YAMLPath:    YAMLPathCICommand,
+		YAMLPath: YAMLPathCICommand,
+		Binding: stringSetting((*GitConfig).CICommand, (*GitConfig).SetCICommand,
+			func(p *ProjectConfig) string { return p.CI.Command }),
 		GitKey:      KeyCICommand,
 		Description: "Command to run",
+		Default:     "",
 		Example:     ciCommandExample,
 		Section:     SectionCI,
 	},
 	{
-		YAMLPath:    YAMLPathCITimeout,
+		YAMLPath: YAMLPathCITimeout,
+		Min:      1,
+		Binding: intSetting((*GitConfig).CITimeout, (*GitConfig).SetCITimeout,
+			func(p *ProjectConfig) *int { return nonzero(p.CI.Timeout) }),
 		GitKey:      KeyCITimeout,
 		Description: "Timeout in seconds",
 		Default:     DefaultCITimeout,
@@ -172,14 +215,19 @@ var Options = []Option{
 
 	// Undo section
 	{
-		YAMLPath:    YAMLPathUndoDepth,
+		YAMLPath: YAMLPathUndoDepth,
+		Min:      1,
+		Binding: intSetting((*GitConfig).UndoStackDepth, (*GitConfig).SetUndoStackDepth,
+			func(p *ProjectConfig) *int { return nonzero(p.Undo.Depth) }),
 		GitKey:      KeyUndoDepth,
 		Description: "Max snapshots",
 		Default:     DefaultUndoDepth,
 		Section:     SectionUndo,
 	},
 	{
-		YAMLPath:    YAMLPathUndoEnabled,
+		YAMLPath: YAMLPathUndoEnabled,
+		Binding: boolSetting((*GitConfig).UndoEnabled, (*GitConfig).SetUndoEnabled,
+			func(p *ProjectConfig) *bool { return p.Undo.Enabled }),
 		GitKey:      KeyUndoEnabled,
 		Description: "Take snapshots before mutations (set false to skip undo overhead)",
 		Default:     DefaultUndoEnabled,
@@ -188,14 +236,19 @@ var Options = []Option{
 
 	// Worktree section
 	{
-		YAMLPath:    YAMLPathWorktreeBasePath,
+		YAMLPath: YAMLPathWorktreeBasePath,
+		Binding: stringSetting((*GitConfig).WorktreeBasePath, (*GitConfig).SetWorktreeBasePath,
+			func(p *ProjectConfig) string { return p.Worktree.BasePath }),
 		GitKey:      KeyWorktreeBasePath,
+		CLIExample:  "../worktrees",
 		Description: "Base directory (empty = auto)",
-		Example:     "",
+		Default:     "",
 		Section:     SectionWorktree,
 	},
 	{
-		YAMLPath:    YAMLPathWorktreeAutoClean,
+		YAMLPath: YAMLPathWorktreeAutoClean,
+		Binding: boolSetting((*GitConfig).WorktreeAutoClean, (*GitConfig).SetWorktreeAutoClean,
+			func(p *ProjectConfig) *bool { return p.Worktree.AutoClean }),
 		GitKey:      KeyWorktreeAutoClean,
 		Description: "Clean during sync",
 		Default:     DefaultWorktreeAutoClean,
@@ -204,7 +257,9 @@ var Options = []Option{
 
 	// Split section
 	{
-		YAMLPath:    YAMLPathSplitHunkSelector,
+		YAMLPath: YAMLPathSplitHunkSelector,
+		Binding: stringSetting((*GitConfig).SplitHunkSelector, (*GitConfig).SetSplitHunkSelector,
+			func(p *ProjectConfig) string { return p.Split.HunkSelector }),
 		GitKey:      KeySplitHunkSelector,
 		Description: "tui or git",
 		Default:     DefaultSplitHunkSelector,
@@ -214,7 +269,9 @@ var Options = []Option{
 
 	// Concurrency (top-level)
 	{
-		YAMLPath:    YAMLPathMaxConcurrency,
+		YAMLPath: YAMLPathMaxConcurrency,
+		Binding: intSetting((*GitConfig).MaxConcurrency, (*GitConfig).SetMaxConcurrency,
+			func(p *ProjectConfig) *int { return p.MaxConcurrency }),
 		GitKey:      KeyMaxConcurrency,
 		Description: "0 = auto-detect",
 		Default:     DefaultMaxConcurrency,
@@ -223,7 +280,9 @@ var Options = []Option{
 
 	// Navigation section
 	{
-		YAMLPath:    YAMLPathNavigationWhen,
+		YAMLPath: YAMLPathNavigationWhen,
+		Binding: stringSetting((*GitConfig).NavigationWhen, (*GitConfig).SetNavigationWhen,
+			func(p *ProjectConfig) string { return p.Navigation.When }),
 		GitKey:      KeyNavigationWhen,
 		Description: "always, never, multiple",
 		Default:     DefaultNavigationWhen,
@@ -231,7 +290,9 @@ var Options = []Option{
 		Section:     SectionNavigation,
 	},
 	{
-		YAMLPath:    YAMLPathNavigationLocation,
+		YAMLPath: YAMLPathNavigationLocation,
+		Binding: stringSetting((*GitConfig).NavigationLocation, (*GitConfig).SetNavigationLocation,
+			func(p *ProjectConfig) string { return p.Navigation.Location }),
 		GitKey:      KeyNavigationLocation,
 		Description: "body, comment, none",
 		Default:     DefaultNavigationLocation,
@@ -239,29 +300,31 @@ var Options = []Option{
 		Section:     SectionNavigation,
 	},
 	{
-		YAMLPath:    YAMLPathNavigationMarker,
+		YAMLPath: YAMLPathNavigationMarker,
+		Binding: stringSetting((*GitConfig).NavigationMarker, (*GitConfig).SetNavigationMarker,
+			func(p *ProjectConfig) string { return p.Navigation.Marker }),
 		GitKey:      KeyNavigationMarker,
 		Description: "Current branch marker",
 		Default:     DefaultNavigationMarker,
 		Section:     SectionNavigation,
 	},
 	{
-		YAMLPath:    YAMLPathNavigationShowMerged,
+		YAMLPath: YAMLPathNavigationShowMerged,
+		Binding: boolSetting((*GitConfig).NavigationShowMerged, (*GitConfig).SetNavigationShowMerged,
+			func(p *ProjectConfig) *bool { return p.Navigation.ShowMerged }),
 		GitKey:      KeyNavigationShowMerged,
 		Description: "Show merged history",
 		Default:     DefaultNavigationShowMerged,
 		Section:     SectionNavigation,
 	},
 
-	// Hooks section (special - not directly settable via config set)
-	// Note: YAMLPath is the team config format (defines hooks to run),
-	// while GitKey is for personal approval tracking (which hooks user has approved).
-	// This is intentional: teams define hooks in .stackit.yaml, users approve them locally.
+	// Hook commands belong to the project. Personal approvals are separate
+	// per-phase state, never a writable override of a command.
 	{
 		YAMLPath:    YAMLPathHooksPostWorktree,
-		GitKey:      KeyApprovedHooks,
+		Binding:     Binding{Type: StringList},
 		Description: "Commands to run after creating a worktree",
-		IsArray:     true,
+		Default:     []string{},
 		Example:     "npm install, mise install",
 		Section:     SectionHooks,
 	},

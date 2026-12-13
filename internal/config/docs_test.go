@@ -39,12 +39,28 @@ func TestGenerateConfigDocs_AllOptionsIncluded(t *testing.T) {
 	// All options should be documented
 	for _, opt := range Options {
 		// Skip hooks since they're documented separately in the manual section
-		if opt.Section == "hooks" {
+		if opt.Section == SectionHooks {
 			continue
 		}
 
-		require.Contains(t, docs, "### "+opt.YAMLPath,
-			"Docs should include option: %s", opt.YAMLPath)
+		title := opt.YAMLPath
+		if title == "" {
+			title = opt.CLIKey()
+		}
+		_, section, ok := strings.Cut(docs, "### "+title+"\n")
+		require.True(t, ok, opt.YAMLPath)
+		section, _, _ = strings.Cut(section, "\n##")
+		require.Contains(t, section, "`"+string(opt.Type)+"`")
+		if opt.GitKey == "" {
+			require.NotContains(t, section, "stackit config set")
+			continue
+		}
+		require.Contains(t, section, "`"+opt.GitKey+"`")
+		key := opt.CLIKey()
+		if opt.Type == StringList {
+			key += ".add"
+		}
+		require.Contains(t, section, "stackit config set "+key+" ")
 	}
 }
 
@@ -54,8 +70,8 @@ func TestGenerateConfigDocs_ContainsDefaults(t *testing.T) {
 	docs := GenerateConfigDocs()
 
 	// Check some key defaults are documented
-	require.Contains(t, docs, "**Default**: `true`", "Should document boolean default")
-	require.Contains(t, docs, "**Default**: `10`", "Should document integer default")
+	require.Contains(t, docs, "**Default** `true`", "Should document boolean default")
+	require.Contains(t, docs, "**Default** `10`", "Should document integer default")
 }
 
 func TestGenerateConfigDocs_ContainsValidValues(t *testing.T) {

@@ -1,11 +1,16 @@
 package cli_test
 
 import (
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/getstackit/stackit/internal/config"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
@@ -246,4 +251,118 @@ func TestConfigCommand(t *testing.T) {
 		require.Contains(t, output, "undo.enabled")
 		require.Contains(t, output, "true")
 	})
+}
+
+func TestConfigPersonalOptions(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInProcess(true)
+	store := git.NewConfigStore(s.Scene.Dir)
+	for _, opt := range config.Options {
+		key := opt.CLIKey()
+		if key == "" {
+			continue
+		}
+		setKey, value := key, "example"
+		switch opt.Type {
+		case config.StringList:
+			setKey += ".add"
+		case config.Bool:
+			value = strconv.FormatBool(opt.Default == false)
+		case config.Int:
+			value = strconv.Itoa(opt.Min + 2)
+		case config.String:
+			if len(opt.ValidValues) != 0 {
+				value = opt.ValidValues[0]
+			} else if key == config.YAMLPathBranchPattern {
+				value = "test/{message}"
+			}
+		}
+
+		s.RunCli("config", "set", setKey, value)
+		stored, err := store.Get(opt.GitKey)
+		require.NoError(t, err)
+		require.Equal(t, value, stored, key)
+		out, err := s.RunCliAndGetOutput("config", "get", key)
+		require.NoError(t, err, key)
+		require.Equal(t, value, strings.TrimSpace(out), key)
+		if opt.ClearOnly {
+			s.RunCli("config", "set", key+".clear", "true")
+		} else {
+			s.RunCli("config", "unset", key)
+		}
+		require.False(t, store.Exists(opt.GitKey), key)
+	}
+}
+
+func TestConfigResetUndo(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInProcess(true)
+	s.RunCli("config", "set", "undo.enabled", "false")
+	s.RunCli("config", "reset")
+	out, err := s.RunCliAndGetOutput("config", "get", "undo.enabled")
+	require.NoError(t, err)
+	require.Equal(t, "true", strings.TrimSpace(out))
+}
+
+func TestConfigRejectsSpecialKeys(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInProcess(true)
+	for _, args := range [][]string{
+		{"set", "hooks.post-worktree-create", "example"},
+		{"set", "hooks.approved.pre-modify", "example"},
+		{"get", "hooks.approved"},
+		{"unset", "hooks.post-worktree-create"},
+		{"set", "submit.labels", "example"},
+		{"unset", "trunks"},
+	} {
+		out, err := s.RunCliAndGetOutput(append([]string{"config"}, args...)...)
+		require.Error(t, err, args)
+		require.Contains(t, out, "unknown configuration key")
+	}
+}
+
+func TestConfigOverviews(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInProcess(true)
+	team := []byte(`undo:
+  enabled: false
+maxConcurrency: 0
+submit:
+  labels: [shared]
+  reviewers: [alice]
+trunks: [develop]
+`)
+	require.NoError(t, os.WriteFile(filepath.Join(s.Scene.Dir, config.ProjectConfigFileName), team, 0600))
+	s.RunCli("config", "set", "submit.labels.add", "local")
+	s.RunCli("config", "set", "undo.enabled", "true")
+
+	list, err := s.RunCliAndGetOutput("config", "--list")
+	require.NoError(t, err)
+	show, err := s.RunCliAndGetOutput("config", "show")
+	require.NoError(t, err)
+	for _, opt := range config.Options {
+		if key := opt.CLIKey(); key != "" {
+			require.Contains(t, list, key+":")
+			require.Contains(t, show, "  "+key+" ")
+		}
+	}
+	require.Contains(t, list, "trunks: develop")
+	require.Contains(t, list, "submit.labels: local, shared")
+	require.Contains(t, list, "ci.command: (not set)")
+	require.NotContains(t, list, "hooks.")
+	require.NotContains(t, show, "hooks.post-worktree-create")
+	compact := strings.Join(strings.Fields(show), " ")
+	require.Contains(t, compact, "maxConcurrency = 0 (team)")
+	require.Contains(t, compact, "undo.enabled = true (personal)")
+	require.Contains(t, compact, "submit.labels = local, shared (personal)")
+	require.Contains(t, compact, "submit.reviewers = alice (team)")
+	require.Contains(t, compact, "ci.command = (not set) (default)")
+	require.Contains(t, compact, "hooks.approved = (not set) (default)")
+
+	s.RunCli("config", "reset")
+	show, err = s.RunCliAndGetOutput("config", "show")
+	require.NoError(t, err)
+	compact = strings.Join(strings.Fields(show), " ")
+	require.Contains(t, compact, "undo.enabled = false (team)")
+	require.Contains(t, compact, "submit.labels = shared (team)")
 }

@@ -1005,37 +1005,17 @@ func (c *GitConfig) UnsetSubmitAssignees() error {
 	return c.store.Unset(KeySubmitAssignees)
 }
 
-// ResetAllPersonal removes all personal configuration overrides, reverting to team/default values.
-// This clears all stackit.* keys from the local git config.
+// ResetAllPersonal clears registered local overrides and hook approvals.
+// Keep going on error so one failed write cannot prevent the other resets.
 func (c *GitConfig) ResetAllPersonal() error {
-	keys := []string{
-		KeyTrunk,
-		KeyTrunks,
-		KeyBranchPattern,
-		KeyStackShape,
-		KeySubmitFooter,
-		KeySubmitDraft,
-		KeyGitHubStack,
-		KeySubmitWeb,
-		KeySubmitLabels,
-		KeySubmitReviewers,
-		KeySubmitAssignees,
-		KeyUndoDepth,
-		KeyWorktreeBasePath,
-		KeyWorktreeAutoClean,
-		KeyMergeMethod,
-		KeyCICommand,
-		KeyCITimeout,
-		KeySplitHunkSelector,
-		KeyApprovedHooks,
-		KeyMaxConcurrency,
-		KeyNavigationWhen,
-		KeyNavigationMarker,
-		KeyNavigationLocation,
-		KeyNavigationShowMerged,
+	// Discover approvals even for phases no longer present in .stackit.yaml.
+	keys, firstErr := c.store.StackitKeys(KeyApprovedHookPrefix)
+	keys = append(keys, KeyApprovedHooks)
+	for _, opt := range Options {
+		if opt.GitKey != "" {
+			keys = append(keys, opt.GitKey)
+		}
 	}
-
-	var firstErr error
 	for _, key := range keys {
 		if err := c.store.Unset(key); err != nil && firstErr == nil {
 			firstErr = err

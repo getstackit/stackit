@@ -380,3 +380,20 @@ func (c *ConfigStore) Exists(key string) bool {
 	val, err := c.Get(key)
 	return err == nil && val != ""
 }
+
+// StackitKeys returns the names of configured stackit.* keys matching prefix.
+// Multi-value keys appear once, regardless of the number of values.
+func (c *ConfigStore) StackitKeys(prefix string) ([]string, error) {
+	snapshot, err := c.stackitSnapshot()
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	for key := range snapshot {
+		if strings.HasPrefix(key, prefix) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return keys, nil
+}

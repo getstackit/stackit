@@ -51,6 +51,9 @@ func TestGenerateConfigTemplate_AllOptionsPresent(t *testing.T) {
 
 	// Verify all config options appear in the template
 	for _, opt := range Options {
+		if opt.YAMLPath == "" {
+			continue
+		}
 		// Extract the last part of the YAML path (the actual key name)
 		parts := strings.Split(opt.YAMLPath, ".")
 		key := parts[len(parts)-1]
@@ -113,7 +116,9 @@ func TestGenerateYAMLExample_IncludesAllSections(t *testing.T) {
 	// Verify all section groups from Options are represented
 	sections := make(map[string]bool)
 	for _, opt := range Options {
-		sections[opt.Section] = true
+		if opt.YAMLPath != "" {
+			sections[opt.Section] = true
+		}
 	}
 
 	for section := range sections {

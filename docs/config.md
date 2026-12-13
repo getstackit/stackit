@@ -5,15 +5,11 @@
 **Key files:**
 - `internal/config/config_git.go` - High-level typed interface (`GitConfig`)
 - `internal/config/keys.go` - Key constants and defaults
-- `internal/config/metadata.go` - Config option metadata registry (for docs/template generation)
+- `internal/config/metadata.go` - Option registry for CLI operations, validation, reset and documentation
 - `internal/config/project_config.go` - Team config (`.stackit.yaml`)
 - `internal/git/config.go` - Low-level git config access (`ConfigStore`)
 
-**Adding a new config key:**
-1. Add constant to `keys.go`: `const KeyFoo = "stackit.foo"`
-2. Add entry to `metadata.go`: `Options` registry (for template/docs generation)
-3. Add getter/setter to `config_git.go`
-4. If interface method needed, add to `interface.go`
+See [Adding New Configuration](#adding-new-configuration) for the registry pattern.
 
 **Priority:** Personal git config > `.stackit.yaml` > defaults
 
@@ -50,33 +46,9 @@ git config --local --add stackit.trunks develop
 
 ### Configuration Keys
 
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| `stackit.trunk` | string | `main` | Primary trunk branch |
-| `stackit.trunks` | string[] | `[]` | Additional trunk branches |
-| `stackit.branch.pattern` | string | `{username}/{date}/{message}` | Branch naming template (placeholders: `{username}`, `{date}`, `{message}`, `{scope}`) |
-| `stackit.stack.shape` | string | `tree` | Stack topology (`tree` or `linear`; linear prevents forks below non-trunk branches) |
-| `stackit.submit.footer` | bool | `true` | Include PR footer in descriptions |
-| `stackit.submit.draft` | bool | `false` | Create PRs as drafts by default |
-| `stackit.github.stack` | bool | `false` | Sync native Stack metadata for eligible linear PR chains |
-| `stackit.submit.web` | string | `never` | When to open PRs in browser (always/created/never) |
-| `stackit.submit.labels` | string[] | `[]` | Default labels for PRs |
-| `stackit.submit.reviewers` | string[] | `[]` | Default reviewers for PRs |
-| `stackit.submit.assignees` | string[] | `[]` | Default assignees for PRs |
-| `stackit.undo.depth` | int | `10` | Max undo snapshots to retain |
-| `stackit.undo.enabled` | bool | `true` | Take undo snapshots before mutations (set `false` to eliminate snapshot overhead for users who never run `stackit undo`) |
-| `stackit.worktree.basePath` | string | `""` | Base directory for worktrees |
-| `stackit.worktree.autoClean` | bool | `true` | Auto-remove clean, empty managed worktrees during sync |
-| `stackit.merge.method` | string | `""` | Merge strategy (squash/merge/rebase) |
-| `stackit.ci.command` | string | `""` | CI validation command |
-| `stackit.ci.timeout` | int | `600` | CI command timeout in seconds |
-| `stackit.split.hunkSelector` | string | `tui` | Hunk selector mode (tui/git) |
-| `stackit.maxConcurrency` | int | `0` | Max concurrent operations (0 = auto) |
-| `stackit.navigation.when` | string | `multiple` | When to show the PR navigation footer (always/never/multiple) |
-| `stackit.navigation.location` | string | `body` | Where to render navigation (body/comment/none) |
-| `stackit.navigation.marker` | string | `👈` | Marker for the current branch in the navigation footer |
-| `stackit.navigation.showMerged` | bool | `true` | Include merged branches in the navigation footer |
-| `stackit.hooks.approvedPostWorktreeCreate` | string[] | `[]` | Approved post-worktree hooks |
+The [configuration reference](https://getstackit.github.io/stackit/cli/config/)
+lists the Git key, YAML path, type, default and allowed values for each option.
+Generate it from the current checkout with `go run ./apps/cli docs config`.
 
 ### Code Location
 
@@ -226,35 +198,11 @@ hooks:
 
 ### Configuration Options
 
-The table below shows all options available in `.stackit.yaml`. The "Team Fallback" column indicates whether the setting is read from `.stackit.yaml` when not set in personal git config.
-
-| Option | Type | Default | Description | Team Fallback |
-|--------|------|---------|-------------|---------------|
-| `trunk` | string | `main` | Primary trunk branch | Yes |
-| `trunks` | string[] | `[]` | Additional trunk branches (merged with git config) | Yes (additive) |
-| `branch.pattern` | string | `{username}/{date}/{message}` | Branch naming template (placeholders: `{username}`, `{date}`, `{message}`, `{scope}`) | Yes |
-| `stack.shape` | string | `tree` | Stack topology (`tree` or `linear`; linear prevents forks below non-trunk branches) | Yes |
-| `submit.footer` | bool | `true` | Include PR footer | Yes |
-| `submit.draft` | bool | `false` | Create PRs as drafts by default | Yes |
-| `github.stack` | bool | `false` | Sync native Stack metadata for eligible linear PR chains | Yes |
-| `submit.web` | string | `never` | Open PRs in browser (always/created/never) | Yes |
-| `submit.labels` | string[] | `[]` | Default labels for PRs | Yes (additive) |
-| `submit.reviewers` | string[] | `[]` | Default reviewers for PRs | Yes (additive) |
-| `submit.assignees` | string[] | `[]` | Default assignees for PRs | Yes (additive) |
-| `merge.method` | string | `""` | Merge strategy (squash/merge/rebase) | Yes |
-| `ci.command` | string | `""` | CI validation command | Yes |
-| `ci.timeout` | int | `600` | CI timeout in seconds | Yes |
-| `undo.depth` | int | `10` | Max undo snapshots to retain | Yes |
-| `undo.enabled` | bool | `true` | Take undo snapshots before mutations | Yes |
-| `worktree.basePath` | string | `""` | Base directory for worktrees | Yes |
-| `worktree.autoClean` | bool | `true` | Auto-remove clean, empty managed worktrees during sync | Yes |
-| `split.hunkSelector` | string | `tui` | Hunk selector mode (tui/git) | Yes |
-| `maxConcurrency` | int | `0` | Max concurrent operations (0 = auto) | Yes |
-| `navigation.when` | string | `multiple` | When to show the PR navigation footer (always/never/multiple) | Yes |
-| `navigation.location` | string | `body` | Where to render navigation (body/comment/none) | Yes |
-| `navigation.marker` | string | `👈` | Marker for the current branch in the navigation footer | Yes |
-| `navigation.showMerged` | bool | `true` | Include merged branches in the navigation footer | Yes |
-| `hooks.<phase>` | string[] | `[]` | Lifecycle hook commands per phase (e.g. `pre-modify`, `post-submit`, `post-worktree-create`); see `docs/hooks.md` | No (requires approval) |
+Run `stackit docs yaml-example` to print the complete example generated from
+the registry. Personal and project lists are combined with duplicates removed.
+Hook commands are project settings with separate [local approvals](#hook-approval-system).
+For `ci.timeout` and `undo.depth`, zero in YAML means omitted. An explicit
+`maxConcurrency: 0` selects automatic concurrency.
 
 ### Layered Configuration Example
 
@@ -469,159 +417,38 @@ stackit config reset
 
 ## Adding New Configuration
 
-Adding a new config key requires updates to multiple files. The pattern differs based on the value type.
-
-### Checklist
-
-1. **`internal/config/keys.go`**
-   - Add key constant: `const KeyMyNewSetting = "stackit.my.newSetting"`
-   - Add default constant: `const DefaultMyNewSetting = "value"`
-   - For enum types, add validation slice: `var ValidMyNewSetting = []string{"opt1", "opt2"}`
-
-2. **`internal/config/metadata.go`** (for template/docs generation)
-   - Add entry to `Options` slice with YAMLPath, GitKey, Description, Default, Section
-   - Run `go test ./internal/config -run TestGenerateConfigTemplate_Golden -update` to update template
-   - Verify `TestOptionsCoversAllKeys` passes (ensures all keys are documented)
-
-3. **`internal/config/config_git.go`**
-   - Add getter method with layered fallback (personal > team > default)
-   - Add setter method with validation
-   - Add `Unset*` method to remove personal override
-   - Add key to `ResetAllPersonal()` slice
-
-4. **`internal/config/project_config.go`** (for team config support)
-   - Add field to appropriate config struct (e.g., `SubmitConfig`)
-   - Add `Has*` method to check if set
-   - Add `Get*` method for pointer types (bool)
-   - Add validation in `Validate()` if needed
-
-5. **`internal/cli/config.go`** (for CLI support)
-   - Add key constant (e.g., `keyMyNewSetting = "my.newSetting"`)
-   - Add case in `newConfigGetCmd()` switch
-   - Add case in `newConfigSetCmd()` switch
-   - Add case in `newConfigUnsetCmd()` switch
-   - Add entry in `showConfigWithSources()`
-
-### Patterns by Type
-
-**Boolean config:**
-```go
-// keys.go
-const KeyMyBool = "stackit.my.bool"
-const DefaultMyBool = false
-
-// config_git.go
-func (c *GitConfig) MyBool() bool {
-    if c.store.Exists(KeyMyBool) {
-        return c.store.GetBoolWithDefault(KeyMyBool, DefaultMyBool)
-    }
-    if c.project != nil && c.project.HasMyBool() {
-        return c.project.GetMyBool()
-    }
-    return DefaultMyBool
-}
-
-// project_config.go - use pointer to distinguish unset from false
-type MyConfig struct {
-    MyBool *bool `yaml:"myBool,omitempty"`
-}
-func (c *ProjectConfig) HasMyBool() bool { return c.My.MyBool != nil }
-func (c *ProjectConfig) GetMyBool() bool { return *c.My.MyBool }
-```
-
-**String enum config:**
-```go
-// keys.go
-const KeyMyEnum = "stackit.my.enum"
-const DefaultMyEnum = "option1"
-var ValidMyEnum = []string{"option1", "option2", "option3"}
-
-// config_git.go
-func (c *GitConfig) MyEnum() string {
-    val, _ := c.store.Get(KeyMyEnum)
-    if val != "" {
-        if !slices.Contains(ValidMyEnum, val) {
-            return DefaultMyEnum
-        }
-        return val
-    }
-    if c.project != nil && c.project.HasMyEnum() {
-        return c.project.My.Enum
-    }
-    return DefaultMyEnum
-}
-
-func (c *GitConfig) SetMyEnum(val string) error {
-    if !slices.Contains(ValidMyEnum, val) {
-        return fmt.Errorf("invalid value: %s (must be one of: %s)", val, strings.Join(ValidMyEnum, ", "))
-    }
-    return c.store.Set(KeyMyEnum, val)
-}
-```
-
-**Multi-value (array) config:**
-```go
-// keys.go
-const KeyMyList = "stackit.my.list"
-
-// config_git.go - arrays are merged from git config and project config
-func (c *GitConfig) MyList() []string {
-    items := []string{}
-    gitItems, _ := c.store.GetAll(KeyMyList)
-    for _, item := range gitItems {
-        if !slices.Contains(items, item) {
-            items = append(items, item)
-        }
-    }
-    if c.project != nil && c.project.HasMyList() {
-        for _, item := range c.project.My.List {
-            if !slices.Contains(items, item) {
-                items = append(items, item)
-            }
-        }
-    }
-    return items
-}
-
-func (c *GitConfig) AddMyListItem(item string) error {
-    return c.store.Add(KeyMyList, item)
-}
-
-// cli/config.go - use .add and .clear suffixes for multi-value keys
-const (
-    keyMyList      = "my.list"
-    keyMyListAdd   = "my.list.add"
-    keyMyListClear = "my.list.clear"
-)
-```
-
-### CLI Config Pattern
-
-For each key in `internal/cli/config.go`:
+Register the option in `internal/config/metadata.go`. For example, the
+`undo.enabled` entry connects the CLI to the same methods used by Go callers.
 
 ```go
-// Get command
-case keyMyNewSetting:
-    _, _ = fmt.Fprintln(cmd.OutOrStdout(), cfg.MyNewSetting())
-
-// Set command
-case keyMyNewSetting:
-    if err := cfg.SetMyNewSetting(value); err != nil {
-        return fmt.Errorf("failed to set %s: %w", keyMyNewSetting, err)
-    }
-    splog.Info("Set %s to: %s", keyMyNewSetting, value)
-
-// Unset command
-case keyMyNewSetting:
-    if err := cfg.UnsetMyNewSetting(); err != nil {
-        return fmt.Errorf("failed to unset %s: %w", keyMyNewSetting, err)
-    }
-    splog.Info("Unset %s (now using: %s)", keyMyNewSetting, cfg.MyNewSetting())
-
-// Show command - determine source
-source := getStringSource(config.KeyMyNewSetting, projectCfg != nil && projectCfg.HasMyNewSetting())
-formatLine("my.newSetting", cfg.MyNewSetting(), source)
+{
+    YAMLPath: YAMLPathUndoEnabled,
+    Binding: boolSetting((*GitConfig).UndoEnabled, (*GitConfig).SetUndoEnabled,
+        func(p *ProjectConfig) *bool { return p.Undo.Enabled }),
+    GitKey:      KeyUndoEnabled,
+    Description: "Take snapshots before mutations (set false to skip undo overhead)",
+    Default:     DefaultUndoEnabled,
+    Section:     SectionUndo,
+},
 ```
+
+- Define the storage constants and default in `keys.go`. The CLI key comes
+  from the Git key without `stackit.`. Every registered personal key is
+  cleared by `config reset`. Leave the Git key empty for project-only commands.
+- Use `stringSetting`, `boolSetting`, or `intSetting` with the typed
+  `GitConfig` getter and validating setter. For an enum, share the setter's
+  allowed values via `ValidValues`. For integers, set `Min`. Project validation
+  reads both rules from the registry.
+- Add the YAML field to `ProjectConfig` and return it from the binding.
+  Use pointers when an explicit false or zero differs from omission.
+  The getter resolves personal, team and default values in that order.
+- For additive lists, `listSetting` reads the merged list. Keep operations
+  like `.add`, `.remove` and `.clear` in the CLI where their semantics differ.
+  Use `CLIExample` to show one argument when the YAML template differs.
+- Run `go test ./internal/config -run TestGenerateConfigTemplate_Golden -update`
+  and inspect the template diff. Then run `go test ./internal/config ./internal/cli`.
+  Tests compare the registry with the Git constants and YAML fields and exercise
+  personal overrides through the CLI.
 
 ### Using a Config Value in an Action
 

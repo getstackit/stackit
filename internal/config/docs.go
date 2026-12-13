@@ -59,71 +59,69 @@ func GenerateConfigDocs() string {
 }
 
 func writeOptionDocs(sb *strings.Builder, opt *Option) {
-	fmt.Fprintf(sb, "### %s\n\n", opt.YAMLPath)
+	key := opt.CLIKey()
+	title := opt.YAMLPath
+	if title == "" {
+		title = key
+	}
+	fmt.Fprintf(sb, "### %s\n\n", title)
 	fmt.Fprintf(sb, "%s\n\n", opt.Description)
-
-	// Add comment as additional info if present
 	if opt.Comment != "" {
-		fmt.Fprintf(sb, "**%s**\n\n", opt.Comment)
+		fmt.Fprintf(sb, "%s\n\n", opt.Comment)
 	}
 
-	// Default value
-	if opt.Default != nil {
-		fmt.Fprintf(sb, "**Default**: `%v`\n\n", opt.Default)
-	} else if opt.Example != "" {
-		sb.WriteString("**Default**: (not set)\n\n")
+	fmt.Fprintf(sb, "- **Type** `%s`\n", opt.Type)
+	if opt.GitKey != "" {
+		fmt.Fprintf(sb, "- **Git key** `%s`\n", opt.GitKey)
 	}
-
-	// Valid values for enums
+	if opt.YAMLPath != "" {
+		fmt.Fprintf(sb, "- **Project path** `%s`\n", opt.YAMLPath)
+	}
+	if opt.Default == nil || opt.Default == "" {
+		sb.WriteString("- **Default** (not set)\n")
+	} else {
+		fmt.Fprintf(sb, "- **Default** `%v`\n", opt.Default)
+	}
+	if opt.Type == Int {
+		fmt.Fprintf(sb, "- **Minimum** `%d`\n", opt.Min)
+	}
 	if len(opt.ValidValues) > 0 {
-		sb.WriteString("**Options**: ")
-		quoted := make([]string, len(opt.ValidValues))
-		for i, v := range opt.ValidValues {
-			quoted[i] = "`" + v + "`"
-		}
-		sb.WriteString(strings.Join(quoted, ", "))
-		sb.WriteString("\n\n")
+		fmt.Fprintf(sb, "- **Options** `%s`\n", strings.Join(opt.ValidValues, "`, `"))
+	}
+	sb.WriteString("\n")
+	if key == "" {
+		return
 	}
 
-	// Example usage
-	cliKey := opt.YAMLPath
-	exampleValue := formatDocExampleValue(opt)
-	if exampleValue != "" {
-		sb.WriteString("**Example**:\n\n")
-		sb.WriteString("```bash\n")
-		fmt.Fprintf(sb, "stackit config set %s %s\n", cliKey, exampleValue)
-		sb.WriteString("```\n\n")
+	if opt.Type == StringList {
+		sb.WriteString("Personal and team entries are combined. Duplicate entries appear once.\n\n")
+		key += ".add"
+	}
+	if example := formatDocExampleValue(opt); example != "" {
+		fmt.Fprintf(sb, "```bash\nstackit config set %s %s\n```\n\n", key, example)
 	}
 }
 
 func formatDocExampleValue(opt *Option) string {
-	// Use example if provided
-	if opt.Example != "" {
-		if strings.ContainsAny(opt.Example, " {}") {
-			return "\"" + opt.Example + "\""
+	value := opt.CLIExample
+	if value == "" {
+		value = opt.Example
+		if opt.Type == StringList {
+			value, _, _ = strings.Cut(value, ",")
 		}
-		return opt.Example
 	}
-
-	// Use a sensible example based on type
-	if opt.Default != nil {
+	if value == "" {
 		switch v := opt.Default.(type) {
 		case bool:
-			// Show opposite of default as example
 			return strconv.FormatBool(!v)
 		case int:
 			return strconv.Itoa(v)
 		case string:
-			if v != "" {
-				return v
-			}
+			value = v
 		}
 	}
-
-	// For enums, use first valid value
-	if len(opt.ValidValues) > 0 {
-		return opt.ValidValues[0]
+	if strings.ContainsAny(value, " {}") {
+		return strconv.Quote(value)
 	}
-
-	return ""
+	return value
 }

@@ -3,89 +3,67 @@ package cli
 import (
 	"fmt"
 	"io"
+	"iter"
 	"strings"
 
 	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/output"
+	"github.com/getstackit/stackit/internal/tui/style"
 )
 
-// printConfigList prints all configuration values in a formatted way
-func printConfigList(repoRoot string, writer io.Writer) error {
-	out := output.NewConsoleOutput(writer, false)
+// Both overviews use the same keys, order and empty-value policy. Only show
+// needs the extra Git lookups to attribute merged values to their sources.
+func configValues(cfg *config.GitConfig) iter.Seq2[config.Option, string] {
+	return func(yield func(config.Option, string) bool) {
+		for _, opt := range config.Options {
+			if opt.CLIKey() == "" {
+				continue
+			}
+			value := opt.Value(cfg)
+			if opt.OmitEmpty && value == "" {
+				continue
+			}
+			if !yield(opt, displayConfigValue(value)) {
+				return
+			}
+		}
+	}
+}
 
+func printConfigList(repoRoot string, writer io.Writer) error {
 	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
-
-	// Get trunk
-	trunk := cfg.Trunk()
-
-	// Get all trunks
-	trunks := cfg.AllTrunks()
-
-	// Get branch name pattern
-	branchPattern := cfg.BranchNamePattern()
-
-	// Get submit.footer
-	submitFooter := cfg.SubmitFooter()
-	githubStack := cfg.GitHubStack()
-
-	// Get merge.method
-	mergeMethod := cfg.MergeMethod()
-	if mergeMethod == "" {
-		mergeMethod = valueNotSet
-	}
-
-	// Format and print
+	out := output.NewConsoleOutput(writer, false)
 	var lines []string
-	lines = append(lines, fmt.Sprintf("%s: %s", output.Cyan("trunk"), trunk))
-
-	if len(trunks) > 1 {
-		additionalTrunks := []string{}
-		for _, t := range trunks {
-			if t != trunk {
-				additionalTrunks = append(additionalTrunks, t)
-			}
-		}
-		if len(additionalTrunks) > 0 {
-			lines = append(lines, fmt.Sprintf("%s: %s", output.Cyan("trunks"), strings.Join(additionalTrunks, ", ")))
-		}
+	for opt, value := range configValues(cfg) {
+		lines = append(lines, fmt.Sprintf("%s: %s", output.Cyan(opt.CLIKey()), value))
 	}
-
-	lines = append(lines, fmt.Sprintf("%s: %s", output.Cyan("branch.pattern"), branchPattern))
-	lines = append(lines, fmt.Sprintf("%s: %v", output.Cyan("submit.footer"), submitFooter))
-	lines = append(lines, fmt.Sprintf("%s: %v", output.Cyan("github.stack"), githubStack))
-	lines = append(lines, fmt.Sprintf("%s: %s", output.Cyan("merge.method"), mergeMethod))
-
-	// CI settings
-	ciCommand := cfg.CICommand()
-	if ciCommand == "" {
-		ciCommand = valueNotSet
-	}
-	lines = append(lines, fmt.Sprintf("%s: %s", output.Cyan("ci.command"), ciCommand))
-	lines = append(lines, fmt.Sprintf("%s: %d", output.Cyan("ci.timeout"), cfg.CITimeout()))
-
-	// Undo settings
-	lines = append(lines, fmt.Sprintf("%s: %d", output.Cyan("undo.depth"), cfg.UndoStackDepth()))
-	lines = append(lines, fmt.Sprintf("%s: %v", output.Cyan("undo.enabled"), cfg.UndoEnabled()))
-
-	// Worktree settings
-	worktreeBasePath := cfg.WorktreeBasePath()
-	if worktreeBasePath == "" {
-		worktreeBasePath = valueNotSet
-	}
-	lines = append(lines, fmt.Sprintf("%s: %s", output.Cyan("worktree.basePath"), worktreeBasePath))
-	lines = append(lines, fmt.Sprintf("%s: %v", output.Cyan("worktree.autoClean"), cfg.WorktreeAutoClean()))
-
-	// Split settings
-	lines = append(lines, fmt.Sprintf("%s: %s", output.Cyan("split.hunkSelector"), cfg.SplitHunkSelector()))
-
-	// Concurrency settings
-	lines = append(lines, fmt.Sprintf("%s: %d", output.Cyan("maxConcurrency"), cfg.MaxConcurrency()))
-
 	out.Print(strings.Join(lines, "\n"))
 	out.Newline()
-
 	return nil
+}
+
+func showConfigWithSources(cfg *config.GitConfig, w io.Writer) {
+	formatLine := func(key, value, source string) {
+		sourceColor := style.ColorDim(fmt.Sprintf("(%s)", source))
+		_, _ = fmt.Fprintf(w, "  %-20s = %-30s %s\n", key, value, sourceColor)
+	}
+
+	_, _ = fmt.Fprintln(w, "Configuration values with sources:")
+	_, _ = fmt.Fprintln(w)
+	for opt, value := range configValues(cfg) {
+		formatLine(opt.CLIKey(), value, opt.Source(cfg))
+	}
+
+	// Approvals are personal state, independent of the project's hook commands.
+	approved := cfg.ApprovedHooks(config.PhasePostWorktreeCreate)
+	if len(approved) > 0 {
+		formatLine("hooks.approved", strings.Join(approved, ", "), "personal")
+	} else {
+		formatLine("hooks.approved", valueNotSet, "default")
+	}
+	_, _ = fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(w, "Sources: personal = .git/config, team = .stackit.yaml, default = built-in")
 }

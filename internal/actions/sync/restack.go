@@ -1,85 +1,69 @@
 package sync
 
 import (
+	"cmp"
 	"context"
+	"maps"
+	"slices"
 	"time"
-
-	"github.com/getstackit/stackit/internal/xslices"
 
 	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/rerere"
 )
 
-// restackBranches restacks branches after sync operations through the shared
-// restack pipeline, folding its outcome into the sync summary.
-// When restackScope is non-nil, only those branches are restacked (skipping current-branch expansion).
-// When expandScope is true, expands to the full current stack (used when --restack is explicitly passed).
-func restackBranches(ctx context.Context, deps Deps, branchesToRestack []string, restackScope []string, expandScope bool, dirtyAnchors dirtyAnchorSet, blockedDeletions []string, handler Handler, summary *Summary) (actions.RestackOutcome, error) {
-	eng := deps.Engine
-
-	if restackScope != nil {
-		// Scoped restack: use only the explicitly provided branches
-		branchesToRestack = append(branchesToRestack, restackScope...)
-	} else if expandScope {
-		// Explicit --restack: expand from current branch position to full stack
-		graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-
-		currentBranch := eng.CurrentBranch(ctx)
-		if currentBranch != nil {
-			if currentBranch.IsTracked() {
-				// Get full stack (up to trunk)
-				stack := graph.Range(*currentBranch, engine.StackRange{
-					RecursiveParents:  true,
-					IncludeCurrent:    true,
-					RecursiveChildren: true,
-				})
-				// Add branches to restack list
-				for _, b := range stack {
-					branchesToRestack = append(branchesToRestack, b.Name())
-				}
-			} else if currentBranch.IsTrunk() {
-				// If on trunk, restack all branches
-				stack := graph.Range(*currentBranch, engine.StackRange{
-					RecursiveChildren: true,
-				})
-				for _, b := range stack {
-					branchesToRestack = append(branchesToRestack, b.Name())
-				}
+// restackCandidates uses the surviving topology for both preview and execution.
+// A retained checkout blocks its entire subtree, even under an explicit scope.
+func restackCandidates(s *engine.StackSnapshot, opts Options, dirty dirtyAnchorSet, cleanup *actions.CleanBranchesResult) []string {
+	if opts.NoRestack {
+		return nil
+	}
+	blocked := map[string]bool{}
+	for _, root := range cleanup.BlockedDeletions {
+		if !blocked[root] {
+			for _, name := range s.Subtree(root) {
+				blocked[name] = true
 			}
 		}
 	}
-	// When expandScope is false and restackScope is nil, only restack
-	// branches already in branchesToRestack (reparented branches from sync)
-
-	// Restack independently looks past merged parents. Do not let an explicit
-	// --restack or scoped sync bypass a parent that cleanup had to retain.
-	blocked := make(map[string]bool)
-	for _, name := range blockedDeletions {
-		if blocked[name] {
-			continue
-		}
-		graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-		for _, branch := range graph.Range(eng.GetBranch(name), engine.StackRange{IncludeCurrent: true, RecursiveChildren: true}) {
-			blocked[branch.Name()] = true
+	selected := map[string]int{}
+	add := func(name string) {
+		b, ok := s.Branch(name)
+		if ok && b.Parent != "" && !blocked[name] && !dirty[s.StackRoot(name)] {
+			selected[name] = b.Depth
 		}
 	}
-
-	// Remove duplicates and filter out non-existent/untracked branches and dirty stacks
-	uniqueBranches := engine.NewBranchesBuilder(len(branchesToRestack))
-	for _, branchName := range xslices.Unique(branchesToRestack) {
-		if blocked[branchName] || dirtyAnchors.includes(eng, branchName) {
-			continue
-		}
-		// Only include branches that exist, are tracked, and are not trunks
-		if branch := eng.GetBranch(branchName); branch.IsTracked() && !branch.IsTrunk() {
-			uniqueBranches.Add(branch)
+	for _, name := range cleanup.BranchesWithNewParents {
+		for _, child := range s.Subtree(name) {
+			add(child)
 		}
 	}
+	switch {
+	case opts.RestackScope != nil:
+		for _, name := range opts.RestackScope {
+			add(name)
+		}
+	case opts.Restack && (opts.AllStacks || s.CurrentBranch() == s.TrunkName()):
+		for _, name := range s.Subtree(s.TrunkName()) {
+			add(name)
+		}
+	case opts.Restack:
+		current, ok := s.Branch(s.CurrentBranch())
+		if ok && current.Parent != "" {
+			for _, name := range s.Subtree(current.Name) {
+				add(name)
+			}
+			for parent, exists := s.Branch(current.Parent); exists && parent.Parent != ""; parent, exists = s.Branch(parent.Parent) {
+				add(parent.Name)
+			}
+		}
+	}
+	return slices.SortedFunc(maps.Keys(selected), func(a, b string) int {
+		return cmp.Or(cmp.Compare(selected[a], selected[b]), cmp.Compare(a, b))
+	})
+}
 
-	// Sort branches topologically (parents before children) for correct restack order
-	sortedBranches := eng.SortBranchesTopologically(ctx, uniqueBranches.Build())
-
+func restackBranches(ctx context.Context, deps Deps, sortedBranches engine.Branches, handler Handler, summary *Summary) (actions.RestackOutcome, error) {
 	if len(sortedBranches) == 0 {
 		return actions.RestackOutcome{}, nil
 	}

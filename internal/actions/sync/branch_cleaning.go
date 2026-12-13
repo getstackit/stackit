@@ -22,32 +22,11 @@ func cleanBranches(ctx context.Context, deps Deps, opts *Options, dirtyAnchors d
 		handler.EmitEvent(Event{Phase: PhaseClean, Type: EventStarted})
 	}
 
-	// Get current branch name for worktree detection
-	currentBranchName := ""
-	if currentBranch := deps.Engine.CurrentBranch(ctx); currentBranch != nil {
-		currentBranchName = currentBranch.Name()
-	}
-
 	cleanStart := time.Now()
-
-	// Phase 1: Plan which branches to delete
-	plan, err := actions.PlanBranchDeletions(ctx, deps.Cleanup, actions.CleanBranchesOptions{
-		Force:             opts.Force,
-		InManagedWorktree: deps.Here.InManagedWorktree,
-		CurrentBranch:     currentBranchName,
-		RemoteStatuses:    remoteStatuses,
-	})
+	plan, err := planCleanup(ctx, deps, opts, dirtyAnchors, remoteStatuses)
 	if err != nil {
 		return nil, err
 	}
-
-	// Filter out branches in dirty stacks - don't delete them while worktree has uncommitted changes
-	for name := range plan.BranchesToDelete {
-		if dirtyAnchors.includes(deps.Engine, name) {
-			delete(plan.BranchesToDelete, name)
-		}
-	}
-
 	// Log each branch and its deletion reason
 	if len(plan.BranchesToDelete) > 0 {
 		// Sort branch names for consistent logging
@@ -67,10 +46,7 @@ func cleanBranches(ctx context.Context, deps Deps, opts *Options, dirtyAnchors d
 	// Always pass an explicit filter to ExecuteBranchDeletions so any upstream
 	// filtering (e.g. dirty stack exclusions) is enforced in both interactive
 	// and non-interactive flows.
-	branchesToDelete := make(map[string]bool, len(plan.BranchesToDelete))
-	for name := range plan.BranchesToDelete {
-		branchesToDelete[name] = true
-	}
+	branchesToDelete := automaticDeletions(plan)
 	if handler.IsInteractive() && len(plan.BranchesToDelete) > 0 {
 		// Auto-confirm utility branches (e.g., consolidated merge branches)
 		// These don't need user confirmation since their PRs are already closed/merged
@@ -96,11 +72,6 @@ func cleanBranches(ctx context.Context, deps Deps, opts *Options, dirtyAnchors d
 				return nil, err
 			}
 			maps.Copy(branchesToDelete, confirmed)
-		}
-	} else if len(plan.UnpushedBranches) > 0 {
-		// Non-interactive: skip unpushed branches by default
-		for name := range plan.UnpushedBranches {
-			delete(branchesToDelete, name)
 		}
 	}
 
@@ -166,4 +137,43 @@ func cleanBranches(ctx context.Context, deps Deps, opts *Options, dirtyAnchors d
 	}
 
 	return result, nil
+}
+
+func planCleanup(ctx context.Context, deps Deps, opts *Options, dirtyAnchors dirtyAnchorSet, remoteStatuses engine.BranchRemoteStatuses) (*actions.BranchDeletionPlan, error) {
+	// Get current branch name for worktree detection
+	currentBranchName := ""
+	if currentBranch := deps.Engine.CurrentBranch(ctx); currentBranch != nil {
+		currentBranchName = currentBranch.Name()
+	}
+
+	// Phase 1: Plan which branches to delete
+	plan, err := actions.PlanBranchDeletions(ctx, deps.Cleanup, actions.CleanBranchesOptions{
+		Force:             opts.Force,
+		InManagedWorktree: deps.Here.InManagedWorktree,
+		CurrentBranch:     currentBranchName,
+		RemoteStatuses:    remoteStatuses,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Filter out branches in dirty stacks - don't delete them while worktree has uncommitted changes
+	for name := range plan.BranchesToDelete {
+		if dirtyAnchors.includes(deps.Engine, name) {
+			delete(plan.BranchesToDelete, name)
+		}
+	}
+
+	return plan, nil
+}
+
+// A preview assumes no interactive approval to discard unpushed work.
+func automaticDeletions(plan *actions.BranchDeletionPlan) map[string]bool {
+	selected := make(map[string]bool, len(plan.BranchesToDelete))
+	for name := range plan.BranchesToDelete {
+		if !plan.UnpushedBranches[name] {
+			selected[name] = true
+		}
+	}
+	return selected
 }

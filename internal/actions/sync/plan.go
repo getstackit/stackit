@@ -5,29 +5,11 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/getstackit/stackit/internal/git"
-
 	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/internal/output"
 )
-
-// PlanRequest configures a dry-run sync plan.
-type PlanRequest struct {
-	// Restack previews restacking of every out-of-date tracked branch, as
-	// `sync --restack` would.
-	Restack bool
-}
-
-// PlanEngine is the read-only engine surface PlanDryRun needs.
-type PlanEngine interface {
-	actions.ManagedWorktreeSource
-	Trunk() engine.Branch
-	AllBranches() engine.Branches
-	ReadBranchRemoteStatuses(ctx context.Context, branches engine.Branches) engine.BranchRemoteStatuses
-	ReadBranchStatuses(ctx context.Context, branches engine.Branches) engine.BranchStatuses
-	GetDeletionStatuses(ctx context.Context, branchNames []string) (engine.DeletionStatuses, error)
-	GetStackRootForBranch(branch engine.Branch) string
-}
 
 // DryRunPlan is the read-only snapshot of what a sync WOULD do, built from the
 // current (remote-aware) state. It carries enough detail to render a preview
@@ -42,8 +24,10 @@ type DryRunPlan struct {
 	Restack           []DryRunRestackItem // branches that would be restacked
 	RestackStacks     []string            // deduped stack roots covering the restack set (JSON only)
 	SkippedStacks     []string            // dirty-worktree anchors whose stacks are skipped
-	RestackRequested  bool                // whether --restack was requested
-	TrunkStateUnknown bool                // trunk's remote relationship could not be resolved
+	RestackRequested  bool
+	AllStacks         bool
+	NoRestack         bool
+	TrunkStateUnknown bool // trunk's remote relationship could not be resolved
 }
 
 // DryRunCleanItem is a branch a sync would delete, with the reason.
@@ -89,12 +73,12 @@ func (p DryRunPlan) Result() DryRunResult {
 //
 // ctx should be the bounded remote-operation context so every remote-status and
 // deletion read shares one deadline.
-func PlanDryRun(ctx context.Context, eng PlanEngine, req PlanRequest) DryRunPlan {
-	plan := DryRunPlan{RestackRequested: req.Restack}
-
-	// Check if trunk needs to be pulled from remote
+func PlanDryRun(ctx context.Context, deps Deps, opts Options) (DryRunPlan, error) {
+	plan := DryRunPlan{RestackRequested: opts.Restack, AllStacks: opts.AllStacks, NoRestack: opts.NoRestack}
+	eng := deps.Engine
+	remote := eng.ReadBranchRemoteStatuses(ctx, eng.AllBranches())
 	trunk := eng.Trunk()
-	remoteStatus := eng.ReadBranchRemoteStatuses(ctx, engine.BranchesOf(trunk)).ForBranch(trunk)
+	remoteStatus := remote.ForBranch(trunk)
 	switch {
 	case remoteStatus.Unknown():
 		// Report the uncertainty rather than the absence of work: the remote
@@ -106,61 +90,72 @@ func PlanDryRun(ctx context.Context, eng PlanEngine, req PlanRequest) DryRunPlan
 		plan.PullRevision = git.ShortRevision(remoteStatus.RemoteSha, 0)
 	}
 
-	// Collect candidate branches for deletion and restack checks
-	allBranches := eng.AllBranches()
-	var candidateNames []string
-	restackRootSet := make(map[string]struct{})
-
-	// Resolve up-to-date status for every branch in one batched parent-revision
-	// read instead of a per-branch IsBranchUpToDate() inside the loop (each of
-	// which would shell a separate `git rev-parse` for the parent).
-	var statuses engine.BranchStatuses
-	if req.Restack {
-		statuses = eng.ReadBranchStatuses(ctx, allBranches)
-	}
-
-	for _, branch := range allBranches {
-		if branch.IsTrunk() || !branch.IsTracked() {
-			continue
-		}
-		candidateNames = append(candidateNames, branch.Name())
-
-		if req.Restack && !statuses.IsUpToDate(branch) {
-			plan.Restack = append(plan.Restack, DryRunRestackItem{
-				Branch: branch.Name(),
-				Parent: branch.ParentOrTrunk(),
-			})
-			if root := eng.GetStackRootForBranch(branch); root != "" {
-				restackRootSet[root] = struct{}{}
-			}
-		}
-	}
-
-	// Sort and dedupe restack roots for the current dry-run snapshot. Recompute after
-	// running sync before using these roots for a follow-up `restack --stacks`, since
-	// cleanup and reparenting can change which roots need work.
-	if len(restackRootSet) > 0 {
-		roots := slices.Sorted(maps.Keys(restackRootSet))
-		plan.RestackStacks = roots
-	}
-
-	// Batch-check deletion status for all candidates
-	if len(candidateNames) > 0 {
-		deletions, err := eng.GetDeletionStatuses(ctx, candidateNames)
-		if err == nil {
-			for _, name := range candidateNames {
-				if status, ok := deletions[name]; ok && status.SafeToDelete {
-					plan.Clean = append(plan.Clean, DryRunCleanItem{Branch: name, Reason: status.Reason})
-				}
-			}
-		}
-	}
-
-	// A failure to list worktrees yields no skips, matching the run.
-	stackHolds, _ := actions.ManagedWorktreeHolds(ctx, eng)
-	for _, hold := range stackHolds {
+	holds, _ := actions.ManagedWorktreeHolds(ctx, eng)
+	dirty := dirtyAnchorSet{}
+	for _, hold := range holds {
+		dirty[hold.StackRoot] = true
 		plan.SkippedStacks = append(plan.SkippedStacks, hold.StackRoot)
 	}
+	// Suppress cleanup diagnostics in the machine-readable response.
+	deps.Cleanup.Out = output.NewNullOutput()
+	deletion, err := planCleanup(ctx, deps, &opts, dirty, remote)
+	if err != nil {
+		return DryRunPlan{}, err
+	}
+	cleanup := actions.PreviewBranchDeletions(ctx, deps.Cleanup, deletion, automaticDeletions(deletion))
+	for _, name := range slices.Sorted(maps.Keys(cleanup.DeletedBranches)) {
+		plan.Clean = append(plan.Clean, DryRunCleanItem{Branch: name, Reason: cleanup.DeletedBranches[name]})
+	}
+	snapshot := afterCleanup(eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical), cleanup)
+	names := restackCandidates(snapshot, opts, dirty, cleanup)
+	statuses := eng.ReadBranchStatuses(ctx, engine.BranchesFromNames(eng, names))
+	roots := map[string]bool{}
+	moving := map[string]bool{snapshot.TrunkName(): plan.PullBranch != ""}
+	for _, name := range cleanup.BranchesWithNewParents {
+		moving[name] = true
+	}
+	for _, name := range names {
+		b, _ := snapshot.Branch(name)
+		if b.LockReason.IsLocked() && b.LockReason != engine.LockReasonDraining {
+			continue
+		}
+		if !moving[name] && !moving[b.Parent] && statuses.IsUpToDateByName(name) {
+			continue
+		}
+		moving[name] = true
+		plan.Restack = append(plan.Restack, DryRunRestackItem{Branch: name, Parent: b.Parent})
+		if root := snapshot.StackRoot(name); root != "" {
+			roots[root] = true
+		}
+	}
+	plan.RestackStacks = slices.Sorted(maps.Keys(roots))
+	return plan, ctx.Err()
+}
 
-	return plan
+// afterCleanup projects only topology. A live sync re-reads the engine after
+// deletion, since prompts, fetches and checkout races can change the selection.
+func afterCleanup(s *engine.StackSnapshot, cleanup *actions.CleanBranchesResult) *engine.StackSnapshot {
+	if len(cleanup.DeletedBranches) == 0 {
+		return s
+	}
+	parents := map[string]string{}
+	for _, m := range cleanup.Reparented {
+		parents[m.Branch] = m.NewParent
+	}
+	current := s.CurrentBranch()
+	var branches []engine.BranchSnapshot
+	for _, name := range s.BranchNames() {
+		if _, deleted := cleanup.DeletedBranches[name]; deleted {
+			if name == current {
+				current = s.TrunkName()
+			}
+			continue
+		}
+		b, _ := s.Branch(name)
+		if parent, ok := parents[name]; ok {
+			b.Parent = parent
+		}
+		branches = append(branches, b)
+	}
+	return engine.NewStackSnapshot(s.TrunkName(), current, branches, engine.SortStrategyAlphabetical)
 }

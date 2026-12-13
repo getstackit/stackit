@@ -22,7 +22,7 @@ When a `jq` snippet is shown, use it only if `jq` is available. If not, run `sta
 3. Preview what sync would do:
 
    ```bash
-   stackit sync --dry-run --json --restack --no-interactive
+   stackit sync --dry-run --json --restack --all-stacks --no-interactive
    ```
 
    Parse `would_clean` (branches to delete), `would_restack`, and
@@ -41,7 +41,7 @@ When a `jq` snippet is shown, use it only if `jq` is available. If not, run `sta
 6. Recompute the restack scope (cleanup/reparenting may have changed roots):
 
    ```bash
-   stackit sync --dry-run --json --restack --no-interactive
+   stackit sync --dry-run --json --restack --all-stacks --no-interactive
    ```
 
    Then restack using the refreshed `would_restack_stacks`:

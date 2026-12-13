@@ -3,6 +3,9 @@ package sync
 import (
 	"testing"
 
+	"github.com/getstackit/stackit/internal/actions"
+	"github.com/getstackit/stackit/internal/engine"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,4 +28,30 @@ func TestDryRunPlanResult(t *testing.T) {
 	require.Equal(t, []string{"feat-api"}, result.WouldRestack)
 	require.Equal(t, []string{"feat-api"}, result.WouldRestackStacks)
 	require.Equal(t, []string{"feat-wip"}, result.SkippedStacks)
+}
+
+func TestRestackCandidatesAfterCleanup(t *testing.T) {
+	t.Parallel()
+	snapshot := engine.NewStackSnapshot("main", "held", []engine.BranchSnapshot{
+		{Name: "main"}, {Name: "merged", Parent: "main"}, {Name: "child", Parent: "merged"},
+		{Name: "leaf", Parent: "child"}, {Name: "held", Parent: "main"}, {Name: "blocked", Parent: "held"},
+		{Name: "dirty", Parent: "main"}, {Name: "work", Parent: "dirty"}, {Name: "other", Parent: "main"},
+	}, engine.SortStrategyAlphabetical)
+	cleanup := &actions.CleanBranchesResult{
+		DeletedBranches:        map[string]string{"merged": "merged"},
+		BranchesWithNewParents: []string{"child"},
+		Reparented:             []actions.ReparentedBranch{{Branch: "child", OldParent: "merged", NewParent: "main"}},
+		BlockedDeletions:       []string{"held"},
+	}
+	projected := afterCleanup(snapshot, cleanup)
+	require.Equal(t, "merged", snapshot.StackRoot("leaf"))
+	require.Equal(t, "child", projected.StackRoot("leaf"))
+	scope := func(opts Options) []string {
+		return restackCandidates(projected, opts, dirtyAnchorSet{"dirty": true}, cleanup)
+	}
+	require.Equal(t, []string{"child", "leaf"}, scope(Options{}))
+	require.Empty(t, scope(Options{NoRestack: true}))
+	require.Equal(t, []string{"child", "leaf"}, scope(Options{Restack: true}))
+	require.Equal(t, []string{"child", "other", "leaf"}, scope(Options{Restack: true, AllStacks: true}))
+	require.Equal(t, []string{"child", "leaf"}, scope(Options{RestackScope: []string{"blocked", "work", "leaf"}}))
 }

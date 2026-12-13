@@ -1,7 +1,10 @@
 package stack_test
 
 import (
+	"encoding/json"
 	"testing"
+
+	"github.com/getstackit/stackit/internal/actions/sync"
 
 	"github.com/stretchr/testify/require"
 
@@ -127,4 +130,28 @@ Error: you have uncommitted changes. Please commit or stash them before syncing
 		require.NoError(t, err, "sync --restack failed: %s", output)
 		require.Contains(t, testhelpers.NormalizeOutput(output), "Restacked branch1")
 	})
+}
+
+func TestSyncPreviewMatchesLiveScope(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewRemoteScenario(t).WithInProcess(true).WithStack(map[string]string{
+		"root": "main", "child": "root", "leaf": "child", "other": "main",
+	})
+	s.Checkout("root").CommitChange("moved", "new root commit").Checkout("other").Rebuild()
+	preview := func(flags ...string) sync.DryRunResult {
+		t.Helper()
+		out, err := s.RunCliAndGetOutput(append([]string{"sync", "--dry-run", "--json", "--restack"}, flags...)...)
+		require.NoError(t, err, out)
+		var result sync.DryRunResult
+		require.NoError(t, json.Unmarshal([]byte(out), &result), out)
+		return result
+	}
+	require.Empty(t, preview().WouldRestack)
+	s.RunCli("sync", "--restack").Rebuild().ExpectBranchNotFixed("child")
+	all := preview("--all-stacks")
+	require.Equal(t, []string{"child", "leaf"}, all.WouldRestack)
+	require.Equal(t, []string{"root"}, all.WouldRestackStacks)
+	s.Rebuild().ExpectBranchNotFixed("child")
+	s.RunCli("sync", "--restack", "--all-stacks").Rebuild().ExpectBranchFixed("child").ExpectBranchFixed("leaf")
+	require.Empty(t, preview("--all-stacks").WouldRestack)
 }

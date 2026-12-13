@@ -38,7 +38,7 @@ func (e *engineImpl) PlanRestack(ctx context.Context, branches Branches) (*Resta
 	// Resolve metadata and revisions for the branches, their tracked ancestors,
 	// and trunk in two batched reads instead of per-branch git calls. Planning
 	// is read-only, so the snapshot stays valid for the whole loop.
-	metaMap, revMap := e.collectRestackData(ctx, branches.Names())
+	metaMap, revMap, _ := e.collectRestackData(ctx, branches.Names())
 	ancestryRanges := make([]git.RevRange, 0, len(branches))
 	remoteRefs := make([]string, 0)
 	for _, branch := range branches {

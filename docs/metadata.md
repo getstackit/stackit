@@ -462,7 +462,10 @@ An existing empty blob retains its SHA and is distinct from a missing ref.
 Higher-level operations use `WithRetry` to rebuild and retry concurrent
 modifications with exponential backoff. `Commit` itself does not retry.
 
-Git can update a branch and its metadata in one ref transaction. The checkout
+Restack replays commits on detached HEAD with Git's automatic ref updates
+disabled. It prepares the metadata blob before `commitRestack` moves the branch
+and metadata together in one conditional ref transaction. A failed blob write
+or rejected transaction leaves both refs at their prior values. The checkout
 reset is a separate Git operation. Restack checks for cancellation between
 branches so that a request to stop cannot interrupt that reset.
 

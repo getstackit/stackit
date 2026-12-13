@@ -253,7 +253,8 @@ commits that deletion into the stack. So Stackit does not restack the branch at
 all. The branch is **held**, and it self-heals on the next restack once the
 worktree is clean.
 
-During application, restack finishes the current branch before honoring a
+Restack prepares the rebased commit before updating the branch and its
+metadata together. During application, restack finishes the current branch before honoring a
 cancellation request. This includes updating the checkout after moving the
 ref. A reset failure names the affected branch and path. Inspect the index
 and files there before staging anything.

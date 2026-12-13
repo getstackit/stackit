@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/getstackit/stackit/internal/git"
 )
@@ -46,7 +45,7 @@ func (e *engineImpl) RestackBranches(ctx context.Context, branches Branches, opt
 // and trunk itself — in two batched reads instead of per-branch git calls.
 // Consumers treat the maps as a point-in-time snapshot and fall back to
 // individual reads on a miss.
-func (e *engineImpl) collectRestackData(ctx context.Context, branchNames []string) (MetaMap, RevisionMap) {
+func (e *engineImpl) collectRestackData(ctx context.Context, branchNames []string) (MetaMap, RevisionMap, MetadataSHAMap) {
 	// Identify all potential parents and ancestors to fetch their metadata and revisions too
 	e.mu.RLock()
 	allInvolvedBranches := make(map[string]bool)
@@ -67,9 +66,11 @@ func (e *engineImpl) collectRestackData(ctx context.Context, branchNames []strin
 	involvedBranchNames := append(slices.Collect(maps.Keys(allInvolvedBranches)), e.trunk)
 	e.mu.RUnlock()
 
-	metaMap, _ := e.batchReadMetadata(involvedBranchNames)
+	// Keep each value paired with the version read alongside it. A separate
+	// ref listing could pair stale metadata with a concurrent writer’s SHA.
+	metadata := e.metadata.ReadMetadata(ctx, involvedBranchNames...)
 	revMap, _ := e.git.ReadRevisions(ctx, involvedBranchNames...).ValuesAndErrors()
-	return metaMap, revMap
+	return metadata.Values(), revMap, metadata.Versions
 }
 
 func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, validation *RebaseValidation, plan *RestackPlan, progress RestackBranchProgressFunc) (RestackBatchResult, error) {
@@ -100,9 +101,8 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 		originalRev, _ = e.git.ReadRevisions(ctx, "HEAD").One()
 	}
 
-	// A branch may move inside Rebase itself or in a paired ref update.
-	// Honor cancellation between branches so every move finishes its checkout
-	// reset and metadata write. Restoration and cache rebuild must finish too.
+	// Finish any branch already in progress, including detached replay and
+	// checkout restoration. Honor cancellation before starting the next one.
 	applyCtx := context.WithoutCancel(ctx)
 	defer func() {
 		if originalBranch != nil {
@@ -113,7 +113,7 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 	}()
 
 	// 1. Collect all the data required for the restack (in bulk)
-	allMeta, allRevisions := e.collectRestackData(ctx, branches.Names())
+	allMeta, allRevisions, metaRefSHAs := e.collectRestackData(ctx, branches.Names())
 
 	// Snapshot the worktree list once. Restacking N branches used to call
 	// `git worktree list` N times for the "reset other worktree's working dir"
@@ -199,18 +199,6 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 		}
 	}
 
-	// Snapshot every metadata ref's SHA once via a single in-process iterator
-	// (git.ListRefs). The previous code called GetRef per branch in three
-	// places (frozen path, anchor path, regular rebase) plus applyBranchAndMetadata
-	// — N branches meant N+ rev-parse subprocesses. Each branch only reads its
-	// own SHA for optimistic locking on the metadata ref UpdateRefs, so a
-	// pre-loop snapshot is stable.
-	metaRefSHAs := make(MetadataSHAMap)
-	if refs, listErr := e.git.ListRefs(ctx, git.MetadataRefPrefix); listErr == nil {
-		for refName, sha := range refs {
-			metaRefSHAs[strings.TrimPrefix(refName, git.MetadataRefPrefix)] = sha
-		}
-	}
 	applyingBranches := make(BranchNameSet, len(branches))
 	for _, branch := range branches {
 		applyingBranches[branch.Name()] = true

@@ -113,14 +113,9 @@ func TestRestackBranchPropagatesRevisionReadFailure(t *testing.T) {
 	require.NoError(t, getErr)
 	require.Equal(t, realMetadataSHA, afterMetadataSHA, "metadata ref must be untouched when the branch revision can't be verified")
 
-	// The branch's own commits are rebased by git.Rebase before the failed
-	// revision read is reached (see git.Runner.Rebase, which updates the
-	// branch ref unconditionally). What optimistic locking protects here is
-	// the metadata ref, not whether the rebase itself ran -- so the branch
-	// tip having moved on is expected, not a sign the lock was bypassed.
 	afterBranchSHA, getErr := realGit.ReadRevisions(t.Context(), "feature").One()
 	require.NoError(t, getErr)
-	require.NotEqual(t, realBranchSHA, afterBranchSHA, "sanity check: the rebase itself should have run")
+	require.Equal(t, realBranchSHA, afterBranchSHA, "a failed revision read must leave the branch untouched")
 }
 
 // TestApplyBranchAndMetadataPropagatesRevisionReadFailure covers the second

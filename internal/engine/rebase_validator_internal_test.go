@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -10,6 +11,46 @@ import (
 
 	"github.com/getstackit/stackit/internal/git"
 )
+
+type partialReplayGit struct {
+	git.Runner
+}
+
+func (partialReplayGit) ReadCommitRanges(_ context.Context, ranges ...git.RevRange) git.ReadResults[[]git.CommitMetadata] {
+	var result git.ReadResults[[]git.CommitMetadata]
+	for _, rr := range ranges {
+		if rr.Head == "bad-log" {
+			result.Fail(rr.String(), errors.New("log failed"))
+			continue
+		}
+		result.Set(rr.String(), []git.CommitMetadata{{SHA: rr.Head + "-tip", Parents: []string{rr.Base}}})
+	}
+	return result
+}
+
+func (partialReplayGit) ReadDiffs(_ context.Context, _ git.DiffReadMode, ranges ...git.RevRange) git.ReadResults[git.DiffSummary] {
+	var result git.ReadResults[git.DiffSummary]
+	for _, rr := range ranges {
+		if rr.Head == "bad-diff-tip" {
+			result.Fail(rr.String(), errors.New("diff failed"))
+			continue
+		}
+		result.Set(rr.String(), git.DiffSummary{Empty: true})
+	}
+	return result
+}
+
+func TestReplayInputsExcludeFailedReadsButKeepEmptyDiffs(t *testing.T) {
+	t.Parallel()
+	eng := &engineImpl{git: partialReplayGit{}}
+	inputs := eng.readReplayInputs(t.Context(), []RebaseSpec{
+		{Branch: "bad-log", OldUpstream: "base"},
+		{Branch: "bad-diff", OldUpstream: "base"},
+		{Branch: "empty", OldUpstream: "base"},
+	})
+	require.Len(t, inputs, 1)
+	require.Contains(t, inputs, "empty")
+}
 
 // fastPathGit is a fake git.Runner that records the merge-tree / commit-tree
 // calls tryConflictFreeReplay makes, so we can assert the exact replay sequence
@@ -34,7 +75,7 @@ type fastPathGit struct {
 	commitTreeN int
 }
 
-func (g *fastPathGit) commitRange() []git.CommitMetadata {
+func (g *fastPathGit) input() replayInput {
 	commits := make([]git.CommitMetadata, 0, len(g.commits))
 	for _, sha := range g.commits {
 		commits = append(commits, git.CommitMetadata{
@@ -43,12 +84,13 @@ func (g *fastPathGit) commitRange() []git.CommitMetadata {
 			AuthorDate: "2026-06-01T12:00:00-04:00", Message: "subject " + sha + "\n",
 		})
 	}
-	return commits
+	return replayInput{commits: commits, files: g.changedFiles[commits[0].SHA]}
 }
 
 func (g *fastPathGit) ReadDiffs(_ context.Context, mode git.DiffReadMode, ranges ...git.RevRange) git.ReadResults[git.DiffSummary] {
 	require.Equal(g.t, git.DiffNames, mode)
-	require.Len(g.t, ranges, 2, "parent and branch file sets must be read together")
+	require.Len(g.t, ranges, 1)
+	require.Equal(g.t, "new-parent", ranges[0].Head)
 	result := git.ReadResults[git.DiffSummary]{}
 	for _, rr := range ranges {
 		require.Equal(g.t, "old-base", rr.Base)
@@ -94,7 +136,7 @@ func TestTryConflictFreeReplaySingleCommitUsesMergeTreeWithExplicitMergeBase(t *
 		Branch:      "feature",
 		NewParent:   "new-parent",
 		OldUpstream: "old-base",
-	}, "new-parent", fakeGit.commitRange())
+	}, "new-parent", fakeGit.input())
 
 	require.True(t, ok)
 	require.Equal(t, "new-sha-1", newSHA)
@@ -136,7 +178,7 @@ func TestTryConflictFreeReplayUsesFastPathWhenParentChangedNoFiles(t *testing.T)
 		Branch:      "feature",
 		NewParent:   "new-parent",
 		OldUpstream: "old-base",
-	}, "new-parent", fakeGit.commitRange())
+	}, "new-parent", fakeGit.input())
 
 	require.True(t, ok)
 	require.Equal(t, "new-sha-1", newSHA)
@@ -165,7 +207,7 @@ func TestTryConflictFreeReplayMultiCommitChainsEachCommit(t *testing.T) {
 		Branch:      "feature",
 		NewParent:   "new-parent",
 		OldUpstream: "old-base",
-	}, "new-parent", fakeGit.commitRange())
+	}, "new-parent", fakeGit.input())
 
 	require.True(t, ok)
 	// The returned SHA is the rebased tip (third commit-tree result).

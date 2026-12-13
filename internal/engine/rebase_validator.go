@@ -206,7 +206,7 @@ type validationResult struct {
 // validationState is local to one validation. Original commit ranges are
 // independent of replay order. Only the new parent tips depend on earlier levels.
 type validationState struct {
-	commits       git.ReadResults[[]git.CommitMetadata]
+	inputs        map[string]replayInput
 	rebasedByName sync.Map    // branch name -> new SHA
 	rebasedBySHA  sync.Map    // old SHA -> new SHA
 	originalTips  RevisionMap // written by the result collector only
@@ -262,12 +262,8 @@ func (e *engineImpl) ValidateRebases(ctx context.Context, specs []RebaseSpec, op
 		RerereResolved: make(map[string]int),
 	}
 
-	ranges := make([]git.RevRange, 0, len(specs))
-	for _, spec := range specs {
-		ranges = append(ranges, spec.commitRange())
-	}
 	state := &validationState{
-		commits:      e.git.ReadCommitRanges(ctx, ranges...),
+		inputs:       e.readReplayInputs(ctx, specs),
 		originalTips: make(RevisionMap),
 	}
 
@@ -568,14 +564,13 @@ func (e *engineImpl) validateSingleSpec(
 
 	// Fast path: skip worktree creation for linear branches where the
 	// parent and branch changes touch disjoint file sets (conflict impossible).
-	// A missing or failed range yields no commits and takes the worktree path.
-	commits, _ := state.commits.Get(spec.commitRange().String())
-	if newSHA, ok := e.tryConflictFreeReplay(ctx, spec, resolvedParent, commits); ok {
+	input := state.inputs[spec.Branch]
+	if newSHA, ok := e.tryConflictFreeReplay(ctx, spec, resolvedParent, input); ok {
 		return validationResult{
 			spec:    spec,
 			success: true,
 			newSHA:  newSHA,
-			oldSHA:  commits[0].SHA,
+			oldSHA:  input.commits[0].SHA,
 		}
 	}
 
@@ -648,6 +643,48 @@ func (e *engineImpl) validateSingleSpec(
 	}
 }
 
+type replayInput struct {
+	commits []git.CommitMetadata
+	files   []string
+}
+
+// readReplayInputs batches only the original side of each replay. Pin the
+// diff to the same commit we will replay. Missing or failed reads leave that
+// branch on the worktree path, as do empty and non-linear histories.
+func (e *engineImpl) readReplayInputs(ctx context.Context, specs []RebaseSpec) map[string]replayInput {
+	ranges := make([]git.RevRange, 0, len(specs))
+	for _, spec := range specs {
+		ranges = append(ranges, spec.commitRange())
+	}
+	histories := e.git.ReadCommitRanges(ctx, ranges...)
+	inputs := make(map[string]replayInput, len(specs))
+	diffs := make([]git.RevRange, 0, len(specs))
+	for _, spec := range specs {
+		commits, err := histories.Get(spec.commitRange().String())
+		if err != nil || len(commits) == 0 || !commitRangeIsLinear(commits, spec.OldUpstream) {
+			continue
+		}
+		inputs[spec.Branch] = replayInput{commits: commits}
+		diffs = append(diffs, git.RevRange{Base: spec.OldUpstream, Head: commits[0].SHA})
+	}
+	files := e.git.ReadDiffs(ctx, git.DiffNames, diffs...)
+	for _, spec := range specs {
+		input, ok := inputs[spec.Branch]
+		if !ok {
+			continue
+		}
+		rr := git.RevRange{Base: spec.OldUpstream, Head: input.commits[0].SHA}
+		diff, err := files.Get(rr.String())
+		if err != nil {
+			delete(inputs, spec.Branch)
+			continue
+		}
+		input.files = diff.Files
+		inputs[spec.Branch] = input
+	}
+	return inputs
+}
+
 // tryConflictFreeReplay tries to produce the rebased SHA without a worktree for
 // branches where the parent's new changes and the branch's changes touch
 // completely disjoint file sets (a content conflict is therefore impossible).
@@ -665,32 +702,18 @@ func (e *engineImpl) tryConflictFreeReplay(
 	ctx context.Context,
 	spec RebaseSpec,
 	resolvedParent string,
-	commits []git.CommitMetadata,
+	input replayInput,
 ) (string, bool) {
+	commits := input.commits
 	if len(commits) == 0 {
 		return "", false
 	}
-	if !commitRangeIsLinear(commits, spec.OldUpstream) {
-		return "", false
-	}
 
-	// Read both comparisons together: the old base is shared, and resolving
-	// trees and diffing the two pairs each costs one subprocess.
+	// Only now is the parent's actual rebased tree available. A single
+	// comparison lets Git resolve both trees directly in one process.
 	parentRange := git.RevRange{Base: spec.OldUpstream, Head: resolvedParent}
-	branchRange := git.RevRange{Base: spec.OldUpstream, Head: commits[0].SHA}
-	diffs := e.git.ReadDiffs(ctx, git.DiffNames, parentRange, branchRange)
-	parentDiff, err := diffs.Get(parentRange.String())
-	if err != nil {
-		return "", false
-	}
-
-	branchDiff, err := diffs.Get(branchRange.String())
-	if err != nil {
-		return "", false
-	}
-
-	// If any file appears in both change sets, a conflict is possible.
-	if rebaseFileOverlap(parentDiff.Files, branchDiff.Files) {
+	parentDiff, err := e.git.ReadDiffs(ctx, git.DiffNames, parentRange).One()
+	if err != nil || rebaseFileOverlap(parentDiff.Files, input.files) {
 		return "", false
 	}
 

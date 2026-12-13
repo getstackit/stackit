@@ -15,11 +15,17 @@ import (
 type validationReadsGit struct {
 	git.Runner
 	commitBatches []int
+	diffBatches   [][]git.RevRange
 }
 
 func (g *validationReadsGit) ReadCommitRanges(ctx context.Context, ranges ...git.RevRange) git.ReadResults[[]git.CommitMetadata] {
 	g.commitBatches = append(g.commitBatches, len(ranges))
 	return g.Runner.ReadCommitRanges(ctx, ranges...)
+}
+
+func (g *validationReadsGit) ReadDiffs(ctx context.Context, mode git.DiffReadMode, ranges ...git.RevRange) git.ReadResults[git.DiffSummary] {
+	g.diffBatches = append(g.diffBatches, ranges)
+	return g.Runner.ReadDiffs(ctx, mode, ranges...)
 }
 
 func TestValidationBatchesOriginalRangesAcrossLevels(t *testing.T) {
@@ -40,6 +46,16 @@ func TestValidationBatchesOriginalRangesAcrossLevels(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.Success)
 	require.Equal(t, []int{3}, g.commitBatches)
+	require.Len(t, g.diffBatches, 4)
+	require.Len(t, g.diffBatches[0], 3)
+	for i, spec := range plan.Specs {
+		require.Equal(t, git.RevRange{Base: spec.OldUpstream, Head: tips[spec.Branch]}, g.diffBatches[0][i])
+		parent := spec.NewParent
+		if i > 0 {
+			parent = result.NewSHAs[parent]
+		}
+		require.Equal(t, []git.RevRange{{Base: spec.OldUpstream, Head: parent}}, g.diffBatches[i+1])
+	}
 	require.Equal(t, tips, eng.BatchRevisions(ctx, branches))
 	for child, parent := range map[string]string{"c": "b", "b": "a"} {
 		base, err := s.Git.ReadRevisions(ctx, result.NewSHAs[child]+"^").One()

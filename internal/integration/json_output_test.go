@@ -156,41 +156,45 @@ func TestJSONOutput(t *testing.T) {
 		})
 	})
 
-	t.Run("sync --dry-run --json --restack reports stack roots for would_restack branches", func(t *testing.T) {
+	t.Run("sync restack JSON scope matches execution", func(t *testing.T) {
 		t.Parallel()
-		sh := NewTestShellInProcess(t)
+		sh := NewTestShellInProcess(t, WithRemote())
+		// Both stacks must need restacking for a scope regression to be visible.
+		sh.CreateLinearStack("alpha-root", "alpha-child").Checkout("main").
+			CreateLinearStack("beta-root").Checkout("main").
+			Commit("upstream.txt", "advance trunk").Git("push origin main")
 
-		// Build two independent stacks rooted at trunk:
-		//   main -> alpha-root -> alpha-child
-		//   main -> beta-root
-		sh.Write("alpha_root", "alpha root").
-			Run("create alpha-root -m 'Add alpha root'").
-			Write("alpha_child", "alpha child").
-			Run("create alpha-child -m 'Add alpha child'").
-			Run("trunk").
-			Write("beta_root", "beta root").
-			Run("create beta-root -m 'Add beta root'")
+		refs := func() string {
+			return sh.Git("for-each-ref refs/heads refs/stackit/metadata").Output()
+		}
+		before := refs()
+		beta := sh.revParse("beta-root")
+		preview := func(command string, branches, roots []string) {
+			t.Helper()
+			// Decode the public keys independently of the production JSON tags.
+			var result struct {
+				Branches []string `json:"would_restack"`
+				Roots    []string `json:"would_restack_stacks"`
+			}
+			output := sh.Run(command).Output()
+			require.NoError(t, json.Unmarshal([]byte(output), &result), output)
+			require.ElementsMatch(t, branches, result.Branches)
+			require.Equal(t, roots, result.Roots)
+			require.Equal(t, before, refs(), "preview must leave branch and metadata refs alone")
+		}
+		const dryRun = "sync --dry-run --json --restack"
+		all := []string{"alpha-root", "alpha-child", "beta-root"}
+		roots := []string{"alpha-root", "beta-root"}
+		preview(dryRun, all, roots)
+		sh.Checkout("alpha-child")
+		preview(dryRun, []string{"alpha-root", "alpha-child"}, []string{"alpha-root"})
+		preview(dryRun+" --all-stacks", all, roots)
+		sh.RunExpectError(dryRun + " --no-restack")
+		require.Equal(t, before, refs())
 
-		// Force alpha-root to diverge from trunk by amending trunk's view via a new commit on trunk.
-		// We use a direct git call to shift trunk, then mark alpha-root as needing restack.
-		sh.Run("checkout alpha-root").
-			Git("commit --allow-empty -m 'force restack'")
-
-		// Checkout back to alpha-child so restack scope discovery sees the stack.
-		sh.Run("checkout alpha-child")
-
-		sh.Run("sync --dry-run --json --restack")
-		output := sh.Output()
-
-		var result sync.DryRunResult
-		err := json.Unmarshal([]byte(output), &result)
-		require.NoError(t, err, "sync --dry-run --json --restack should produce valid JSON")
-
-		// Every would_restack branch should map to a root; the deduped set should be
-		// sorted and contain only known stack roots (alpha-root, beta-root).
-		require.NotNil(t, result.WouldRestackStacks, "would_restack_stacks should be populated when branches need restack")
-		require.Equal(t, []string{"alpha-root"}, result.WouldRestackStacks,
-			"should deduplicate and sort restack roots; only alpha's stack has drift")
+		sh.Run("sync --restack").Git("merge-base --is-ancestor main alpha-child")
+		require.Equal(t, beta, sh.revParse("beta-root"))
+		sh.Run("sync --restack --all-stacks").Git("merge-base --is-ancestor main beta-root")
 	})
 
 	// Children and mixed (locked + needs-restack) states share one shell: the

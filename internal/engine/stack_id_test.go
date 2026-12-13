@@ -342,3 +342,15 @@ func TestStackRefMeta(t *testing.T) { //nolint:tparallel // subtests share one f
 		require.Equal(t, "Stack Two", retrieved2.Title)
 	})
 }
+
+func TestStackIDsForBranchesAfterWrites(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack3()
+	ctx := t.Context()
+	eng := s.Engine
+	branches := engine.BranchesFromNames(eng, []string{"b", "c", "main"})
+	require.NoError(t, eng.SetStackID(ctx, engine.BranchesOf(eng.GetBranch("a")), "root"))
+	require.Equal(t, []string{"root"}, eng.GetStackIDsForBranches(ctx, branches))
+	require.NoError(t, eng.SetStackID(ctx, engine.BranchesOf(eng.GetBranch("b")), "explicit"))
+	require.Equal(t, []string{"explicit", "root"}, eng.GetStackIDsForBranches(ctx, branches))
+}

@@ -1295,3 +1295,50 @@ func TestSubmitReportsBatchedPush(t *testing.T) {
 	}), "both PRs should still be updated")
 	require.Empty(t, second.pushEvents())
 }
+
+type topologyReads struct {
+	submit.Engine
+	reads      int
+	scopeReads int
+}
+
+func (e *topologyReads) Graph(ctx context.Context, sort engine.SortStrategy) *engine.StackGraph {
+	e.reads++
+	return e.Engine.Graph(ctx, sort)
+}
+
+func (e *topologyReads) StackSnapshot(ctx context.Context, sort engine.SortStrategy) *engine.StackSnapshot {
+	e.reads++
+	return e.Engine.StackSnapshot(ctx, sort)
+}
+
+func (e *topologyReads) GetScope(branch engine.Branch) engine.Scope {
+	e.scopeReads++
+	return e.Engine.GetScope(branch)
+}
+
+func TestSubmitTopologyReadsPerPhase(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithStack(map[string]string{
+		"a": "main", "b": "a", "c": "b", "x": "main", "y": "x",
+	})
+	s.Checkout("main")
+	cfg, err := stackitconfig.LoadConfig(s.Scene.Dir)
+	require.NoError(t, err)
+	require.NoError(t, cfg.SetStackShape(stackitconfig.StackShapeLinear))
+	deps := submit.DepsFrom(s.Context)
+	reads := &topologyReads{Engine: deps.Engine}
+	deps.Engine, deps.Config = reads, cfg
+	opts := submit.Options{StackRange: engine.StackRangeFull(), DryRun: true, CreateGitHubStack: true}
+	result, err := submit.Run(t.Context(), deps, opts, nil)
+	require.NoError(t, err)
+	require.Len(t, result.Branches, 5)
+	require.Zero(t, reads.scopeReads)
+	require.Equal(t, 1, reads.reads, "selection, display and both chains share one snapshot")
+
+	reads.reads = 0
+	opts.Restack = true
+	_, err = submit.Run(t.Context(), deps, opts, nil)
+	require.NoError(t, err)
+	require.Equal(t, 2, reads.reads, "planning starts with a fresh topology after restack")
+}

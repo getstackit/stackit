@@ -118,7 +118,7 @@ type RemoteMetadataManager interface {
 	DeleteRemoteStackMetadata(ctx context.Context, stackIDs []string) error
 	// GetStackIDsForBranches returns the unique stack IDs for the given branches.
 	// This is used to determine which stack refs need to be pushed to remote.
-	GetStackIDsForBranches(branches Branches) []string
+	GetStackIDsForBranches(ctx context.Context, branches Branches) []string
 }
 
 // RemoteFetchRequest describes a single remote fetch that may update several

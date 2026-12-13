@@ -5,30 +5,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
-	"github.com/getstackit/stackit/internal/git"
-
 	"sync"
 
 	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/github"
 	"github.com/getstackit/stackit/internal/output"
 )
 
-// validateBranches validates that branches are ready to submit and
-// returns the submittable subset. Branches that are not restacked on their
-// in-submission parent (or whose base no longer matches an out-of-submission
-// parent remotely) are pruned together with their descendants, with a warning
-// per pruned subtree, so the rest of the stack still submits. An error is
-// returned only when nothing in scope is submittable.
-func (h *submission) validateBranches(ctx context.Context, deps Deps, branches []string) ([]string, error) {
+// refreshPRInfo reports whether branch metadata may have changed.
+func refreshPRInfo(ctx context.Context, deps Deps, branches []string) (bool, error) {
 	eng := deps.Engine
 
 	// Sync PR info first
 	repo, err := eng.GetRepoInfo(ctx)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	if repo.IsHosted() {
 		// Collect updates from the callback (which may be called concurrently in the
@@ -65,16 +58,7 @@ func (h *submission) validateBranches(ctx context.Context, deps Deps, branches [
 		}
 	}
 
-	// Validate base revisions, pruning unsubmittable subtrees
-	submittable, err := h.validateBaseRevisions(ctx, branches, eng, deps.Out)
-	if err != nil {
-		return nil, err
-	}
-
-	// Warn about merged/closed branches
-	warnMergedOrClosedBranches(submittable, eng, deps.Out)
-
-	return submittable, nil
+	return repo.IsHosted(), nil
 }
 
 // validateBaseRevisions ensures that for each branch:
@@ -86,7 +70,7 @@ func (h *submission) validateBranches(ctx context.Context, deps Deps, branches [
 // descendants (a child cannot be submitted against a parent state that isn't
 // being pushed), so the rest of the stack still submits. Returns the
 // submittable subset in the original order; errors only when it is empty.
-func (h *submission) validateBaseRevisions(ctx context.Context, branches []string, eng engine.BranchReader, out output.Output) ([]string, error) {
+func (h *submission) validateBaseRevisions(ctx context.Context, branches []string, eng engine.BranchReader, topology *engine.StackSnapshot, out output.Output) ([]string, error) {
 	validatedBranches := make(map[string]bool)
 	prunedBranches := make(map[string]bool)
 	skip := func(name, reason string) {
@@ -106,18 +90,12 @@ func (h *submission) validateBaseRevisions(ctx context.Context, branches []strin
 	)
 	parentRemoteStatuses := func() engine.BranchRemoteStatuses {
 		if !remoteRead {
-			parentBranches := engine.Branches{}
-			seen := make(map[string]bool)
+			parentBranches := engine.NewBranchesBuilder(len(branches))
 			for _, branchName := range branches {
-				parent := resolveSubmitParent(eng, eng.GetBranch(branchName))
-				if seen[parent.Name()] {
-					continue
-				}
-				seen[parent.Name()] = true
-				parentBranches = parentBranches.Append(parent)
+				parentBranches.Add(eng.GetBranch(topology.PRBase(branchName)))
 			}
 			remoteCtx, cancelRemote := git.WithRemoteOperationTimeout(ctx)
-			remoteStatuses = eng.ReadBranchRemoteStatuses(remoteCtx, parentBranches)
+			remoteStatuses = eng.ReadBranchRemoteStatuses(remoteCtx, parentBranches.Build())
 			cancelRemote()
 			remoteRead = true
 		}
@@ -136,7 +114,7 @@ func (h *submission) validateBaseRevisions(ctx context.Context, branches []strin
 	kept := make([]string, 0, len(branches))
 	for _, branchName := range branches {
 		branch := eng.GetBranch(branchName)
-		parentBranch := resolveSubmitParent(eng, branch)
+		parentBranch := eng.GetBranch(topology.PRBase(branchName))
 		parentBranchName := parentBranch.Name()
 		switch {
 		case prunedBranches[parentBranchName]:

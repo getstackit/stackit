@@ -62,13 +62,14 @@ func TestRegeneratePlanningAndEmptyBody(t *testing.T) {
 	client := &regenerationClient{}
 	s.Context.Engine, s.Context.GitHubClient = eng, client
 	branches := engine.BranchesOf(branch)
+	topology := s.Engine.StackSnapshot(t.Context(), engine.SortStrategyAlphabetical)
 
-	ordinary, err := prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{NoEdit: true}, "feature", nil, nil, newSubmission(nil))
+	ordinary, err := prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{NoEdit: true}, topology, nil, nil, newSubmission(nil))
 	require.NoError(t, err)
 	require.Empty(t, ordinary, "unchanged PRs are normally skipped")
 
 	handler := newSubmission(nil)
-	preview, err := prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{Text: PRTextRegenerate, NoEdit: true, DryRun: true}, "feature", nil, nil, handler)
+	preview, err := prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{Text: PRTextRegenerate, NoEdit: true, DryRun: true}, topology, nil, nil, handler)
 	require.NoError(t, err)
 	require.Len(t, preview, 1, "regeneration must include unchanged PRs")
 	require.Equal(t, "feat: replacement", preview[0].Metadata.Title)
@@ -82,11 +83,11 @@ func TestRegeneratePlanningAndEmptyBody(t *testing.T) {
 	require.Equal(t, &PRContentPreview{Title: "feat: replacement", Body: ""}, handler.result.Branches[0].Regenerated)
 
 	confirmHandler := newSubmission(nil)
-	_, err = prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{Text: PRTextRegenerate, NoEdit: true, Confirm: true}, "feature", nil, nil, confirmHandler)
+	_, err = prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{Text: PRTextRegenerate, NoEdit: true, Confirm: true}, topology, nil, nil, confirmHandler)
 	require.NoError(t, err)
 	require.NotNil(t, confirmHandler.result.Branches[0].Regenerated, "--confirm must show the replacement text it asks about")
 
-	planned, err := prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{Text: PRTextRegenerate, NoEdit: true}, "feature", nil, nil, newSubmission(nil))
+	planned, err := prepareBranchesForSubmit(s.Context.Context, DepsFrom(s.Context), branches, Options{Text: PRTextRegenerate, NoEdit: true}, topology, nil, nil, newSubmission(nil))
 	require.NoError(t, err)
 	require.Len(t, planned, 1)
 	require.Equal(t, 2, eng.writes, "both non-dry-run plans save the prepared text")

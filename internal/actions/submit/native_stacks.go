@@ -76,12 +76,12 @@ func publishGitHubStackMetadata(ctx context.Context, deps Deps, chains []nativeS
 // planNativeStackSync partitions the submitted forest and classifies every
 // component. Singleton chains are intentionally ignored: GitHub requires at
 // least two pull requests for a native Stack.
-func planNativeStackSync(ctx context.Context, cfg Config, eng engine.StackNavigator, branches engine.Branches) (nativeStackSyncPlan, error) {
+func planNativeStackSync(cfg Config, graph *engine.StackGraph, branches engine.Branches) (nativeStackSyncPlan, error) {
 	if cfg == nil || !cfg.LinearStacks() {
 		return nativeStackSyncPlan{}, errors.New("native GitHub Stack creation requires stack.shape=linear; run 'stackit config set stack.shape linear'")
 	}
 
-	chains := partitionGitHubStackChains(ctx, eng, branches)
+	chains := partitionGitHubStackChains(graph, branches)
 	plan := nativeStackSyncPlan{Eligible: make([]nativeStackChain, 0, len(chains))}
 	for _, chain := range chains {
 		component := nativeStackChain{Root: chain[0], Branches: chain}
@@ -95,7 +95,7 @@ func planNativeStackSync(ctx context.Context, cfg Config, eng engine.StackNaviga
 			})
 			continue
 		}
-		if err := validateGitHubStackChain(ctx, eng, chain); err != nil {
+		if err := validateGitHubStackChain(graph, chain); err != nil {
 			plan.Skipped = append(plan.Skipped, nativeStackChainSkip{Chain: component, Reason: err})
 			continue
 		}
@@ -108,27 +108,18 @@ func planNativeStackSync(ctx context.Context, cfg Config, eng engine.StackNaviga
 // selected ancestor. `submit --stack` from trunk intentionally includes every
 // independent Stackit stack; GitHub needs those roots synchronized as distinct
 // native Stacks rather than one invalid combined chain.
-func partitionGitHubStackChains(ctx context.Context, eng engine.StackNavigator, branches engine.Branches) []engine.Branches {
-	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-	selected := make(map[string]bool, len(branches))
+func partitionGitHubStackChains(graph *engine.StackGraph, branches engine.Branches) []engine.Branches {
+	// Range is parent-first and pruning preserves that order. Inherit the
+	// selected parent's chain in one pass. A gap starts a new component.
+	chainByBranch := make(map[string]int, len(branches))
+	var chains []engine.Branches
 	for _, branch := range branches {
-		selected[branch.Name()] = true
-	}
-
-	chainsByRoot := make(map[string]int)
-	chains := make([]engine.Branches, 0)
-	for _, branch := range branches {
-		root := branch
-		for parentName := graph.Parent(root); selected[parentName]; parentName = graph.Parent(root) {
-			root = eng.GetBranch(parentName)
-		}
-
-		index, ok := chainsByRoot[root.Name()]
+		index, ok := chainByBranch[graph.Parent(branch)]
 		if !ok {
 			index = len(chains)
-			chainsByRoot[root.Name()] = index
 			chains = append(chains, nil)
 		}
+		chainByBranch[branch.Name()] = index
 		chains[index] = append(chains[index], branch)
 	}
 	return chains
@@ -140,9 +131,8 @@ func partitionGitHubStackChains(ctx context.Context, eng engine.StackNavigator, 
 //
 // A selected component with a fork cannot be represented as a native GitHub
 // Stack. Independent roots are partitioned before this validation runs.
-func validateGitHubStackChain(ctx context.Context, eng engine.StackNavigator, branches engine.Branches) error {
-	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-	trunk := eng.Trunk().Name()
+func validateGitHubStackChain(graph *engine.StackGraph, branches engine.Branches) error {
+	trunk := graph.TrunkName()
 	for i := 1; i < len(branches); i++ {
 		parent := graph.Parent(branches[i])
 		previous := branches[i-1].Name()

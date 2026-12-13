@@ -69,6 +69,10 @@ func GetReviewersWithPrompt(prompter handler.TextInputPrompter, reviewersFlag st
 // PreparePRMetadata prepares PR metadata for a branch. current holds PR content
 // prefetched in bulk; a PR missing from it (or a nil map) is fetched directly.
 func PreparePRMetadata(ctx context.Context, deps Deps, branch engine.Branch, opts MetadataOptions, current map[git.PRNumber]github.PRContent) (*PRMetadata, error) {
+	return preparePRMetadata(ctx, deps, branch, opts, current, deps.Engine.GetScope(branch))
+}
+
+func preparePRMetadata(ctx context.Context, deps Deps, branch engine.Branch, opts MetadataOptions, current map[git.PRNumber]github.PRContent, scope engine.Scope) (*PRMetadata, error) {
 	prInfo, _ := branch.PrInfo()
 
 	metadata := &PRMetadata{
@@ -104,8 +108,6 @@ func PreparePRMetadata(ctx context.Context, deps Deps, branch engine.Branch, opt
 			}
 		}
 	}
-
-	scope := deps.Engine.GetScope(branch)
 
 	switch {
 	case metadata.Title == "" && metadata.Body == "" && !shouldEditTitle && !shouldEditBody:

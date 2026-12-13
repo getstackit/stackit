@@ -40,6 +40,7 @@ func TestStackSnapshot(t *testing.T) {
 	require.Equal(t, NewScope("scope"), tip.Scope)
 	clearBranch, _ := s.Branch("clear")
 	require.Empty(t, clearBranch.Scope)
+	require.Equal(t, "missing", s.PRBase("orphan"))
 	require.Equal(t, "a", s.StackRoot("clear"))
 	require.Equal(t, "a", s.StackRoot("a"))
 	for _, name := range []string{"main", "missing", "orphan"} {

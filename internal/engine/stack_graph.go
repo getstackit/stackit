@@ -50,6 +50,10 @@ func BuildStackGraph(ctx context.Context, eng StackView, strategy SortStrategy, 
 	return &StackGraph{snapshot: s, lookup: eng}
 }
 
+// Snapshot returns the immutable topology backing this graph, including any
+// filtering applied at construction. Capture a new graph after mutations.
+func (g *StackGraph) Snapshot() *StackSnapshot { return g.snapshot }
+
 // Graph constructs a full StackGraph for the current engine state.
 func (e *engineImpl) Graph(ctx context.Context, strategy SortStrategy) *StackGraph {
 	return BuildStackGraph(ctx, e, strategy, nil)

@@ -28,7 +28,7 @@ type Engine interface {
 	RemoteTipsWithSameTree(ctx context.Context, remote string, branchNames []string) map[string]string
 	UpsertPrInfo(ctx context.Context, branch engine.Branch, prInfo *engine.PrInfo) error
 	BatchUpsertPrInfo(ctx context.Context, updates map[string]*engine.PrInfo) error
-	GetStackIDsForBranches(branches engine.Branches) []string
+	GetStackIDsForBranches(ctx context.Context, branches engine.Branches) []string
 	PushStackMetadata(ctx context.Context, stackIDs []string) error
 }
 

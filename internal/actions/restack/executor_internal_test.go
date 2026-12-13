@@ -18,9 +18,8 @@ type fakeApplyEngine struct {
 }
 
 func (f *fakeApplyEngine) GetBranch(name string) engine.Branch { return engine.NewBranch(name, nil) }
-func (f *fakeApplyEngine) Trunk() engine.Branch                { return engine.NewBranch("main", nil) }
-func (f *fakeApplyEngine) Graph(context.Context, engine.SortStrategy) *engine.StackGraph {
-	return nil
+func (f *fakeApplyEngine) StackSnapshot(context.Context, engine.SortStrategy) *engine.StackSnapshot {
+	return engine.NewStackSnapshot("main", "", nil, engine.SortStrategyAlphabetical)
 }
 func (f *fakeApplyEngine) CurrentBranch(context.Context) *engine.Branch { return nil }
 func (f *fakeApplyEngine) GetCurrentRevision(context.Context) (string, error) {

@@ -227,6 +227,7 @@ type UndoManager interface {
 // for backward compatibility. New code should prefer using the smaller interfaces.
 // Thread-safe: All methods are safe for concurrent use
 type Engine interface {
+	DisplayReader
 	BranchReader
 	BranchWriter
 	PRManager

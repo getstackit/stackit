@@ -11,42 +11,25 @@ import (
 
 // graphFixture keeps graph benchmarks independent of repository I/O.
 type graphFixture struct {
-	branchReader
-	branches Branches
-	parents  map[string]string
+	StackView
+	branches []BranchSnapshot
 	current  string
 }
 
-func (f *graphFixture) AllBranches() Branches { return f.branches }
-func (f *graphFixture) Trunk() Branch         { return NewBranch("main", f) }
-func (f *graphFixture) CurrentBranch(_ context.Context) *Branch {
-	if f.current == "" {
-		return nil
-	}
-	b := NewBranch(f.current, f)
-	return &b
-}
-func (f *graphFixture) GetParent(b Branch) *Branch {
-	name := f.parents[b.Name()]
-	if name == "" {
-		return nil
-	}
-	parent := NewBranch(name, f)
-	return &parent
+func (f *graphFixture) GetBranch(name string) Branch { return NewBranch(name, nil) }
+func (f *graphFixture) StackSnapshot(_ context.Context, strategy SortStrategy) *StackSnapshot {
+	return NewStackSnapshot("main", f.current, f.branches, strategy)
 }
 
 func newGraphFixture(depth int, siblings bool) *graphFixture {
-	f := &graphFixture{parents: make(map[string]string)}
-	f.branches = append(f.branches, f.Trunk())
+	f := &graphFixture{branches: []BranchSnapshot{{Name: "main"}}}
 	parent := "main"
 	for i := range depth {
 		name := fmt.Sprintf("branch-%04d", i)
-		f.parents[name] = parent
-		f.branches = append(f.branches, NewBranch(name, f))
+		f.branches = append(f.branches, BranchSnapshot{Name: name, Parent: parent})
 		if siblings {
 			sibling := fmt.Sprintf("sibling-%04d", i)
-			f.parents[sibling] = parent
-			f.branches = append(f.branches, NewBranch(sibling, f))
+			f.branches = append(f.branches, BranchSnapshot{Name: sibling, Parent: parent})
 		}
 		parent = name
 	}
@@ -66,9 +49,9 @@ func TestStackGraphSmartSortActivePath(t *testing.T) {
 			for i := range 3 {
 				branch := fmt.Sprintf("branch-%04d", i)
 				sibling := fmt.Sprintf("sibling-%04d", i)
-				want := []string{sibling, branch}
+				want := BranchNames{sibling, branch}
 				if current == "branch-0002" {
-					want = []string{branch, sibling}
+					want = BranchNames{branch, sibling}
 				}
 				require.Equal(t, want, g.GetNode(parent).Children)
 				parent = branch
@@ -116,4 +99,18 @@ func BenchmarkStackGraphDepthGroups(b *testing.B) {
 			}
 		})
 	}
+}
+
+func TestStackGraphCyclicMetadata(t *testing.T) {
+	t.Parallel()
+	f := &graphFixture{current: "tip", branches: []BranchSnapshot{
+		{Name: "main"}, {Name: "a", Parent: "b"}, {Name: "b", Parent: "a"},
+		{Name: "tip", Parent: "b"}, {Name: "good", Parent: "main"},
+	}}
+	g := BuildStackGraph(t.Context(), f, SortStrategySmart, nil)
+	require.Equal(t, BranchNames{"a", "b", "main"}, g.RootBranches())
+	require.Equal(t, []string{"b", "tip"}, g.FullStack(f.GetBranch("tip")).Names())
+	require.Equal(t, []string{"main", "good"}, g.CollectBranches(f.GetBranch("main")).Names())
+	require.False(t, g.IsRelated(f.GetBranch("a"), f.GetBranch("b")))
+	require.Len(t, g.DepthGroups(), 2)
 }

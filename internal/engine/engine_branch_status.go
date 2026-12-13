@@ -138,6 +138,7 @@ func (e *engineImpl) SetBranchType(ctx context.Context, branch Branch, branchTyp
 	// Update in-memory state
 	if state := e.readState(branchName); state != nil {
 		state.BranchType = branchType
+		e.state.generation++
 	}
 
 	return nil
@@ -243,14 +244,15 @@ func (e *engineImpl) ReadBranchStatuses(ctx context.Context, branches Branches) 
 // requested branches. It lists remote branch SHAs once and does not mutate
 // engine state.
 func (e *engineImpl) ReadBranchRemoteStatuses(ctx context.Context, branches Branches) BranchRemoteStatuses {
-	results := make(map[string]BranchRemoteStatus, len(branches))
-	if len(branches) == 0 {
+	names := branches.Names()
+	return e.readRemoteStatuses(ctx, names, e.readRevisions(ctx, names))
+}
+
+func (e *engineImpl) readRemoteStatuses(ctx context.Context, names BranchNames, localShas RevisionMap) BranchRemoteStatuses {
+	results := make(BranchRemoteStatuses, len(names))
+	if len(names) == 0 {
 		return results
 	}
-
-	branchNames := branches.Names()
-	localShas, _ := e.git.ReadRevisions(ctx, branchNames...).ValuesAndErrors()
-
 	remote := e.git.GetRemote(ctx)
 	remoteShas, err := e.git.FetchRemoteShas(ctx, remote)
 	if err != nil {
@@ -262,8 +264,7 @@ func (e *engineImpl) ReadBranchRemoteStatuses(ctx context.Context, branches Bran
 	// before the parallel pass: it is a single git invocation for the whole
 	// set, so it must not be re-entered per worker.
 	var missingRefs []string
-	for _, branch := range branches {
-		branchName := branch.Name()
+	for _, branchName := range names {
 		if remoteShas[branchName] == "" {
 			missingRefs = append(missingRefs, remote+"/"+branchName)
 		}
@@ -274,17 +275,17 @@ func (e *engineImpl) ReadBranchRemoteStatuses(ctx context.Context, branches Bran
 	// synchronization and assembled into the result map serially afterward,
 	// sharing the branch readers’ batched-resolution approach.
 	type indexedBranch struct {
-		index  int
-		branch Branch
+		index int
+		name  string
 	}
-	indexed := make([]indexedBranch, len(branches))
-	statuses := make([]BranchRemoteStatus, len(branches))
-	for i, b := range branches {
-		indexed[i] = indexedBranch{index: i, branch: b}
+	indexed := make([]indexedBranch, len(names))
+	statuses := make([]BranchRemoteStatus, len(names))
+	for i, b := range names {
+		indexed[i] = indexedBranch{index: i, name: b}
 	}
 
 	workpool.Run(indexed, func(item indexedBranch) {
-		branchName := item.branch.Name()
+		branchName := item.name
 		localSha := localShas[branchName]
 		remoteSha := remoteShas[branchName]
 		if remoteSha == "" {
@@ -309,8 +310,8 @@ func (e *engineImpl) ReadBranchRemoteStatuses(ctx context.Context, branches Bran
 		statuses[item.index] = status
 	})
 
-	for i, b := range branches {
-		results[b.Name()] = statuses[i]
+	for i, b := range names {
+		results[b] = statuses[i]
 	}
 
 	return results

@@ -20,6 +20,7 @@ type StackNavigator interface {
 	Trunk() Branch
 	GetBranch(branchName string) Branch
 	Graph(ctx context.Context, strategy SortStrategy) *StackGraph
+	StackSnapshot(ctx context.Context, strategy SortStrategy) *StackSnapshot
 	BranchesDepthFirst(startBranch Branch) iter.Seq2[Branch, int]
 	SortBranchesTopologically(ctx context.Context, branches Branches) Branches
 	FindBranchesForCommits(ctx context.Context, commitSHAs []string) CommitBranchMap
@@ -168,6 +169,7 @@ type StackView interface {
 	GetBranch(branchName string) Branch
 	AllBranches() Branches
 	Graph(ctx context.Context, strategy SortStrategy) *StackGraph
+	StackSnapshot(ctx context.Context, strategy SortStrategy) *StackSnapshot
 	BranchesDepthFirst(startBranch Branch) iter.Seq2[Branch, int]
 	GetScope(branch Branch) Scope
 	ReadBranchStatuses(ctx context.Context, branches Branches) BranchStatuses

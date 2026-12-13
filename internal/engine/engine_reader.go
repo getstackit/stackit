@@ -246,20 +246,10 @@ func (e *engineImpl) SortBranchesTopologically(ctx context.Context, branches Bra
 		return branches
 	}
 
-	// Build the graph once and pre-compute each branch's depth to avoid
-	// repeated lookups inside the sort comparator (O(n²) → O(n log n)).
-	graph := e.Graph(ctx, SortStrategyAlphabetical)
-	depth := make(map[string]int, len(branches))
-	for _, b := range branches {
-		if node := graph.GetNode(b.Name()); node != nil {
-			depth[b.Name()] = node.Depth
-		}
-	}
-
-	result := make([]Branch, len(branches))
-	copy(result, branches)
+	snapshot := e.StackSnapshot(ctx, SortStrategyAlphabetical)
+	result := slices.Clone(branches)
 	slices.SortFunc(result, func(a, b Branch) int {
-		if c := cmp.Compare(depth[a.Name()], depth[b.Name()]); c != 0 {
+		if c := cmp.Compare(snapshot.depth(a.Name()), snapshot.depth(b.Name())); c != 0 {
 			return c
 		}
 		return cmp.Compare(a.Name(), b.Name())

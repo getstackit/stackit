@@ -68,7 +68,7 @@ func (d *graphData) Children(branchName string) []string {
 		}
 	}
 
-	rawChildren := d.graph.Children(node.Branch)
+	rawChildren := node.Children
 	if len(rawChildren) == 0 {
 		if d.flattenedChildOf != nil {
 			d.flattenedChildOf[branchName] = nil
@@ -94,7 +94,7 @@ func (d *graphData) Parent(branchName string) string {
 		return ""
 	}
 
-	parent := d.graph.Parent(node.Branch)
+	parent := node.Parent
 	for parent != "" {
 		if !d.isHiddenAnchor(parent) {
 			return parent
@@ -103,7 +103,7 @@ func (d *graphData) Parent(branchName string) string {
 		if parentNode == nil {
 			return ""
 		}
-		parent = d.graph.Parent(parentNode.Branch)
+		parent = parentNode.Parent
 	}
 
 	return ""
@@ -139,7 +139,7 @@ func (d *graphData) flattenHiddenAnchors(branchName string) []string {
 		return []string{branchName}
 	}
 
-	children := d.graph.Children(node.Branch)
+	children := node.Children
 	if len(children) == 0 {
 		return nil
 	}
@@ -153,7 +153,7 @@ func (d *graphData) flattenHiddenAnchors(branchName string) []string {
 
 // newStackTreeRendererInternal is the internal implementation that handles all renderer options
 func newStackTreeRendererInternal(ctx context.Context, eng engine.StackView, strategy engine.SortStrategy, filter func(string) bool, emptyWorktrees map[string]bool) *tree.StackTreeRenderer {
-	branchFilter := func(b engine.Branch) bool {
+	branchFilter := func(b engine.BranchSnapshot) bool {
 		if b.IsWorktreeAnchor() {
 			// Keep anchors in the graph so children remain connected even when
 			// anchors are hidden from rendering.
@@ -161,7 +161,7 @@ func newStackTreeRendererInternal(ctx context.Context, eng engine.StackView, str
 		}
 		// Apply user-provided filter if any
 		if filter != nil {
-			return filter(b.Name())
+			return filter(b.Name)
 		}
 		return true
 	}

@@ -53,7 +53,7 @@ func PrintMergeStatusJSON(out output.Output, result *shippable.AnalysisResult) e
 			RootBranch:  s.Stack.RootBranch,
 			AllBranches: s.Stack.AllBranches,
 			PRCount:     s.Stack.PRCount,
-			Scope:       s.Stack.Scope,
+			Scope:       s.Stack.Scope.String(),
 			Status:      s.Status,
 			Author:      s.Author,
 			PRTitle:     s.PRTitle,

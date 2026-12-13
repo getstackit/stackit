@@ -89,8 +89,8 @@ func TestStackGraphFilterPrunesSubtrees(t *testing.T) {
 			"b1": "b",
 		})
 
-	graph := engine.BuildStackGraph(t.Context(), s.Engine, engine.SortStrategyAlphabetical, func(b engine.Branch) bool {
-		return b.Name() != "b"
+	graph := engine.BuildStackGraph(t.Context(), s.Engine, engine.SortStrategyAlphabetical, func(b engine.BranchSnapshot) bool {
+		return b.Name != "b"
 	})
 
 	branches := graph.Range(s.Engine.Trunk(), engine.StackRange{
@@ -255,4 +255,24 @@ func TestStackGraphDepthGroups(t *testing.T) {
 
 		require.Equal(t, []int{0, 1}, seen)
 	})
+}
+
+func TestStackGraphReturnsDetachedNodes(t *testing.T) {
+	t.Parallel()
+	s := makeStackForLoadModeTest(t)
+	graph := s.Engine.Graph(t.Context(), engine.SortStrategyAlphabetical)
+	a := s.Engine.GetBranch("a")
+	graph.RootBranches()[0] = "other"
+	graph.Children(a)[0] = "other"
+	node := graph.Node(a)
+	node.Children[0] = "other"
+	node.Parent = "other"
+	node.Branch.Parent = "other"
+	require.NoError(t, s.Engine.SetScope(t.Context(), a, engine.NewScope("new")))
+	require.Equal(t, engine.BranchNames{"main"}, graph.RootBranches())
+	require.Equal(t, engine.BranchNames{"b"}, graph.Children(a))
+	require.Equal(t, "main", graph.GetNode("a").Parent)
+	require.Equal(t, "main", graph.GetNode("a").Branch.Parent)
+	require.Empty(t, graph.GetNode("a").Branch.Scope)
+	require.Equal(t, "new", a.Scope().String())
 }

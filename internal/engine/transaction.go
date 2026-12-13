@@ -346,6 +346,7 @@ func (tx *MetadataTx) Commit(ctx context.Context) error {
 	for _, branch := range localMetaDeleteBranches {
 		if state := tx.eng.state.branchState.GetByName(branch); state != nil {
 			state.Frozen = false
+			tx.eng.state.generation++
 		}
 	}
 	tx.eng.mu.Unlock()

@@ -24,49 +24,10 @@ type BranchStat struct {
 	LinesDeleted int
 }
 
-// readBranchRanges resolves a point-in-time view shared by history and stats.
-// Failures stay attached to branches; display callers may omit failed reads,
-// while operations that need complete history must propagate them.
-func (e *engineImpl) readBranchRanges(ctx context.Context, branches Branches) git.ReadResults[git.RevRange] {
-	result := git.ReadResults[git.RevRange]{}
-	refs := make([]string, 0, 2*len(branches))
-	for _, branch := range branches {
-		refs = append(refs, branch.Name(), branch.ParentOrTrunk())
-	}
-	revs := e.git.ReadRevisions(ctx, refs...)
-	metas := e.metadata.ReadMetadata(ctx, branches.Names()...)
-	for _, branch := range branches {
-		name := branch.Name()
-		head, err := revs.Get(name)
-		if err != nil {
-			result.Fail(name, err)
-			continue
-		}
-		if e.IsTrunk(branch) {
-			result.Set(name, git.RevRange{Base: head, Head: head})
-			continue
-		}
-		meta, err := metas.Get(name)
-		if err != nil {
-			result.Fail(name, err)
-			continue
-		}
-		base := ""
-		if rev := meta.GetParentBranchRevision(); rev != nil {
-			base = *rev
-		}
-		if base == "" {
-			base, err = revs.Get(branch.ParentOrTrunk())
-		}
-		result.Record(name, git.RevRange{Base: base, Head: head}, err)
-	}
-	return result
-}
-
 // BatchDiffStats returns each non-trunk branch's additions/deletions against its
 // divergence point, keyed by branch name, resolved in one batched pass.
 func (e *engineImpl) BatchDiffStats(ctx context.Context, branches Branches) map[string]DiffStat {
-	ranges := e.branchDiffRanges(ctx, branches)
+	ranges := e.readBranchRanges(ctx, branches)
 	diffs := e.readBranchDiffs(ctx, ranges, git.DiffStats)
 	result := make(map[string]DiffStat, len(branches))
 	for _, branch := range branches {
@@ -76,18 +37,11 @@ func (e *engineImpl) BatchDiffStats(ctx context.Context, branches Branches) map[
 	return result
 }
 
-func (e *engineImpl) branchDiffRanges(ctx context.Context, branches Branches) map[string]git.RevRange {
-	return e.readBranchRanges(ctx, branches).Values()
-}
-
 // Read only uncached immutable ranges; no per-branch subprocesses are launched.
-func (e *engineImpl) readBranchDiffs(ctx context.Context, ranges map[string]git.RevRange, mode git.DiffReadMode) map[string]git.DiffSummary {
-	result := make(map[string]git.DiffSummary, len(ranges))
-	pending := make([]git.RevRange, 0, len(ranges))
-	for name, rr := range ranges {
-		if rr.Base == "" || rr.Head == "" || rr.Base == rr.Head {
-			continue
-		}
+func (e *engineImpl) readBranchDiffs(ctx context.Context, ranges BranchRanges, mode git.DiffReadMode) map[string]git.DiffSummary {
+	result := make(map[string]git.DiffSummary, len(ranges.order))
+	pending := make([]git.RevRange, 0, len(ranges.order))
+	for name, rr := range ranges.changed() {
 		if cached, ok := e.diffStatsCache.Load(rr); ok {
 			result[name] = cached.(git.DiffSummary)
 			continue
@@ -95,7 +49,7 @@ func (e *engineImpl) readBranchDiffs(ctx context.Context, ranges map[string]git.
 		pending = append(pending, rr)
 	}
 	diffs := e.git.ReadDiffs(ctx, mode, pending...)
-	for name, rr := range ranges {
+	for name, rr := range ranges.changed() {
 		if diff, err := diffs.Get(rr.String()); err == nil {
 			result[name] = diff
 			if mode == git.DiffStats {
@@ -143,26 +97,19 @@ func (e *engineImpl) ReadBranchCommitNodes(ctx context.Context, branches Branche
 
 func readBranchHistory[C, T any](e *engineImpl, ctx context.Context, branches Branches, read func(context.Context, ...git.RevRange) git.ReadResults[C], project func(git.RevRange, C) T) git.ReadResults[T] {
 	var result git.ReadResults[T]
-	snapshot := e.readBranchRanges(ctx, branches)
-	ranges := make([]git.RevRange, 0, len(branches))
-	byBranch := make(map[string]git.RevRange)
-	for _, branch := range branches {
-		name := branch.Name()
-		if e.IsTrunk(branch) {
+	ranges := e.readBranchRanges(ctx, branches)
+	data := read(ctx, ranges.HistoryRanges()...)
+	for _, name := range ranges.order {
+		if name == ranges.trunk {
 			var zero T
 			result.Set(name, zero)
 			continue
 		}
-		rr, err := snapshot.Get(name)
+		rr, err := ranges.Get(name)
 		if err != nil {
 			result.Fail(name, err)
 			continue
 		}
-		ranges = append(ranges, rr)
-		byBranch[name] = rr
-	}
-	data := read(ctx, ranges...)
-	for name, rr := range byBranch {
 		commits, err := data.Get(rr.String())
 		result.Record(name, project(rr, commits), err)
 	}
@@ -175,7 +122,7 @@ func readBranchHistory[C, T any](e *engineImpl, ctx context.Context, branches Br
 // keeps the file count consistent with the additions/deletions for a branch
 // whose parent has advanced since it diverged.
 func (e *engineImpl) BatchChangedFileCounts(ctx context.Context, branches Branches) map[string]int {
-	diffs := e.readBranchDiffs(ctx, e.branchDiffRanges(ctx, branches), git.DiffNames)
+	diffs := e.readBranchDiffs(ctx, e.readBranchRanges(ctx, branches), git.DiffNames)
 	result := make(map[string]int, len(branches))
 	for _, branch := range branches {
 		result[branch.Name()] = len(diffs[branch.Name()].Files)
@@ -188,7 +135,7 @@ func (e *engineImpl) BatchChangedFileCounts(ctx context.Context, branches Branch
 // name. Forge status (CI, reviews) is a separate concern joined at render time,
 // not part of this.
 func (e *engineImpl) BatchBranchStats(ctx context.Context, branches Branches) map[string]BranchStat {
-	ranges := e.branchDiffRanges(ctx, branches)
+	ranges := e.readBranchRanges(ctx, branches)
 	// Counts and the diff batch are independent. Overlap them so batching does
 	// not add a serial diff phase to the latency of a small stack.
 	var diffs map[string]git.DiffSummary
@@ -196,12 +143,10 @@ func (e *engineImpl) BatchBranchStats(ctx context.Context, branches Branches) ma
 	diffRead.Go(func() {
 		diffs = e.readBranchDiffs(ctx, ranges, git.DiffStats)
 	})
-	pending := make([]git.RevRange, 0, len(ranges))
-	for _, rr := range ranges {
-		if rr.Base != "" && rr.Head != "" && rr.Base != rr.Head {
-			if _, cached := e.commitCountCache.Load(rr); !cached {
-				pending = append(pending, rr)
-			}
+	pending := make([]git.RevRange, 0, len(ranges.order))
+	for _, rr := range ranges.changed() {
+		if _, cached := e.commitCountCache.Load(rr); !cached {
+			pending = append(pending, rr)
 		}
 	}
 	counts := e.git.ReadCommitCounts(ctx, pending...)
@@ -213,7 +158,7 @@ func (e *engineImpl) BatchBranchStats(ctx context.Context, branches Branches) ma
 	diffRead.Wait()
 	result := make(map[string]BranchStat, len(branches))
 	for _, branch := range branches {
-		rr := ranges[branch.Name()]
+		rr, _ := ranges.Get(branch.Name())
 		stat := BranchStat{ShortSHA: git.ShortRevision(rr.Head, 0)}
 		if count, ok := e.commitCountCache.Load(rr); ok {
 			stat.CommitCount = count.(int)

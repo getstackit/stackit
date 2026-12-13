@@ -23,6 +23,46 @@ Stackit uses five ref namespaces:
 | `refs/stackit/remote-stacks/{stack-id}` | Fetched remote stack metadata (read-only) | N/A (fetched) |
 | `refs/stackit/undo/{snapshot-id}` | Working-tree captures anchored to an undo snapshot | No |
 
+## Reading a stack during one operation
+
+Call `Engine.StackSnapshot(ctx, strategy)` once and pass that view through
+discovery and rendering. It captures branch metadata and HEAD, then indexes
+depth, effective scope, sorted children, and stack roots. `StackRoot(name)`
+returns the direct child of trunk in constant time, or an empty string for
+trunk and disconnected branches. `CyclicBranches()` lists branches whose
+parent edges the snapshot ignored to break cycles. Git metadata stays intact.
+
+Use `Stack(root)` for one independent stack or `SelectStacks(roots)` for an
+ordered selection. An empty selection includes every stack. A `Stack` keeps
+the full membership for commands. Its `DisplayBranches()` iterator hides
+the worktree anchor and adjusts parent and depth on copies.
+
+`BranchNames` keeps traversal order. Its `Set()` method creates a
+`BranchNameSet` for repeated membership checks. Snapshot accessors return
+copies, so sorting a selection leaves the snapshot's order intact.
+
+For HTTP responses, `SnapshotForDisplay` also captures local branch tips and
+stack descriptions. It retries if a rebuild publishes another generation
+during capture. History, diffs, and restack status use those captured tips.
+Remote refs and GitHub checks are separate observations. The generation
+identifies the engine's cached branch list and metadata within one process.
+External Git writes can precede the watcher's next refresh.
+
+Use `stackview.ForStacks` or `stackview.ForBranches` to select the rows for
+a response. Stack summaries use local facts alone. For details, call
+`WithDetails` once on the selection before iterating. It returns a view
+with Git and GitHub data batched across all selected branches.
+
+`BranchRanges(names)` groups captured revisions for batched Git reads.
+`Heads()` includes known tips even when a parent is missing. `HistoryRanges()`
+requires both endpoints and skips trunk. Equal endpoints describe an empty
+branch. Command reads preserve per-branch errors so callers can distinguish
+a failed read from an empty history.
+
+Graph methods returning `Branches` resolve live handles for command callers.
+Use fresh validation and the existing metadata transactions for mutations.
+A snapshot cannot authorize a write or replace a compare-and-swap check.
+
 ## Undo Snapshot Captures
 
 **Refs**: `refs/stackit/undo/{snapshot-id}` and `refs/stackit/undo/{snapshot-id}-untracked`

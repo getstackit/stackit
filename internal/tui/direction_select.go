@@ -224,7 +224,7 @@ func NewDirectionSelectModel(ctx context.Context, eng engine.StackView, currentB
 		if node == nil {
 			break
 		}
-		current = graph.Parent(node.Branch)
+		current = node.Parent
 	}
 	// Add trunk at the beginning
 	stackPath = append([]string{graph.TrunkName()}, stackPath...)

@@ -64,7 +64,7 @@ func (e *engineImpl) readRevisions(ctx context.Context, names []string) Revision
 // else the parent's current tip) but resolving the whole set in one batched pass.
 func (e *engineImpl) BatchDivergencePoints(ctx context.Context, branches Branches) RevisionMap {
 	result := make(RevisionMap, len(branches))
-	for name, rr := range e.branchDiffRanges(ctx, branches) {
+	for name, rr := range e.readBranchRanges(ctx, branches).resolved() {
 		result[name] = rr.Base
 	}
 	return result

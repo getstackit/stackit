@@ -236,18 +236,17 @@ func TestTryConflictFreeReplayMultiCommitChainsEachCommit(t *testing.T) {
 func TestGroupSpecsByDepth(t *testing.T) {
 	t.Parallel()
 
-	graph := &StackGraph{nodes: map[string]*StackNode{
-		"a": {Depth: 1},
-		"b": {Depth: 2},
-		"c": {Depth: 2},
-		"e": {Depth: 4},
-	}}
+	snapshot := NewStackSnapshot("main", "", []BranchSnapshot{
+		{Name: "main"}, {Name: "a", Parent: "main"},
+		{Name: "b", Parent: "a"}, {Name: "c", Parent: "a"},
+		{Name: "d", Parent: "c"}, {Name: "e", Parent: "d"},
+	}, SortStrategyAlphabetical)
 
 	t.Run("orders levels by depth, skips empty depths, and puts unknown branches at depth 0", func(t *testing.T) {
 		t.Parallel()
 
 		specs := []RebaseSpec{{Branch: "e"}, {Branch: "c"}, {Branch: "a"}, {Branch: "unknown"}, {Branch: "b"}}
-		levels := groupSpecsByDepth(graph, specs)
+		levels := groupSpecsByDepth(snapshot, specs)
 
 		require.Equal(t, []validationLevel{
 			{depth: 0, specs: []RebaseSpec{{Branch: "unknown"}}},
@@ -260,6 +259,6 @@ func TestGroupSpecsByDepth(t *testing.T) {
 	t.Run("returns nil for no specs", func(t *testing.T) {
 		t.Parallel()
 
-		require.Nil(t, groupSpecsByDepth(graph, nil))
+		require.Nil(t, groupSpecsByDepth(snapshot, nil))
 	})
 }

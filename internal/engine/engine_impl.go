@@ -294,10 +294,12 @@ func (e *engineImpl) ensureSharedLoaded() {
 		allMeta, _ := e.batchReadMetadata(branches)
 
 		e.mu.Lock()
-		e.state.applySharedMetadata(trunk, branches, allMeta)
+		// A concurrent rebuild may have already published newer metadata.
+		if !e.sharedLoaded.Load() {
+			e.state.applySharedMetadata(trunk, branches, allMeta)
+			e.sharedLoaded.Store(true)
+		}
 		e.mu.Unlock()
-
-		e.sharedLoaded.Store(true)
 	})
 }
 
@@ -336,14 +338,12 @@ func (e *engineImpl) ensureBranchSharedLoaded(branchName string) {
 // ensureLocalLoaded reads local metadata for all known branches and applies
 // the Frozen flag to state. Same locking contract as ensureSharedLoaded.
 //
-// Local metadata is layered on top of shared, so this is typically called
-// after ensureSharedLoaded — but the order is enforced naturally because
-// applyLocalMetadata only sets Frozen and creates wrapper entries for any
-// branches that didn't appear in the shared pass.
+// Load shared state first because its initial fill replaces branchState.
 func (e *engineImpl) ensureLocalLoaded() {
 	if e.localLoaded.Load() {
 		return
 	}
+	e.ensureSharedLoaded()
 	e.localLoadOnce.Do(func() {
 		e.mu.RLock()
 		branches := slices.Clone(e.state.branches)
@@ -352,10 +352,11 @@ func (e *engineImpl) ensureLocalLoaded() {
 		allLocalMeta := e.batchReadLocalMetadata(branches)
 
 		e.mu.Lock()
-		e.state.applyLocalMetadata(allLocalMeta)
+		if !e.localLoaded.Load() {
+			e.state.applyLocalMetadata(allLocalMeta)
+			e.localLoaded.Store(true)
+		}
 		e.mu.Unlock()
-
-		e.localLoaded.Store(true)
 	})
 }
 
@@ -376,11 +377,7 @@ func (e *engineImpl) Reset(ctx context.Context, newTrunkName string) error {
 		}
 	}
 
-	e.mu.Lock()
-	e.trunk = newTrunkName
-	e.mu.Unlock()
-
-	return e.rebuild(ctx)
+	return e.rebuildWithTrunk(ctx, newTrunkName)
 }
 
 // readState returns the cached BranchState for a branch by name, or nil if
@@ -398,11 +395,7 @@ func (e *engineImpl) readState(name string) *BranchState {
 
 // Rebuild reloads branch cache with new trunk
 func (e *engineImpl) Rebuild(ctx context.Context, newTrunkName string) error {
-	e.mu.Lock()
-	e.trunk = newTrunkName
-	e.mu.Unlock()
-
-	return e.rebuild(ctx)
+	return e.rebuildWithTrunk(ctx, newTrunkName)
 }
 
 // RebuildBranches refreshes cached state for only the named branches, re-reading

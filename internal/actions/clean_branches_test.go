@@ -180,7 +180,8 @@ func TestCleanBranches(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		require.Contains(t, result.SkippedCheckedOut, "branch1")
+		require.Len(t, result.CheckoutHolds, 1)
+		require.Equal(t, "branch1", result.CheckoutHolds[0].Branch)
 		require.True(t, s.Engine.GetBranch("branch1").IsTracked())
 		require.NotContains(t, result.DeletedBranches, "branch1")
 

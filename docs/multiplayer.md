@@ -253,6 +253,11 @@ commits that deletion into the stack. So Stackit does not restack the branch at
 all. The branch is **held**, and it self-heals on the next restack once the
 worktree is clean.
 
+During application, restack finishes the current branch before honoring a
+cancellation request. This includes updating the checkout after moving the
+ref. A reset failure names the affected branch and path. Inspect the index
+and files there before staging anything.
+
 ### What holds a branch
 
 | Worktree state | Held? |
@@ -337,8 +342,9 @@ prefixed with which ancestor it is, since the remedy lives there.
 `restack` and `sync` also report holds found before the run starts. Both read
 one implementation in `internal/actions/worktree_holds.go`, so a managed
 worktree that is dirty, mid-rebase, or uninspectable holds its stack under
-either command; a managed worktree whose directory is gone holds nothing, so
-sync's orphan cleanup can retire it. `restack` reads the full report
+either command. A missing directory still holds the stack while Git lists
+a branch at that path. Once Git no longer has that checkout registered,
+sync can retire the orphaned registration. `restack` reads the full report
 (`CollectRestackWorktreeHolds`, every physical checkout); `sync` reads only the
 stack-scoped part (`ManagedWorktreeHolds`) and leaves single-branch holds to the
 engine, which reports them per row. Rebase-in-progress detection is still

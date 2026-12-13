@@ -66,9 +66,13 @@ stackit create add-feature -m "feat: add new feature"
 | Command | Description |
 |---------|-------------|
 | `stackit worktree create <name>` | Create a new worktree |
-| `stackit worktree open <name>` | Open an existing worktree |
+| `stackit worktree open [name]` | Search managed worktrees or open one directly |
 | `stackit worktree list` | List all worktrees |
 | `stackit worktree remove <name>` | Remove a worktree |
+
+Run `stackit worktree open` in a terminal and press `/` to search. Press
+Enter to open the selected worktree or Esc to cancel. In scripts, supply
+the worktree name or anchor branch.
 
 ## Related
 

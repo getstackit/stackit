@@ -13,7 +13,7 @@ If you already have managed worktrees from before hidden anchors were introduced
 | `stackit worktree create <name>` | Create a new worktree with a fresh anchor branch |
 | `stackit worktree attach <branch>` | Create a worktree for an existing stack |
 | `stackit worktree list` | List all managed worktrees |
-| `stackit worktree open <name>` | Open/cd to a worktree |
+| `stackit worktree open [name]` | Search managed worktrees or open one directly |
 | `stackit worktree remove <name>` | Remove an empty worktree and delete its hidden anchor |
 | `stackit worktree detach <name>` | Remove worktree but keep branches |
 | `stackit worktree prune` | Clean up empty/stale worktrees |
@@ -226,8 +226,12 @@ list`.
 ### `worktree open` - Navigate to a worktree
 
 ```bash
-stackit worktree open my-feature
+stackit worktree open             # Search in a terminal
+stackit worktree open my-feature  # Select by name
 ```
+
+Press `/` to search, Enter to open the selection, or Esc to cancel.
+In scripts, pass the worktree name or anchor branch.
 
 With shell integration enabled, this changes your directory to the worktree. Without shell integration, it prints the path for use with `cd $(...)`.
 
@@ -398,6 +402,18 @@ the restack. If the check cannot be performed, the branch is held as a
 precaution. Commit or stash the changes and run the command again.
 
 ---
+
+## Missing checkout directories
+
+Git may still list a branch at a missing path. Run `git worktree list` and
+check whether the directory moved before removing the registration. A moved
+checkout can still contain uncommitted changes.
+
+- If you moved the directory, run `git worktree repair <new-path>`.
+- If you deleted it, run `git worktree remove <old-path>` to clear that entry.
+
+Retry `stackit restack` or `stackit sync`. This also applies to a missing
+checkout of trunk that prevents sync from updating it.
 
 ## Create vs Attach
 

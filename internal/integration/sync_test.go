@@ -1,6 +1,8 @@
 package integration
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -617,31 +619,46 @@ func TestSquashMergeMiddleOfStack(t *testing.T) {
 
 func TestSyncLinearStackDeletesMergedMiddleBranch(t *testing.T) {
 	t.Parallel()
-	testSyncMergedMiddleBranch(t, false)
+	testSyncMergedMiddleBranch(t, "none", "squash")
 }
 
 func TestSyncLinearStackKeepsCheckedOutMiddleBranch(t *testing.T) {
 	t.Parallel()
-	testSyncMergedMiddleBranch(t, true)
+	for _, holder := range []string{"primary", "dirty linked"} {
+		for _, method := range []string{"squash", "merge", "rebase"} {
+			t.Run(holder+"/"+method, func(t *testing.T) {
+				t.Parallel()
+				testSyncMergedMiddleBranch(t, holder, method)
+			})
+		}
+	}
 }
 
-func testSyncMergedMiddleBranch(t *testing.T, checkedOut bool) {
+func testSyncMergedMiddleBranch(t *testing.T, holder, method string) {
 	t.Helper()
 	sh := scenario.NewRemoteScenario(t)
 	disableCommitSigning(t, sh)
 
-	// main -> a -> b -> c, with b squash-merged onto a.
+	// main -> a -> b -> c, with both commits of b landed on a.
 	sh.CreateBranch("a").CommitChange("a.txt", "a").TrackBranch("a", "main")
-	sh.CreateBranch("b").CommitChange("b.txt", "b").TrackBranch("b", "a")
+	sh.CreateBranch("b").CommitChange("b.txt", "b").CommitChange("b2.txt", "b2").TrackBranch("b", "a")
 	sh.CreateBranch("c").CommitChange("c.txt", "c").TrackBranch("c", "b")
-	sh.Checkout("a").CommitChange("b.txt", "b")
+	sh.Checkout("a")
+	switch method {
+	case "squash":
+		sh.RunGit("merge", "--squash", "b").RunGit("commit", "-m", "squash b")
+	case "merge":
+		sh.RunGit("merge", "--no-ff", "-m", "merge b", "b")
+	case "rebase":
+		sh.RunGit("cherry-pick", "-x", "a..b")
+	}
 	markPrMerged(t, sh, "b", 2, "a")
 
 	// Recreate the action context from stack.shape, as the CLI does.
 	require.NoError(t, sh.Scene.Repo.RunGitCommand("config", "--local", "stackit.stack.shape", config.StackShapeLinear))
 	cfg, err := config.LoadConfig(sh.Scene.Dir)
 	require.NoError(t, err)
-	if checkedOut {
+	if holder == "primary" {
 		// Run sync from a linked checkout while the primary worktree holds b.
 		sh.Checkout("b")
 		linked := t.TempDir() + "/linked"
@@ -649,7 +666,14 @@ func testSyncMergedMiddleBranch(t *testing.T, checkedOut bool) {
 		sh.Context.RepoRoot = linked
 	} else {
 		sh.Checkout("main")
+		if holder == "dirty linked" {
+			// A clean linked worktree can be removed during cleanup.
+			path := filepath.Join(t.TempDir(), "linked")
+			sh.RunGit("worktree", "add", path, "b")
+			require.NoError(t, os.WriteFile(filepath.Join(path, "draft.txt"), []byte("draft"), 0o600))
+		}
 	}
+	before := sh.Git.ReadRevisions(t.Context(), "b", "c").Values()
 	linearEngine, err := engine.NewEngine(t.Context(), engine.Options{
 		RepoRoot:     sh.Context.RepoRoot,
 		Trunk:        cfg.Trunk(),
@@ -665,9 +689,12 @@ func testSyncMergedMiddleBranch(t *testing.T, checkedOut bool) {
 
 	branches, err := sh.Scene.Repo.LocalBranches()
 	require.NoError(t, err)
-	if checkedOut {
+	if holder != "none" {
+		require.Equal(t, before, sh.Git.ReadRevisions(t.Context(), "b", "c").Values())
 		require.Contains(t, branches, "b")
 		require.Equal(t, []string{"b"}, handler.summary.HeldBranches)
+		require.Len(t, handler.summary.WorktreeHolds, 1)
+		require.Contains(t, handler.summary.WorktreeHolds[0].Reason, "worktree")
 		require.False(t, handler.summary.UpToDate)
 		require.Zero(t, handler.summary.BranchesReparented)
 		require.Equal(t, "a", sh.Engine.GetBranch("b").Parent().Name())

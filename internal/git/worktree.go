@@ -529,6 +529,9 @@ func (r *runner) WorktreeResetBlocker(ctx context.Context, worktreePath Worktree
 	tracked, err := r.WorktreeHasTrackedChanges(ctx, worktreePath)
 	switch {
 	case err != nil:
+		if _, statErr := os.Stat(worktreePath.String()); errors.Is(statErr, os.ErrNotExist) {
+			return PrunableWorktreeReason
+		}
 		return fmt.Sprintf("could not be inspected: %v", err)
 	case tracked:
 		return "has uncommitted changes"

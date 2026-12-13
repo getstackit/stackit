@@ -10,11 +10,24 @@ import (
 	"github.com/getstackit/stackit/internal/actions/handler"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
+	"github.com/getstackit/stackit/internal/tui/absorbreview"
 )
+
+// absorbPrompts adds destination review to the standard confirmation prompt.
+type absorbPrompts struct {
+	handler.Confirmer
+}
+
+// Review lets the caller keep the matched commit, choose another branch tip,
+// or leave a hunk in the index.
+func (absorbPrompts) Review(proposals []absorb.Proposal, tips []absorb.Destination) ([]string, error) {
+	return absorbreview.Prompt(proposals, tips)
+}
 
 // NewAbsorbCmd creates the absorb command
 func NewAbsorbCmd() *cobra.Command {
 	var (
+		review       bool
 		into         string
 		all          bool
 		dryRun       bool
@@ -40,6 +53,7 @@ By default absorb restacks all affected descendants and returns you to the
 original branch. Unassigned changes stay staged.
 
 Examples:
+  stackit absorb --review
   stackit absorb --dry-run
   stackit absorb --into feat/auth
   stackit absorb --force --json
@@ -59,10 +73,11 @@ Use --show-conflict to see the current conflict state and what changes were bein
 
 				var confirm handler.Confirmer
 				if ctx.Interactive {
-					confirm = ctx.Prompts()
+					confirm = absorbPrompts{ctx.Prompts()}
 				}
 				// Run absorb action
 				return absorb.Action(ctx.Context, deps, absorb.Options{
+					Review:  review,
 					Into:    into,
 					All:     all,
 					DryRun:  dryRun,
@@ -75,6 +90,7 @@ Use --show-conflict to see the current conflict state and what changes were bein
 		},
 	}
 
+	cmd.Flags().BoolVar(&review, "review", false, "Review destinations for every staged text hunk before confirming.")
 	cmd.Flags().StringVar(&into, "into", "", "Amend staged text changes into this branch's latest commit.")
 	_ = cmd.RegisterFlagCompletionFunc("into", common.CompleteBranches)
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "Stage all unstaged tracked changes before absorbing. Stage new files separately with git add.")

@@ -1,11 +1,14 @@
 package cli_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/getstackit/stackit/internal/config"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
@@ -246,4 +249,72 @@ func TestConfigCommand(t *testing.T) {
 		require.Contains(t, output, "undo.enabled")
 		require.Contains(t, output, "true")
 	})
+}
+
+func TestConfigPersonalOptions(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInProcess(true)
+	store := git.NewConfigStore(s.Scene.Dir)
+	for _, opt := range config.Options {
+		key := opt.CLIKey()
+		if key == "" {
+			continue
+		}
+		setKey, value := key, "example"
+		switch opt.Type {
+		case config.StringList:
+			setKey += ".add"
+		case config.Bool:
+			value = strconv.FormatBool(opt.Default == false)
+		case config.Int:
+			value = strconv.Itoa(opt.Min + 2)
+		case config.String:
+			if len(opt.ValidValues) != 0 {
+				value = opt.ValidValues[0]
+			} else if key == config.YAMLPathBranchPattern {
+				value = "test/{message}"
+			}
+		}
+
+		s.RunCli("config", "set", setKey, value)
+		stored, err := store.Get(opt.GitKey)
+		require.NoError(t, err)
+		require.Equal(t, value, stored, key)
+		out, err := s.RunCliAndGetOutput("config", "get", key)
+		require.NoError(t, err, key)
+		require.Equal(t, value, strings.TrimSpace(out), key)
+		if opt.ClearOnly {
+			s.RunCli("config", "set", key+".clear", "true")
+		} else {
+			s.RunCli("config", "unset", key)
+		}
+		require.False(t, store.Exists(opt.GitKey), key)
+	}
+}
+
+func TestConfigResetUndo(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInProcess(true)
+	s.RunCli("config", "set", "undo.enabled", "false")
+	s.RunCli("config", "reset")
+	out, err := s.RunCliAndGetOutput("config", "get", "undo.enabled")
+	require.NoError(t, err)
+	require.Equal(t, "true", strings.TrimSpace(out))
+}
+
+func TestConfigRejectsSpecialKeys(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInProcess(true)
+	for _, args := range [][]string{
+		{"set", "hooks.post-worktree-create", "example"},
+		{"set", "hooks.approved.pre-modify", "example"},
+		{"get", "hooks.approved"},
+		{"unset", "hooks.post-worktree-create"},
+		{"set", "submit.labels", "example"},
+		{"unset", "trunks"},
+	} {
+		out, err := s.RunCliAndGetOutput(append([]string{"config"}, args...)...)
+		require.Error(t, err, args)
+		require.Contains(t, out, "unknown configuration key")
+	}
 }

@@ -78,6 +78,7 @@ type Destination struct {
 
 // Proposal holds the suggested commit, or the reason an edit stays staged.
 type Proposal struct {
+	Branch string
 	Hunk   git.Hunk
 	SHA    string
 	Reason UnabsorbableReason

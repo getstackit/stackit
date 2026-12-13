@@ -18,24 +18,15 @@ type ViewGitHub interface {
 	BatchGetPRTitles(ctx context.Context, prNumbers []git.PRNumber) (map[git.PRNumber]string, error)
 }
 
-// ViewEngine is the engine surface the /view payload reads: stack structure,
-// the batched per-branch data, mapper lookups, and recent trunk commits.
-type ViewEngine interface {
-	engine.StackView
-	stackview.BranchDataReader
-	httpcontract.MapperReader
-	GetRecentTrunkCommits(ctx context.Context, count int) ([]git.RecentCommit, error)
-}
-
 // ViewAssembler builds the combined /view payload.
 type ViewAssembler struct {
-	eng        ViewEngine
+	eng        engine.DisplayReader
 	gh         ViewGitHub
 	remote     string
 	visibility Visibility
 }
 
-func NewViewAssembler(eng ViewEngine, gh ViewGitHub, remote string, visibility Visibility) *ViewAssembler {
+func NewViewAssembler(eng engine.DisplayReader, gh ViewGitHub, remote string, visibility Visibility) *ViewAssembler {
 	return &ViewAssembler{
 		eng:        eng,
 		gh:         gh,
@@ -45,22 +36,23 @@ func NewViewAssembler(eng ViewEngine, gh ViewGitHub, remote string, visibility V
 }
 
 func (a *ViewAssembler) Build(ctx context.Context) (httpcontract.ViewResponse, error) {
-	stacks := stackview.DiscoverStacksWithSort(ctx, a.eng, engine.SortStrategySmart)
-
-	graph := a.eng.Graph(ctx, engine.SortStrategySmart)
-	checksMap := a.fetchChecks(ctx, stacks)
-	details := a.mapStackDetails(ctx, graph, stacks, checksMap)
-
-	recentlyMerged := a.fetchRecentlyMerged(ctx)
+	snapshot := a.eng.SnapshotForDisplay(ctx, engine.SortStrategySmart)
+	view, _ := stackview.ForStacks(snapshot, "")
+	stacks := view.WithDetails(ctx, a.eng, a.gh).Stacks()
+	details := make([]httpcontract.StackDetail, 0, len(stacks))
+	for _, stack := range stacks {
+		details = append(details, httpcontract.MapStackDetail(stack))
+	}
+	recentlyMerged := a.fetchRecentlyMerged(ctx, snapshot)
 
 	return httpcontract.ViewResponse{
-		Repo:           a.buildRepo(ctx),
+		Repo:           a.buildRepo(ctx, snapshot.StackSnapshot),
 		Stacks:         details,
 		RecentlyMerged: recentlyMerged,
 	}, nil
 }
 
-func (a *ViewAssembler) buildRepo(ctx context.Context) httpcontract.RepoResponse {
+func (a *ViewAssembler) buildRepo(ctx context.Context, snapshot *engine.StackSnapshot) httpcontract.RepoResponse {
 	owner, repo := "", ""
 	var currentUser string
 	if a.gh != nil {
@@ -78,59 +70,16 @@ func (a *ViewAssembler) buildRepo(ctx context.Context) httpcontract.RepoResponse
 	return httpcontract.RepoResponse{
 		Owner:         owner,
 		Repo:          repo,
-		Trunk:         a.eng.Trunk().Name(),
-		CurrentBranch: a.eng.CurrentBranchName(ctx),
+		Trunk:         snapshot.TrunkName(),
+		CurrentBranch: snapshot.CurrentBranch(),
 		Remote:        a.remote,
 		CurrentUser:   currentUser,
 	}
 }
 
-func (a *ViewAssembler) fetchChecks(ctx context.Context, stacks stackview.Stacks) github.ChecksByBranch {
-	if a.gh == nil {
-		return nil
-	}
-
-	allBranches := stacks.AllBranchNames()
-	if len(allBranches) == 0 {
-		return nil
-	}
-
-	checksMap, _ := a.gh.BatchGetPRChecksStatus(ctx, allBranches)
-	return checksMap
-}
-
-func (a *ViewAssembler) mapStackDetails(
-	ctx context.Context,
-	graph *engine.StackGraph,
-	stacks stackview.Stacks,
-	checksMap github.ChecksByBranch,
-) []httpcontract.StackDetail {
-	// One batch pass over every branch in every stack, not one per stack —
-	// see stackview.BranchData.
-	branches := stackview.BranchesFromGraph(graph, stacks.AllBranchNames())
-	data := stackview.FetchBranchData(ctx, a.eng, branches)
-
-	details := make([]httpcontract.StackDetail, 0, len(stacks))
-	for _, stack := range stacks {
-		detail := httpcontract.MapStackDetail(ctx, a.eng, graph, stackInput(stack), checksMap, data)
-		details = append(details, detail)
-	}
-	return details
-}
-
-// stackInput converts a discovered stack into the mapper's input shape.
-func stackInput(stack stackview.StackInfo) httpcontract.StackInput {
-	return httpcontract.StackInput{
-		RootBranch:  stack.RootBranch,
-		AllBranches: stack.AllBranches,
-		PRCount:     stack.PRCount,
-		Scope:       engine.NewScope(stack.Scope),
-	}
-}
-
-func (a *ViewAssembler) fetchRecentlyMerged(ctx context.Context) []httpcontract.TrunkCommitResponse {
-	recentCommits, err := a.eng.GetRecentTrunkCommits(ctx, 10)
-	if err != nil || len(recentCommits) == 0 {
+func (a *ViewAssembler) fetchRecentlyMerged(ctx context.Context, snapshot engine.DisplaySnapshot) []httpcontract.TrunkCommitResponse {
+	recentCommits := a.eng.RecentSnapshotCommits(ctx, snapshot, 10)
+	if len(recentCommits) == 0 {
 		return nil
 	}
 

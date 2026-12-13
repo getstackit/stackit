@@ -13,8 +13,7 @@ import (
 // ApplyEngine lists exactly the engine methods applying a plan calls.
 type ApplyEngine interface {
 	engine.BranchLookup
-	Trunk() engine.Branch
-	Graph(ctx context.Context, strategy engine.SortStrategy) *engine.StackGraph
+	StackSnapshot(ctx context.Context, strategy engine.SortStrategy) *engine.StackSnapshot
 	CurrentBranch(ctx context.Context) *engine.Branch
 	GetCurrentRevision(ctx context.Context) (string, error)
 	RestackBranches(ctx context.Context, branches engine.Branches, opts engine.RestackOpts) (engine.RestackBatchResult, error)
@@ -324,27 +323,15 @@ func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict strin
 // conflict is moved from the apply set into the blocked set. Returns the
 // filtered apply set and the extended blocked list.
 func holdBackConflictedStacks(ctx context.Context, eng ApplyEngine, success engine.Branches, conflicts, blocked []string) (engine.Branches, []string) {
-	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-	trunk := eng.Trunk().Name()
-	rootOf := func(name string) string {
-		cur := name
-		for {
-			node := graph.GetNode(cur)
-			if node == nil || node.Parent == "" || node.Parent == trunk {
-				return cur
-			}
-			cur = node.Parent
-		}
-	}
-
-	conflictedRoots := make(map[string]bool, len(conflicts))
+	snapshot := eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+	conflictedRoots := make(engine.BranchNameSet, len(conflicts))
 	for _, name := range conflicts {
-		conflictedRoots[rootOf(name)] = true
+		conflictedRoots[snapshot.ComponentRoot(name)] = true
 	}
 
 	kept := engine.NewBranchesBuilder(len(success))
 	for _, branch := range success {
-		if conflictedRoots[rootOf(branch.Name())] {
+		if conflictedRoots.Contains(snapshot.ComponentRoot(branch.Name())) {
 			blocked = append(blocked, branch.Name())
 			continue
 		}

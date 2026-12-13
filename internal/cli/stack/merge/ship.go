@@ -288,7 +288,7 @@ func runMultiStackShip(ctx *app.Context, opts shipMultiStackOptions) error {
 		if stack.PRCount > 0 {
 			label += fmt.Sprintf(", %d PRs", stack.PRCount)
 		}
-		if stack.Scope != "" {
+		if stack.Scope.IsDefined() {
 			label += fmt.Sprintf(", scope: %s", stack.Scope)
 		}
 		label += ")"

@@ -665,7 +665,7 @@ func (m *Model) buildStackPath(ctx context.Context) {
 		if node == nil {
 			break
 		}
-		current = graph.Parent(node.Branch)
+		current = node.Parent
 	}
 	// Add trunk at the beginning
 	path = append([]string{graph.TrunkName()}, path...)

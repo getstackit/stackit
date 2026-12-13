@@ -1,8 +1,6 @@
 package httpcontract
 
 import (
-	"context"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -13,72 +11,20 @@ import (
 	"github.com/getstackit/stackit/internal/github"
 )
 
-// MapperReader is the engine surface the mappers read beyond their batched
-// inputs.
-type MapperReader interface {
-	CurrentBranchName(ctx context.Context) string
-	GetScope(branch engine.Branch) engine.Scope
-	GetStackDescription(ctx context.Context, branch engine.Branch) *git.StackDescription
-}
-
-// BranchInput is everything MapBranch needs about one branch. RemoteStatus,
-// Stat, Commits, CommitInfo, and NeedsRestack should each come from a single
-// batch call covering all branches being mapped in the current request
-// (ReadBranchRemoteStatuses, BatchBranchStats, BatchCommits,
-// BatchCommitInfo, ReadBranchStatuses), not per-branch calls — per-branch
-// reads spawn a git process per field per branch.
-type BranchInput struct {
-	Branch       engine.Branch
-	Node         *engine.StackNode
-	Checks       *github.CheckStatus
-	RemoteStatus engine.BranchRemoteStatus
-	Stat         engine.BranchStat
-	Commits      git.Commits
-	CommitInfo   git.CommitInfo
-	NeedsRestack bool
-}
-
-// NewBranchInput assembles a BranchInput from the batched data resolved by
-// stackview.FetchBranchData.
-func NewBranchInput(node *engine.StackNode, checks *github.CheckStatus, data stackview.BranchData) BranchInput {
-	branch := node.Branch
-	name := branch.Name()
-	return BranchInput{
-		Branch:       branch,
-		Node:         node,
-		Checks:       checks,
-		RemoteStatus: data.RemoteStatuses.ForBranch(branch),
-		Stat:         data.Stats[name],
-		Commits:      data.Commits[name],
-		CommitInfo:   data.CommitInfo[name],
-		NeedsRestack: !data.Statuses.IsUpToDate(branch),
-	}
-}
-
-// MapBranch converts an engine Branch and its StackNode into an API BranchResponse.
-func MapBranch(ctx context.Context, eng MapperReader, in BranchInput) BranchResponse {
-	branch, node, checks := in.Branch, in.Node, in.Checks
-	remoteStatus, stat, commits, commitInfo, needsRestack := in.RemoteStatus, in.Stat, in.Commits, in.CommitInfo, in.NeedsRestack
+// MapBranch combines a captured branch with Git and forge data from this request.
+func MapBranch(branch stackview.Branch) BranchResponse {
+	remoteStatus, stat, commits, commitInfo := branch.Remote, branch.Stat, branch.Commits, branch.Info
 	resp := BranchResponse{
-		Name:         branch.Name(),
-		Depth:        node.Depth,
-		IsCurrent:    branch.Name() == eng.CurrentBranchName(ctx),
-		NeedsRestack: needsRestack,
-		IsLocked:     branch.IsLocked(),
-		IsFrozen:     branch.IsFrozen(),
-		Children:     node.Children,
-	}
-
-	if parent := branch.Parent(); parent != nil {
-		resp.Parent = parent.Name()
-	}
-
-	if lockReason := branch.LockReason(); lockReason.IsLocked() {
-		resp.LockReason = string(lockReason)
-	}
-
-	if scope := eng.GetScope(branch); scope.IsDefined() {
-		resp.Scope = scope.String()
+		Name:         branch.Name,
+		Parent:       branch.Parent,
+		Depth:        branch.Depth,
+		IsCurrent:    branch.IsCurrent,
+		NeedsRestack: branch.NeedsRestack,
+		IsLocked:     branch.LockReason.IsLocked(),
+		LockReason:   string(branch.LockReason),
+		IsFrozen:     branch.Frozen,
+		Children:     branch.Children,
+		Scope:        branch.Scope.String(),
 	}
 
 	resp.Revision = stat.ShortSHA
@@ -97,13 +43,13 @@ func MapBranch(ctx context.Context, eng MapperReader, in BranchInput) BranchResp
 	}
 
 	// Map PR info
-	if prInfo, err := branch.PrInfo(); err == nil && prInfo != nil && prInfo.Number() != nil {
+	if prInfo := branch.PRInfo(); prInfo != nil && prInfo.Number() != nil {
 		resp.PR = mapPR(prInfo)
 	}
 
 	// Map CI checks
-	if checks != nil {
-		resp.CI = mapCI(checks)
+	if branch.Checks != nil {
+		resp.CI = mapCI(branch.Checks)
 	}
 
 	// Map remote status
@@ -117,116 +63,32 @@ func MapBranch(ctx context.Context, eng MapperReader, in BranchInput) BranchResp
 	return resp
 }
 
-// StackInput identifies one discovered stack to map.
-type StackInput struct {
-	// RootBranch is the stack's root (a direct child of trunk).
-	RootBranch string
-	// AllBranches is every branch in the stack, root to tip.
-	AllBranches []string
-	// PRCount is the number of PRs in the stack.
-	PRCount int
-	// Scope is the stack's scope, if any.
-	Scope engine.Scope
-}
-
-// MapStackSummary creates a StackSummary from stack discovery info. owner is
-// the stack root's PR author, or "" when unknown. statuses should come from a
-// single ReadBranchStatuses batch call covering every stack being summarized
-// in the current request, not one call per stack — see stackview.BranchData.
-func MapStackSummary(ctx context.Context, eng MapperReader, graph *engine.StackGraph, stack StackInput, owner string, statuses engine.BranchStatuses) StackSummary {
-	rootBranch, allBranches, prCount := stack.RootBranch, stack.AllBranches, stack.PRCount
-	currentBranch := eng.CurrentBranchName(ctx)
-	isCurrent := slices.Contains(allBranches, currentBranch)
-
-	// Detect worktree anchor and filter it from display branches
-	hasWorktree := false
-	displayBranches := allBranches
-	rootNode := graph.GetNode(rootBranch)
-	if rootNode != nil && rootNode.Branch.IsWorktreeAnchor() {
-		hasWorktree = true
-		displayBranches = make([]string, 0, len(allBranches)-1)
-		for _, name := range allBranches {
-			if name != rootBranch {
-				displayBranches = append(displayBranches, name)
-			}
-		}
-	}
-
-	status := string(stackview.LocalStatus(graph, displayBranches, statuses))
-
-	// Title and description come exclusively from explicit stack descriptions
-	// set via `stackit describe`. No fallback to PR titles or branch names.
-	var title, description string
-	if rootNode != nil {
-		if stackDesc := eng.GetStackDescription(ctx, rootNode.Branch); stackDesc != nil && !stackDesc.IsEmpty() {
-			title = stackDesc.Title
-			description = stackDesc.Description
-		}
-	}
-
+// MapStackSummary uses the same local facts as the per-branch responses.
+func MapStackSummary(stack stackview.Stack) StackSummary {
+	root := stack.Root()
+	desc := stack.Description()
 	return StackSummary{
-		RootBranch:  rootBranch,
-		Title:       title,
-		Status:      status,
-		Scope:       stack.Scope.String(),
-		BranchCount: len(displayBranches),
-		PRCount:     prCount,
-		IsCurrent:   isCurrent,
-		HasWorktree: hasWorktree,
-		Description: description,
-		Owner:       owner,
+		RootBranch:  root.Name,
+		Title:       desc.Title,
+		Status:      string(stack.LocalStatus()),
+		Scope:       root.Scope.String(),
+		BranchCount: stack.DisplayCount(),
+		PRCount:     stack.PRCount(),
+		IsCurrent:   stack.IsCurrent(),
+		HasWorktree: root.IsWorktreeAnchor(),
+		Description: desc.Description,
+		Owner:       stack.Owner(),
 	}
 }
 
-// MapStackDetail creates a full StackDetail with all branch info. data
-// should come from stackview.FetchBranchData covering every stack being
-// mapped in the current request — see stackview.BranchData.
-func MapStackDetail(ctx context.Context, eng MapperReader, graph *engine.StackGraph, stack StackInput, checksMap github.ChecksByBranch, data stackview.BranchData) StackDetail {
-	rootBranch, allBranches := stack.RootBranch, stack.AllBranches
-	// Derive owner from root branch's PR author
-	var owner string
-	if checksMap != nil {
-		if rootCheck := checksMap[rootBranch]; rootCheck != nil {
-			owner = rootCheck.Author
-		}
+// MapStackDetail combines the stack's display order with batched Git and forge data.
+func MapStackDetail(stack stackview.Stack) StackDetail {
+	summary := MapStackSummary(stack)
+	branches := make([]BranchResponse, 0, summary.BranchCount)
+	for branch := range stack.Branches() {
+		branches = append(branches, MapBranch(branch))
 	}
-
-	summary := MapStackSummary(ctx, eng, graph, stack, owner, data.Statuses)
-
-	// Check if root is a worktree anchor to filter it from branches
-	isAnchor := summary.HasWorktree
-	anchorName := rootBranch
-
-	nodes := make([]*engine.StackNode, 0, len(allBranches))
-	for _, name := range allBranches {
-		if isAnchor && name == anchorName {
-			continue
-		}
-		node := graph.GetNode(name)
-		if node == nil {
-			continue
-		}
-		nodes = append(nodes, node)
-	}
-
-	branches := make([]BranchResponse, 0, len(nodes))
-	for _, node := range nodes {
-		br := MapBranch(ctx, eng, NewBranchInput(node, checksMap.Get(node.Branch.Name()), data))
-		if isAnchor {
-			// Anchor's direct children become display roots
-			if br.Parent == anchorName {
-				br.Parent = ""
-			}
-			// All branches shift up one depth level
-			br.Depth--
-		}
-		branches = append(branches, br)
-	}
-
-	return StackDetail{
-		StackSummary: summary,
-		Branches:     branches,
-	}
+	return StackDetail{StackSummary: summary, Branches: branches}
 }
 
 func mapPR(prInfo *engine.PrInfo) *PRResponse {

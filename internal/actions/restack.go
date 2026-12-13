@@ -34,7 +34,7 @@ type RestackOptions struct {
 	BranchName         string
 	Scope              engine.StackRange
 	AllStacks          bool
-	StackRoots         []string
+	StackRoots         engine.BranchNames
 	ContinueOnConflict bool
 	Parallel           bool // Run independent stack groups in parallel worktrees
 	Jobs               int  // Number of parallel workers (0 = NumCPU)
@@ -322,35 +322,24 @@ func skipDirtyWorktreeStacks(ctx context.Context, deps RestackDeps, groups []res
 }
 
 func branchGroupsForIndependentStacks(ctx context.Context, eng engine.BranchReader, opts RestackOptions) ([]restackBranchGroup, error) {
-	stacks := engine.DiscoverIndependentStacks(ctx, eng)
-	if len(opts.StackRoots) > 0 {
-		stackByRoot := make(map[string]engine.IndependentStack, len(stacks))
-		for _, stack := range stacks {
-			stackByRoot[stack.RootBranch] = stack
-		}
-
-		filtered := make([]engine.IndependentStack, 0, len(opts.StackRoots))
-		for _, root := range opts.StackRoots {
-			stack, ok := stackByRoot[root]
-			if !ok {
-				return nil, fmt.Errorf("stack root %s not found", root)
-			}
-			filtered = append(filtered, stack)
-		}
-		stacks = filtered
+	snapshot := eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+	stacks, err := snapshot.SelectStacks(opts.StackRoots)
+	if err != nil {
+		return nil, err
 	}
 
 	groups := make([]restackBranchGroup, 0, len(stacks))
 	for _, stack := range stacks {
-		branches := engine.NewBranchesBuilder(len(stack.Branches))
-		for _, branch := range engine.BranchesFromNames(eng, stack.Branches) {
+		names := stack.Branches()
+		branches := engine.NewBranchesBuilder(len(names))
+		for _, branch := range engine.BranchesFromNames(eng, names) {
 			if branch.IsTracked() && !branch.IsTrunk() {
 				branches.Add(branch)
 			}
 		}
 		if built := branches.Build(); len(built) > 0 {
 			groups = append(groups, restackBranchGroup{
-				rootBranch: stack.RootBranch,
+				rootBranch: stack.Root().Name,
 				branches:   built,
 			})
 		}

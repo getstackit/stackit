@@ -28,10 +28,12 @@ func TestBranchSet(t *testing.T) {
 
 	t.Run("Names returns all branch names", func(t *testing.T) {
 		t.Parallel()
-		branches := []string{"main", "feature", "bugfix"}
+		branches := BranchNames{"main", "feature", "bugfix"}
 		set := newBranchSet(branches)
 
-		require.Equal(t, branches, set.Names())
+		branches[0] = "changed"
+		set.Names()[1] = "changed"
+		require.Equal(t, BranchNames{"main", "feature", "bugfix"}, set.Names())
 	})
 
 	t.Run("Len returns correct count", func(t *testing.T) {

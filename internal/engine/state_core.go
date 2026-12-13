@@ -9,6 +9,8 @@ import (
 // BranchState holds the cached metadata state for a single branch.
 // This consolidates what was previously stored in separate maps.
 type BranchState struct {
+	pr                   *PrInfo
+	stackID              string
 	Parent               string         // Parent branch name
 	ParentBranchRevision string         // Stored parent SHA from metadata; "" if none recorded
 	Scope                Scope          // Explicit scope (may be empty)
@@ -79,6 +81,7 @@ func (m BranchStateMap) GetOrCreate(name string) *BranchState {
 }
 
 type stateCore struct {
+	generation     uint64 // version of the branch list and metadata under engine.mu
 	branches       []string
 	branchNamesSet *BranchSet          // cached set for O(1) lookups, lazily built
 	branchState    BranchStateMap      // branch -> consolidated state
@@ -101,6 +104,7 @@ func newStateCoreFromSnapshot(branches []string, branchState BranchStateMap, chi
 }
 
 func (s *stateCore) setBranches(branches []string) {
+	s.generation++
 	s.branches = branches
 	s.branchNamesSet = nil // invalidate cache
 }
@@ -126,6 +130,7 @@ func (s *stateCore) removeBranch(branch string) {
 		s.removeFromChildren(state.Parent, branch)
 	}
 
+	s.generation++
 	s.branchState.Delete(branch)
 	delete(s.childrenMap, branch)
 }
@@ -171,18 +176,8 @@ func (s *stateCore) applySharedMetadata(
 			continue // Skip self-parenting to avoid cycles
 		}
 
-		state := &BranchState{
-			Parent:     parent,
-			LockReason: meta.GetLockReason(),
-			BranchType: meta.GetBranchType(),
-		}
-		if meta.GetScope() != nil {
-			state.Scope = NewScope(*meta.GetScope())
-		}
-		if rev := meta.GetParentBranchRevision(); rev != nil {
-			state.ParentBranchRevision = *rev
-		}
-
+		state := &BranchState{Parent: parent}
+		state.applyMetadata(meta)
 		s.branchState.Set(name, state)
 		s.childrenMap[parent] = append(s.childrenMap[parent], name)
 	}
@@ -199,6 +194,7 @@ func (s *stateCore) applySharedMetadata(
 //
 // Callers must hold the engine write lock.
 func (s *stateCore) applyLocalMetadata(allLocalMeta git.LocalMetaMap) {
+	s.generation++
 	for name, meta := range allLocalMeta {
 		if meta.Frozen {
 			state := s.branchState.GetOrCreate(name)
@@ -208,6 +204,7 @@ func (s *stateCore) applyLocalMetadata(allLocalMeta git.LocalMetaMap) {
 }
 
 func (s *stateCore) updateBranchStateFromMeta(branch string, meta *git.Meta) {
+	s.generation++
 	state := s.branchState.GetOrCreate(branch)
 
 	if parentName := meta.GetParentBranchName(); parentName != nil {
@@ -223,23 +220,24 @@ func (s *stateCore) updateBranchStateFromMeta(branch string, meta *git.Meta) {
 		}
 	}
 
-	if meta.GetScope() != nil {
-		state.Scope = NewScope(*meta.GetScope())
-	} else {
-		state.Scope = Empty()
-	}
+	state.applyMetadata(meta)
+}
 
-	if rev := meta.GetParentBranchRevision(); rev != nil {
-		state.ParentBranchRevision = *rev
-	} else {
-		state.ParentBranchRevision = ""
-	}
-
+func (state *BranchState) applyMetadata(meta *git.Meta) {
+	state.Scope = NewScope(getStringValue(meta.GetScope()))
+	state.ParentBranchRevision = getStringValue(meta.GetParentBranchRevision())
 	state.LockReason = meta.GetLockReason()
 	state.BranchType = meta.GetBranchType()
+	state.stackID = getStringValue(meta.GetStackID())
+	state.pr = NewPrInfoFromMeta(meta)
+	if state.pr != nil && state.pr.number != nil {
+		// The metadata store exposes the number through a pointer.
+		state.pr.number = new(*state.pr.number)
+	}
 }
 
 func (s *stateCore) updateBranchStateFromLocalMeta(branch string, meta *git.LocalMeta) {
+	s.generation++
 	state := s.branchState.GetOrCreate(branch)
 	state.Frozen = meta.Frozen
 }

@@ -39,7 +39,7 @@ func TestBuildRepoOmitsCurrentUserWhenPublic(t *testing.T) {
 	t.Run("private includes the operator identity", func(t *testing.T) {
 		t.Parallel()
 		a := NewViewAssembler(s.Engine, gh, "origin", VisibilityPrivate)
-		repo := a.buildRepo(t.Context())
+		repo := a.buildRepo(t.Context(), s.Engine.StackSnapshot(t.Context(), engine.SortStrategySmart))
 		require.Equal(t, "operator-login", repo.CurrentUser)
 		require.Equal(t, "acme", repo.Owner)
 		require.Equal(t, "widgets", repo.Repo)
@@ -48,7 +48,7 @@ func TestBuildRepoOmitsCurrentUserWhenPublic(t *testing.T) {
 	t.Run("public omits the operator identity", func(t *testing.T) {
 		t.Parallel()
 		a := NewViewAssembler(s.Engine, gh, "origin", VisibilityPublic)
-		repo := a.buildRepo(t.Context())
+		repo := a.buildRepo(t.Context(), s.Engine.StackSnapshot(t.Context(), engine.SortStrategySmart))
 		require.Empty(t, repo.CurrentUser, "a public read-only server must not leak who runs it")
 		// Repo coordinates are public information (they match the PRs on
 		// GitHub) and stay populated.
@@ -127,4 +127,62 @@ func TestBuildReadsRemoteStatusOnceAcrossStacks(t *testing.T) {
 
 	require.Equal(t, int64(1), counting.fetchRemoteShas.Load(),
 		"building /view across multiple stacks must read remote status once, not once per stack")
+}
+
+// Force a watcher refresh in the gap between discovery and rendering.
+type rebuildingGitHub struct {
+	fakeGitHub
+	rebuild func()
+}
+
+func (f *rebuildingGitHub) BatchGetPRChecksStatus(context.Context, []string) (github.ChecksByBranch, error) {
+	f.rebuild()
+	return nil, nil
+}
+
+func TestViewKeepsCapturedStateAcrossRebuild(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack("a", "b").Checkout("b")
+	root := s.Engine.GetBranch("a")
+	require.NoError(t, s.Engine.SetScope(ctx, root, engine.NewScope("original")))
+	require.NoError(t, s.Engine.SetStackDescription(ctx, root, &git.StackDescription{Title: "first"}))
+	require.NoError(t, s.Engine.UpsertPrInfo(ctx, root, engine.NewPrInfo(engine.PrInfoFields{Number: new(git.PRNumber(42))})))
+	before, err := s.Engine.GetRevision(ctx, root)
+	require.NoError(t, err)
+
+	gh := &rebuildingGitHub{rebuild: func() {
+		s.Checkout("a").CommitChange("changed.txt", "new commit")
+		require.NoError(t, s.Engine.SetScope(ctx, root, engine.NewScope("changed")))
+		require.NoError(t, s.Engine.SetStackDescription(ctx, root, &git.StackDescription{Title: "second"}))
+		require.NoError(t, s.Engine.UpsertPrInfo(ctx, root, engine.NewPrInfo(engine.PrInfoFields{Number: new(git.PRNumber(77))})))
+		require.NoError(t, s.Engine.Rebuild(ctx, "main"))
+	}}
+	view, err := NewViewAssembler(s.Engine, gh, "origin", VisibilityPublic).Build(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "b", view.Repo.CurrentBranch)
+	require.Len(t, view.Stacks, 1)
+	stack := view.Stacks[0]
+	require.Equal(t, "first", stack.Title)
+	require.Equal(t, "original", stack.Scope)
+	require.True(t, stack.IsCurrent)
+	require.Equal(t, 1, stack.PRCount)
+	require.Len(t, stack.Branches, 2)
+	a, b := stack.Branches[0], stack.Branches[1]
+	require.NotNil(t, a.PR)
+	require.Equal(t, 42, a.PR.Number)
+	require.Equal(t, git.ShortRevision(before, 0), a.Revision)
+	require.Equal(t, 1, a.CommitCount)
+	require.Len(t, a.Commits, 1)
+	require.False(t, a.IsCurrent)
+	require.True(t, b.IsCurrent)
+	require.Equal(t, "original", b.Scope)
+	require.False(t, b.NeedsRestack)
+
+	next, err := NewViewAssembler(s.Engine, nil, "origin", VisibilityPublic).Build(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "a", next.Repo.CurrentBranch)
+	require.Equal(t, "second", next.Stacks[0].Title)
+	require.Equal(t, 77, next.Stacks[0].Branches[0].PR.Number)
+	require.True(t, next.Stacks[0].Branches[1].NeedsRestack)
 }

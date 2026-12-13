@@ -25,18 +25,13 @@ func TestDiscoverIndependentStacks(t *testing.T) {
 				"stack-b-child": "stack-b",
 			})
 
-		stacks := engine.DiscoverIndependentStacks(t.Context(), s.Engine)
+		stacks := s.Engine.StackSnapshot(t.Context(), engine.SortStrategyAlphabetical).IndependentStacks()
 
-		require.Equal(t, []engine.IndependentStack{
-			{
-				RootBranch: "stack-a",
-				Branches:   []string{"stack-a", "stack-a-child", "stack-a-leaf"},
-			},
-			{
-				RootBranch: "stack-b",
-				Branches:   []string{"stack-b", "stack-b-child"},
-			},
-		}, stacks)
+		require.Len(t, stacks, 2)
+		require.Equal(t, "stack-a", stacks[0].Root().Name)
+		require.Equal(t, engine.BranchNames{"stack-a", "stack-a-child", "stack-a-leaf"}, stacks[0].Branches())
+		require.Equal(t, "stack-b", stacks[1].Root().Name)
+		require.Equal(t, engine.BranchNames{"stack-b", "stack-b-child"}, stacks[1].Branches())
 	})
 
 	t.Run("returns no stacks when trunk has no tracked children", func(t *testing.T) {
@@ -44,7 +39,7 @@ func TestDiscoverIndependentStacks(t *testing.T) {
 
 		s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
 
-		stacks := engine.DiscoverIndependentStacks(t.Context(), s.Engine)
+		stacks := s.Engine.StackSnapshot(t.Context(), engine.SortStrategyAlphabetical).IndependentStacks()
 
 		require.Empty(t, stacks)
 	})
@@ -59,13 +54,10 @@ func TestDiscoverIndependentStacks(t *testing.T) {
 				"child-b": "root",
 			})
 
-		stacks := engine.DiscoverIndependentStacks(t.Context(), s.Engine)
+		stacks := s.Engine.StackSnapshot(t.Context(), engine.SortStrategyAlphabetical).IndependentStacks()
 
-		require.Equal(t, []engine.IndependentStack{
-			{
-				RootBranch: "root",
-				Branches:   []string{"root", "child-a", "child-b"},
-			},
-		}, stacks)
+		require.Len(t, stacks, 1)
+		require.Equal(t, "root", stacks[0].Root().Name)
+		require.Equal(t, engine.BranchNames{"root", "child-a", "child-b"}, stacks[0].Branches())
 	})
 }

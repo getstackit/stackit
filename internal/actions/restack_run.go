@@ -193,7 +193,8 @@ func runRestack(ctx context.Context, deps RestackDeps, req RestackRequest, handl
 			// detaching HEAD. Re-run the stack in EnterWorkflow mode instead
 			// (exempt from per-stack atomicity on purpose), so its ancestors
 			// apply first and the conflict is entered on top of them.
-			stack := conflictedStack(deps.Engine, groups, summary.Conflicts[0])
+			snapshot := deps.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+			stack := conflictedStack(snapshot, groups, summary.Conflicts[0])
 			workflowErr := restackWithPlan(ctx, deps, stack, nil, nil, restack.ConflictEnterWorkflow, nil)
 			if workflowErr == nil {
 				// The workflow finished without stopping (e.g. rerere resolved
@@ -211,15 +212,15 @@ func runRestack(ctx context.Context, deps RestackDeps, req RestackRequest, handl
 // that share its stack root, in the group's topological order. A group can span
 // several stacks (sync restacks every reparented branch at once); re-running the
 // others in EnterWorkflow mode could stop on an unrelated conflict.
-func conflictedStack(eng engine.Engine, groups []restackPlannedGroup, conflictBranch string) engine.Branches {
-	root := eng.GetStackRootForBranch(eng.GetBranch(conflictBranch))
+func conflictedStack(snapshot *engine.StackSnapshot, groups []restackPlannedGroup, conflictBranch string) engine.Branches {
+	root := snapshot.ComponentRoot(conflictBranch)
 	for _, group := range groups {
 		if !slices.Contains(group.sortedBranches.Names(), conflictBranch) {
 			continue
 		}
 		builder := engine.NewBranchesBuilder(len(group.sortedBranches))
 		for _, branch := range group.sortedBranches {
-			if eng.GetStackRootForBranch(branch) == root {
+			if snapshot.ComponentRoot(branch.Name()) == root {
 				builder.Add(branch)
 			}
 		}

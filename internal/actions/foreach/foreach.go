@@ -26,8 +26,8 @@ type Options struct {
 	Args             []string
 	BranchName       string
 	Scope            engine.StackRange
-	AllStacks        bool     // Run across every independent stack rooted at trunk
-	StackRoots       []string // Run across the listed independent stack roots only
+	AllStacks        bool               // Run across every independent stack rooted at trunk
+	StackRoots       engine.BranchNames // Run across the listed independent stack roots only
 	FailFast         bool
 	Parallel         bool
 	FindFirstFailure bool
@@ -558,26 +558,15 @@ func executeCommandOnBranch(ctx, hookCtx context.Context, deps Deps, branch engi
 // collectMultiStackBranches expands --all-stacks / --stacks into a flat branch list,
 // preserving independent-stack ordering and excluding trunk and untracked branches.
 func collectMultiStackBranches(ctx context.Context, eng engine.StackView, opts Options) (engine.Branches, error) {
-	stacks := engine.DiscoverIndependentStacks(ctx, eng)
-	if len(opts.StackRoots) > 0 {
-		stackByRoot := make(map[string]engine.IndependentStack, len(stacks))
-		for _, stack := range stacks {
-			stackByRoot[stack.RootBranch] = stack
-		}
-		filtered := make([]engine.IndependentStack, 0, len(opts.StackRoots))
-		for _, root := range opts.StackRoots {
-			stack, ok := stackByRoot[root]
-			if !ok {
-				return nil, fmt.Errorf("stack root %s not found", root)
-			}
-			filtered = append(filtered, stack)
-		}
-		stacks = filtered
+	snapshot := eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+	stacks, err := snapshot.SelectStacks(opts.StackRoots)
+	if err != nil {
+		return nil, err
 	}
 
 	branches := engine.NewBranchesBuilder(len(stacks) * 4)
 	for _, stack := range stacks {
-		for _, branchName := range stack.Branches {
+		for _, branchName := range stack.Branches() {
 			branch := eng.GetBranch(branchName)
 			if branch.IsTracked() && !branch.IsTrunk() {
 				branches.Add(branch)

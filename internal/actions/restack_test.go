@@ -426,7 +426,8 @@ func TestConflictedStack(t *testing.T) {
 		engine.BranchesFromNames(eng, []string{"a", "a-child", "b"}),
 	)}
 
-	stack := conflictedStack(eng, []restackPlannedGroup{group}, "a-child")
+	snapshot := eng.StackSnapshot(t.Context(), engine.SortStrategyAlphabetical)
+	stack := conflictedStack(snapshot, []restackPlannedGroup{group}, "a-child")
 	require.Equal(t, []string{"a", "a-child"}, stack.Names())
-	require.Empty(t, conflictedStack(eng, []restackPlannedGroup{group}, "missing"))
+	require.Empty(t, conflictedStack(snapshot, []restackPlannedGroup{group}, "missing"))
 }

@@ -652,3 +652,21 @@ func (r *MetadataStore) WriteBlobs(ctx context.Context, values ...any) ([]string
 	}
 	return r.git.CreateBlobs(ctx, contents...)
 }
+
+// ReadStackDescriptions reads display-only stack metadata in one batch.
+// Missing or malformed refs leave just that stack without a description.
+func (r *MetadataStore) ReadStackDescriptions(ctx context.Context, ids []string) map[string]StackDescription {
+	refs := make([]string, len(ids))
+	for i, id := range ids {
+		refs[i] = StackMetaRefName(id)
+	}
+	objects, _ := r.git.ReadObjects(ctx, refs...)
+	result := make(map[string]StackDescription, len(objects))
+	for i, ref := range refs {
+		var desc StackDescription
+		if obj, ok := objects[ref]; ok && json.Unmarshal([]byte(obj.Content), &desc) == nil {
+			result[ids[i]] = desc
+		}
+	}
+	return result
+}

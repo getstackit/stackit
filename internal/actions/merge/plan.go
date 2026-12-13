@@ -123,7 +123,7 @@ func (branches MergeBranches) Names() []string {
 func (branches MergeBranches) AllAreLeaves(graph *engine.StackGraph) bool {
 	for _, branchInfo := range branches {
 		node := graph.GetNode(branchInfo.BranchName)
-		if node == nil || !graph.IsLeaf(node.Branch) {
+		if node == nil || len(node.Children) != 0 {
 			return false
 		}
 	}

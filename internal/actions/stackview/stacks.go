@@ -7,12 +7,13 @@ import (
 	"github.com/getstackit/stackit/internal/engine"
 )
 
-// StackInfo describes one independent stack rooted at a direct child of trunk.
+// StackInfo is the detached input to merge and shipping plans. Keep the
+// source snapshot out of long-lived plans and worktree sessions.
 type StackInfo struct {
-	RootBranch  string   // Stack root branch name (direct child of trunk)
-	AllBranches []string // All branches in the stack (root to tip, in order)
-	PRCount     int      // Number of PRs in this stack
-	Scope       string   // Stack scope if any
+	RootBranch  string             // Stack root branch name (direct child of trunk)
+	AllBranches engine.BranchNames // All branches in the stack (root to tip, in order)
+	PRCount     int                // Number of PRs in this stack
+	Scope       engine.Scope       // Stack scope if any
 }
 
 // Stacks is an ordered collection of independent stacks.
@@ -30,7 +31,7 @@ func (s StackInfo) Label() string {
 	} else if s.PRCount > 0 {
 		label += fmt.Sprintf(", %d PRs", s.PRCount)
 	}
-	if s.Scope != "" {
+	if s.Scope.IsDefined() {
 		label += fmt.Sprintf(", scope: %s", s.Scope)
 	}
 	return label + ")"
@@ -38,7 +39,7 @@ func (s StackInfo) Label() string {
 
 // FilterByRoots returns stacks selected by root name, preserving selection order.
 // If selectedRoots is empty, returns all stacks.
-func (stacks Stacks) FilterByRoots(selectedRoots []string) Stacks {
+func (stacks Stacks) FilterByRoots(selectedRoots engine.BranchNames) Stacks {
 	if len(selectedRoots) == 0 {
 		return stacks
 	}
@@ -56,8 +57,8 @@ func (stacks Stacks) FilterByRoots(selectedRoots []string) Stacks {
 }
 
 // AllBranchNames returns every branch of every stack, in stack order.
-func (stacks Stacks) AllBranchNames() []string {
-	var names []string
+func (stacks Stacks) AllBranchNames() engine.BranchNames {
+	var names engine.BranchNames
 	for _, stack := range stacks {
 		names = append(names, stack.AllBranches...)
 	}
@@ -75,37 +76,15 @@ func DiscoverStacks(ctx context.Context, eng engine.StackView) Stacks {
 // DiscoverStacksWithSort is like DiscoverStacks but allows specifying the sort
 // strategy. Use SortStrategySmart to match the ordering of `stackit tree`.
 func DiscoverStacksWithSort(ctx context.Context, eng engine.StackView, strategy engine.SortStrategy) Stacks {
-	independentStacks := engine.DiscoverIndependentStacksWithSort(ctx, eng, strategy)
-
-	stacks := make(Stacks, 0, len(independentStacks))
-	for _, independentStack := range independentStacks {
-		branches := engine.BranchesFromNames(eng, independentStack.Branches)
-
-		scope := ""
-		root := eng.GetBranch(independentStack.RootBranch)
-		if s := eng.GetScope(root); !s.IsEmpty() {
-			scope = s.String()
-		}
-
+	independent := eng.StackSnapshot(ctx, strategy).IndependentStacks()
+	stacks := make(Stacks, 0, len(independent))
+	for _, stack := range independent {
 		stacks = append(stacks, StackInfo{
-			RootBranch:  independentStack.RootBranch,
-			AllBranches: independentStack.Branches,
-			PRCount:     countPRs(branches),
-			Scope:       scope,
+			RootBranch:  stack.Root().Name,
+			AllBranches: stack.Branches(),
+			PRCount:     stack.PRCount(),
+			Scope:       stack.Scope(),
 		})
 	}
-
 	return stacks
-}
-
-// countPRs counts how many branches in the list have associated PRs.
-func countPRs(branches engine.Branches) int {
-	count := 0
-	for _, branch := range branches {
-		prInfo, err := branch.PrInfo()
-		if err == nil && prInfo != nil && prInfo.Number() != nil {
-			count++
-		}
-	}
-	return count
 }

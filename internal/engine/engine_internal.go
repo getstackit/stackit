@@ -28,12 +28,9 @@ func (e *engineImpl) rebuildInternal(ctx context.Context, mode currentBranchRefr
 		return fmt.Errorf("failed to get branches: %w", err)
 	}
 
-	var currentBranch string
+	currentBranch := e.currentBranch
 	if mode == refreshCurrentBranchFromGit {
-		cb, err := e.git.GetCurrentBranch(ctx)
-		if err == nil {
-			currentBranch = cb
-		}
+		currentBranch, _ = e.git.GetCurrentBranch(ctx)
 	}
 
 	// Load metadata for each branch in parallel
@@ -53,9 +50,7 @@ func (e *engineImpl) rebuildInternal(ctx context.Context, mode currentBranchRefr
 // future loads even on Reset), so we set the atomic flags directly.
 func (e *engineImpl) applyRebuild(branches []string, currentBranch string, allMeta MetaMap, allLocalMeta git.LocalMetaMap) {
 	e.state.rebuildFromMetadata(e.trunk, branches, allMeta, allLocalMeta)
-	if currentBranch != "" {
-		e.currentBranch = currentBranch
-	}
+	e.currentBranch = currentBranch
 	e.normalizeCurrentBranchLocked()
 	e.sharedLoaded.Store(true)
 	e.localLoaded.Store(true)
@@ -63,6 +58,11 @@ func (e *engineImpl) applyRebuild(branches []string, currentBranch string, allMe
 
 // rebuild loads all branches and their metadata from Git
 func (e *engineImpl) rebuild(ctx context.Context) error {
+	return e.rebuildWithTrunk(ctx, "")
+}
+
+// Publish a trunk change together with its branch list and metadata.
+func (e *engineImpl) rebuildWithTrunk(ctx context.Context, newTrunk string) error {
 	// Clear metadata cache to pick up external changes (e.g., branches created in another terminal)
 	e.metadata.ClearMetadataCache()
 
@@ -83,6 +83,9 @@ func (e *engineImpl) rebuild(ctx context.Context) error {
 	defer e.mu.Unlock()
 
 	// 4. Update maps (fast)
+	if newTrunk != "" {
+		e.trunk = newTrunk
+	}
 	e.applyRebuild(branches, currentBranch, allMeta, allLocalMeta)
 	return nil
 }

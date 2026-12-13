@@ -162,7 +162,7 @@ type validationLevel struct {
 
 // groupSpecsByDepth organizes specs into levels based on their dependency depth.
 // Specs at the same depth can be validated in parallel since they're independent.
-func groupSpecsByDepth(graph *StackGraph, specs []RebaseSpec) []validationLevel {
+func groupSpecsByDepth(snapshot *StackSnapshot, specs []RebaseSpec) []validationLevel {
 	if len(specs) == 0 {
 		return nil
 	}
@@ -170,13 +170,8 @@ func groupSpecsByDepth(graph *StackGraph, specs []RebaseSpec) []validationLevel 
 	// Group specs by their depth in the stack
 	specsByDepth := make(map[int][]RebaseSpec)
 	for _, spec := range specs {
-		node := graph.GetNode(spec.Branch)
-		if node == nil {
-			// Branch not in graph, treat as depth 0
-			specsByDepth[0] = append(specsByDepth[0], spec)
-			continue
-		}
-		specsByDepth[node.Depth] = append(specsByDepth[node.Depth], spec)
+		depth := snapshot.depth(spec.Branch)
+		specsByDepth[depth] = append(specsByDepth[depth], spec)
 	}
 
 	// Convert to levels ordered by depth
@@ -244,17 +239,17 @@ func (e *engineImpl) ValidateRebases(ctx context.Context, specs []RebaseSpec, op
 	_ = e.git.PruneWorktrees(ctx)
 
 	// Validate specs for duplicate branches (programming error, but check anyway)
-	seenBranches := make(map[string]bool)
+	seenBranches := make(BranchNameSet, len(specs))
 	for _, spec := range specs {
-		if seenBranches[spec.Branch] {
+		if seenBranches.Contains(spec.Branch) {
 			return nil, fmt.Errorf("duplicate branch in specs: %s", spec.Branch)
 		}
 		seenBranches[spec.Branch] = true
 	}
 
 	// Group specs by dependency depth
-	graph := e.Graph(ctx, SortStrategySmart)
-	levels := groupSpecsByDepth(graph, specs)
+	snapshot := e.StackSnapshot(ctx, SortStrategyAlphabetical)
+	levels := groupSpecsByDepth(snapshot, specs)
 
 	result := &RebaseValidation{
 		Success:        true,
@@ -288,11 +283,11 @@ func (e *engineImpl) ValidateRebases(ctx context.Context, specs []RebaseSpec, op
 	// as Blocked and skipped, while specs in unrelated stacks keep validating.
 	// This keeps one conflicted stack from silently canceling validation of
 	// every other stack's deeper branches.
-	failedOrBlocked := make(map[string]bool)
+	failedOrBlocked := make(BranchNameSet)
 	for _, level := range levels {
 		runnable := level.specs[:0:0]
 		for _, spec := range level.specs {
-			if specAncestorFailed(graph, spec.Branch, failedOrBlocked) {
+			if specAncestorFailed(snapshot, spec.Branch, failedOrBlocked) {
 				failedOrBlocked[spec.Branch] = true
 				result.Blocked = append(result.Blocked, spec.Branch)
 				continue
@@ -396,20 +391,11 @@ func (p *validationWorktreePool) drain() {
 // specAncestorFailed reports whether any tracked ancestor of branchName is in
 // the failed-or-blocked set. Levels are processed in ascending depth order, so
 // every ancestor's outcome is already decided when its descendants are checked.
-func specAncestorFailed(graph *StackGraph, branchName string, failedOrBlocked map[string]bool) bool {
-	node := graph.GetNode(branchName)
-	if node == nil {
-		return false
-	}
-	for parent := node.Parent; parent != ""; {
-		if failedOrBlocked[parent] {
+func specAncestorFailed(snapshot *StackSnapshot, branchName string, failedOrBlocked BranchNameSet) bool {
+	for parent := snapshot.parent(branchName); parent != ""; parent = snapshot.parent(parent) {
+		if failedOrBlocked.Contains(parent) {
 			return true
 		}
-		parentNode := graph.GetNode(parent)
-		if parentNode == nil {
-			return false
-		}
-		parent = parentNode.Parent
 	}
 	return false
 }

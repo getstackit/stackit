@@ -124,11 +124,7 @@ func (e *engineImpl) ApplySplitToCommits(ctx context.Context, opts ApplySplitOpt
 		}
 
 		// Update in-memory cache
-		e.state.branchState.Set(branchName, &BranchState{
-			Parent: branchParentName,
-		})
-		e.state.childrenMap[branchParentName] = append(e.state.childrenMap[branchParentName], branchName)
-		slices.Sort(e.state.childrenMap[branchParentName])
+		e.state.updateBranchStateFromMeta(branchName, newMeta)
 
 		// Update last branch info (only matters for chain mode)
 		lastBranchName = branchName

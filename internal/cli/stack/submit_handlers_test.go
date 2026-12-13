@@ -12,6 +12,7 @@ import (
 
 	submitAction "github.com/getstackit/stackit/internal/actions/submit"
 	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/internal/github"
 	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/internal/tui"
 	submitComponent "github.com/getstackit/stackit/internal/tui/components/submit"
@@ -374,22 +375,38 @@ func TestInteractiveSubmitHandlerPrintsPlanWithoutStartingTUI(t *testing.T) {
 	require.Contains(t, got, "All PRs up to date")
 }
 
-func TestInteractiveSubmitHandlerPrintsEveryBufferedNativeStackEvent(t *testing.T) {
+func TestSubmitHandlersKeepNativeStackSyncQuiet(t *testing.T) {
 	t.Parallel()
 
 	out := output.NewTestOutput()
-	handler := NewInteractiveSubmitHandler(tui.NewMockRunner(), submitComponent.NewModel(nil), out, SubmitVerbose)
-	handler.githubStacks = []submitAction.GitHubStackSyncedEvent{
-		{Number: 1, PullRequests: []git.PRNumber{10, 11}, Action: "created"},
-		{Number: 2, PullRequests: []git.PRNumber{12, 13}, Action: "extended"},
+	runner := tui.NewMockRunner()
+	interactive := NewInteractiveSubmitHandler(runner, submitComponent.NewModel(nil), out, SubmitVerbose)
+	simple := NewSimpleSubmitHandler(out, SubmitCompact)
+	for _, action := range []github.StackSyncAction{
+		github.StackSyncUnchanged, github.StackSyncCreated, github.StackSyncExtended, github.StackSyncRebuilt,
+	} {
+		event := submitAction.GitHubStackSyncedEvent{Number: 1, PullRequests: []git.PRNumber{10, 11}, Action: action}
+		simple.OnEvent(event)
+		interactive.OnEvent(event)
 	}
-	handler.githubStackSkips = []string{"first skipped component", "second skipped component"}
+	require.Empty(t, out.String())
+}
 
-	handler.printNativeStackEvents()
+func TestInteractiveSubmitHandlerBuffersOnlyNativeStackWarnings(t *testing.T) {
+	t.Parallel()
+
+	out := output.NewTestOutput()
+	runner := tui.NewMockRunner()
+	interactive := newTestInteractiveSubmitHandler(out, runner, time.Hour)
+	runner.Start()
+	interactive.OnEvent(submitAction.GitHubStackSyncedEvent{Number: 1, PullRequests: []git.PRNumber{10, 11}, Action: github.StackSyncUnchanged})
+	interactive.OnEvent(submitAction.GitHubStackSkippedEvent{Reason: "first skipped component"})
+	interactive.OnEvent(submitAction.GitHubStackSkippedEvent{Reason: "second skipped component"})
+	require.Empty(t, out.String())
+	interactive.OnEvent(submitAction.CompletionEvent{Outcome: submitAction.OutcomeComplete})
 
 	got := ansi.Strip(out.String())
-	require.Contains(t, got, "Created native GitHub Stack #1 from #10 → #11.")
-	require.Contains(t, got, "Extended native GitHub Stack #2 from #12 → #13.")
+	require.NotContains(t, got, "native GitHub Stack #")
 	require.Contains(t, got, "Skipped native GitHub Stack sync: first skipped component")
 	require.Contains(t, got, "Skipped native GitHub Stack sync: second skipped component")
 }

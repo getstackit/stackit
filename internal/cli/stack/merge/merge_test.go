@@ -1,6 +1,7 @@
 package merge
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -9,10 +10,22 @@ import (
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/github"
+	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/internal/tui"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
+
+func TestDrainNativeStackSyncIsDebugOnly(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	event := mergeAction.DrainGitHubStackSyncedEvent{Number: 8, Action: github.StackSyncRebuilt, PullRequests: []git.PRNumber{34, 56}}
+	newProgressRenderer(output.NewConsoleOutput(&buf, false)).OnProgress(event)
+	require.Empty(t, buf.String())
+	newProgressRenderer(output.NewConsoleOutput(&buf, true)).OnProgress(event)
+	require.Contains(t, buf.String(), "Native GitHub Stack #8 rebuilt: [34 56]")
+}
 
 func TestNewMergeCmd(t *testing.T) {
 	t.Run("creates command with subcommands", func(t *testing.T) {

@@ -368,6 +368,14 @@ type Event struct {
 	Conflict    bool          // Is this a conflict?
 	HeldBy      string        // Why a worktree held this branch back (empty if it was not held)
 	Error       error         // If non-nil, this step had an error
+
+	// Reparented records that this branch's parent changed because the old
+	// parent landed or was deleted. This is the outcome of a sync a developer
+	// cannot infer from anything else — the shape of their stack changed — so it
+	// travels with the event rather than being logged out-of-band.
+	Reparented bool
+	OldParent  string
+	NewParent  string
 }
 
 // RemoteIssue is a branch that could not be fast-forwarded. A nil error
@@ -393,13 +401,16 @@ type Summary struct {
 	WorktreesCleaned  int      // Number of orphaned worktrees cleaned up
 	SkippedStacks     []string // Stacks skipped due to dirty worktrees
 	HeldBranches      []string // Branches (trunk included) a worktree held back
+
+	// BranchesReparented counts parent changes during cleanup and restack.
+	BranchesReparented int
 }
 
 // HasChanges returns true if any operations were performed or anything was
 // held back. A hold is not "up to date": the work is still outstanding.
 func (s *Summary) HasChanges() bool {
 	return s.TrunkUpdated || s.BranchesSynced > 0 || s.BranchesRestacked > 0 ||
-		s.BranchesDeleted > 0 || s.WorktreesCleaned > 0 || s.Incomplete()
+		s.BranchesDeleted > 0 || s.WorktreesCleaned > 0 || s.BranchesReparented > 0 || s.Incomplete()
 }
 
 // Incomplete reports whether sync left work outstanding: conflicts, blocked or

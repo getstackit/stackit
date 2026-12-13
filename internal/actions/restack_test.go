@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/getstackit/stackit/internal/actions/restack"
 	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/engine"
 	stackiterrors "github.com/getstackit/stackit/internal/errors"
@@ -99,6 +100,15 @@ func (h *recordingRestackHandler) branchesWith(result RestackResult) []string {
 		}
 	}
 	return names
+}
+
+func TestRestackTallyCountsReparentsIndependentlyOfRebases(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+	tally := newRestackTally(s.Engine, &NullRestackHandler{}, nil)
+	tally.record(restack.Progress{Branch: "a", Result: engine.RestackDone, Reparented: true, NewParent: "main"})
+	tally.record(restack.Progress{Branch: "b", Result: engine.RestackUnneeded, Reparented: true, NewParent: "main"})
+	require.Equal(t, RestackSummary{Restacked: 1, Reparented: 2}, tally.result())
 }
 
 func TestRestackAction(t *testing.T) {

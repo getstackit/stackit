@@ -106,7 +106,7 @@ func FormatRestackLines(event actions.RestackBranchEvent) []string {
 	return append(lines, fmt.Sprintf("  %s %s", status.Mark(), row))
 }
 
-// FormatRestackSummary renders "held H (worktree), restacked N, skipped M
+// FormatRestackSummary renders "held H (worktree), restacked N, reparented R, skipped M
 // (conflict), blocked K, P already current". upToDate is the count of rows the
 // caller suppressed. Holds lead: the remedy lives in another worktree the user
 // is not looking at, so it must not be buried behind routine counts. Returns ""
@@ -118,6 +118,9 @@ func FormatRestackSummary(summary actions.RestackSummary, upToDate int) string {
 	}
 	if summary.Restacked > 0 {
 		parts = append(parts, fmt.Sprintf("restacked %d", summary.Restacked))
+	}
+	if summary.Reparented > 0 {
+		parts = append(parts, fmt.Sprintf("reparented %d", summary.Reparented))
 	}
 	if n := len(summary.Conflicts); n > 0 {
 		parts = append(parts, fmt.Sprintf("skipped %d (conflict)", n))
@@ -134,7 +137,7 @@ func FormatRestackSummary(summary actions.RestackSummary, upToDate int) string {
 // RestackChanged reports whether a restack moved, conflicted on, blocked, or
 // held back any branch — anything other than "everything was already current".
 func RestackChanged(summary actions.RestackSummary) bool {
-	return summary.Restacked > 0 || summary.Incomplete()
+	return summary.Restacked > 0 || summary.Reparented > 0 || summary.Incomplete()
 }
 
 // FormatRestackOutcome renders the final restack line plus a resolve hint per

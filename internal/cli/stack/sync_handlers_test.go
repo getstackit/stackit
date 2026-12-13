@@ -399,6 +399,40 @@ func TestSyncHandlersAgreeOnRoutineRows(t *testing.T) {
 	}
 }
 
+func TestFormatSyncSummaryParts_Reparented(t *testing.T) {
+	t.Parallel()
+
+	parts := formatSyncSummaryParts(syncAction.Summary{BranchesRestacked: 1, BranchesReparented: 1})
+	require.Equal(t, []string{"restacked 1", "reparented 1"}, parts)
+}
+
+func TestSyncCleanupReparentNames(t *testing.T) {
+	t.Parallel()
+	event := syncAction.Event{
+		Phase: syncAction.PhaseClean, Type: syncAction.EventCompleted, Reparented: true,
+		Branch: "alice/20260901000000/api", OldParent: "bob/20260902000000/base", NewParent: "carol/20260903000000/root",
+	}
+	full := "Reparented " + event.Branch + " from " + event.OldParent + " to " + event.NewParent
+	out := output.NewTestOutput()
+	NewSimpleSyncHandler(out).EmitEvent(event)
+	require.Contains(t, ansi.Strip(out.String()), full)
+
+	row := func(ev syncAction.Event, verbose bool) string {
+		runner := tui.NewMockRunner()
+		h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+		h.verbose = verbose
+		h.EmitEvent(ev)
+		require.Len(t, runner.Messages(), 1)
+		detail := runner.Messages()[0].(syncComponent.PhaseDetailMsg)
+		require.Equal(t, syncComponent.MarkDone, detail.Mark)
+		return ansi.Strip(detail.Message)
+	}
+	require.Equal(t, full, row(event, true))
+	require.Equal(t, "Reparented api from base to root", row(event, false))
+	event.OldParent = "bob/20260902000000/api"
+	require.Equal(t, "Reparented "+event.Branch+" from "+event.OldParent+" to root", row(event, false))
+}
+
 func TestSyncPRMetadataProgressIsLiveOnly(t *testing.T) {
 	t.Parallel()
 	progress := syncAction.Event{Phase: syncAction.PhaseGitHub, Type: syncAction.EventProgress, Message: "Updating PR metadata for 2 branches..."}

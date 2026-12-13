@@ -90,6 +90,7 @@ func restackBranches(ctx context.Context, deps Deps, branchesToRestack []string,
 	}, actions.RestackBranchFunc(handler.OnRestackBranch))
 
 	summary.BranchesRestacked += outcome.Summary.Restacked
+	summary.BranchesReparented += outcome.Summary.Reparented
 	summary.BranchesSkipped += len(outcome.Summary.Conflicts)
 	summary.ConflictBranches = append(summary.ConflictBranches, outcome.Summary.Conflicts...)
 	summary.BranchesBlocked += len(outcome.Summary.Blocked)

@@ -349,7 +349,7 @@ stack-submit --stack         # Creates/updates all PRs in the stack
 | `stackit get [branch\|PR]` | Sync a stack or specific PR from remote |
 | `stackit foreach` | Run a shell command on each branch (`--upstack`, `--all-stacks`, `--stacks`, `--parallel`) |
 | `stackit submit` | Push branches and create/update GitHub PRs (alias: `ss` for `--stack`) |
-| `stackit sync` | Pull trunk, delete merged branches, and restack (`--verbose` shows full branch names and revision hashes in interactive output; piped output always shows full names) |
+| `stackit sync` | Pull trunk and clean up merged branches. Use `--restack --all-stacks` to restack every stack on this trunk. Use `--verbose` for full branch names and revisions in interactive output. Piped output always shows full names. |
 | `stackit merge` | Interactive merge wizard (use `merge next` or `merge ship` for non-interactive) |
 | `stackit reorder` | Interactively reorder branches in your stack |
 | `stackit move` | Rebase a branch (and its children) onto a new parent |
@@ -610,9 +610,9 @@ stackit sync --dry-run --restack --all-stacks --json
 ```
 
 Use the same scope when applying the plan. Choose either `--restack` or
-`--no-restack`. Passing both is now an error. A remote deadline can also
-make the preview exit nonzero. Check the exit status before parsing JSON
-and retry after connectivity recovers.
+`--no-restack`. Passing both is now an error. If planning fails, including
+when a remote request times out, the preview exits nonzero without a partial
+plan. Check the exit status before parsing JSON.
 
 **`stackit sync --dry-run --json` reports `trunk_state_unknown`.** The preview
 resolves the remote trunk SHA from a listing without fetching its objects, so
@@ -623,7 +623,10 @@ acting on the preview.
 
 **`stackit submit --json` preserves skipped branches.** Unchanged branches
 keep `status: "skipped"` and a `skip_reason` when progress completes.
-Count `"done"` entries for successful PR writes.
+A failed submit reports `"outcome": "failed"` even if some PR writes
+succeeded. Branches still pending when submit stopped now report
+`"status": "skipped"` with a `skip_reason`. Check `"done"` for writes that
+succeeded and `"error"` for individual failures before retrying.
 
 **`stackit submit --json` reports native GitHub Stacks as arrays.** A submit can
 reconcile more than one native Stack, since chains are synced independently.
@@ -835,6 +838,17 @@ stackit submit --stack
 ```
 
 This updates all PRs in the stack with correct base branches.
+
+### Sync or restack reports a missing worktree
+
+Run `git worktree list` and check what happened to the directory. Git keeps
+the registration when a checkout moves or disappears. Stackit holds that
+branch and its descendants and defers automatic pruning while the path is missing.
+
+- If the checkout moved, run `git worktree repair <new-path>`.
+- If you deleted the directory, run `git worktree remove <old-path>`.
+
+Retry sync or restack. A missing checkout of trunk can also block a trunk update.
 
 ### "Branch belongs to worktree X"
 

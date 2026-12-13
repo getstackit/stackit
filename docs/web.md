@@ -141,6 +141,17 @@ holds a memoized `repoRef` and exposes it through `useRepo()`.
 | `fetchBranchDiff(ref, name)` | GET | `/api/v1/repos/{owner}/{repo}/branch-diff/{name}` | Raw branch patch |
 | `submitStack(ref, root)` | POST | `/api/v1/repos/{owner}/{repo}/stacks/{root}/submit` | Trigger stack submission |
 
+`submitStack` returns a `SubmitResponse` even for an unsuccessful HTTP response
+when the server provides a message. Check `success` and `message`, then use
+`outcome` to distinguish `complete`, `up-to-date`, `dry-run`, `canceled`,
+`nothing-to-submit`, `on-trunk`, and `failed`. A failed submit can include
+successful writes.
+
+Each entry in the optional `branches` array has a `name` and `status`
+(`pending`, `done`, `error`, or `skipped`). Look for `url`, `error`,
+`skipReason`, and `warnings` on that entry. The top-level `githubStackSkips`
+array lists reasons native GitHub Stack synchronization was skipped.
+
 The repo picker (`src/components/repo-picker/`) renders an `AddRepository`
 form that calls `onboardRepo`; on success it navigates to the new repo's
 `/{owner}/{repo}` path. The form self-hides on a read-only server

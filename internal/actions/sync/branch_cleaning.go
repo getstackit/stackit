@@ -122,12 +122,8 @@ func cleanBranches(ctx context.Context, deps Deps, opts *Options, dirtyAnchors d
 			output.CurrentBranch(name))
 	}
 
-	// Branches checked out in the main working tree cannot be freed by removing
-	// a worktree, so switching branches is the only way to clean them up.
-	for _, name := range result.SkippedCheckedOut {
-		summary.recordHold(name, "checked out in the main worktree")
-		deps.Out.Warn("Cannot delete %s. Switch branches in the main worktree, then sync again.",
-			output.BranchName(name))
+	for _, hold := range result.CheckoutHolds {
+		summary.recordHold(hold.Branch, hold.Reason)
 	}
 
 	// Warn about branches skipped due to unpushed changes

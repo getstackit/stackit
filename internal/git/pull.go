@@ -89,6 +89,12 @@ func (r *runner) UpdateBranchFromRemote(ctx context.Context, remote, branchName 
 			}
 		}
 
+		// Once the ref moves, cancellation must not strand its checkout.
+		if err := ctx.Err(); err != nil {
+			return PullConflict, err
+		}
+		ctx = context.WithoutCancel(ctx)
+
 		// Update the local branch reference to the remote commit (fast-forward)
 		if err := r.UpdateBranchRef(ctx, branchName, remoteRev); err != nil {
 			return PullConflict, fmt.Errorf("failed to update local branch %s to %s: %w", branchName, remoteRev, err)

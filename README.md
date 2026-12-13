@@ -595,12 +595,35 @@ moved. This includes branches restack drops while planning, before any rebase
 starts. A hold does not change `.status` (it stays `"success"`), so check
 `.held` too.
 
+If restack cannot plan a branch, it stops before applying the batch. Check
+the branch named in the error. To work on unaffected stacks separately,
+use `stackit restack --stacks root1,root2`.
+
+**Sync preview scope changed since v0.30.4.** On a feature branch,
+`stackit sync --dry-run --restack --json` now previews the current branch,
+its ancestors and descendants, plus work required by cleanup. From trunk,
+it covers all stacks. For the previous repository-wide preview on the
+current trunk, update scripts and installed agent commands to run
+
+```bash
+stackit sync --dry-run --restack --all-stacks --json
+```
+
+Use the same scope when applying the plan. Choose either `--restack` or
+`--no-restack`. Passing both is now an error. A remote deadline can also
+make the preview exit nonzero. Check the exit status before parsing JSON
+and retry after connectivity recovers.
+
 **`stackit sync --dry-run --json` reports `trunk_state_unknown`.** The preview
 resolves the remote trunk SHA from a listing without fetching its objects, so
 the ancestry check can be unresolvable — in which case trunk is neither reported
 as behind nor proven current. When `trunk_state_unknown` is `true`, an absent
 `would_pull` does **not** mean trunk is up to date; fetch and re-run before
 acting on the preview.
+
+**`stackit submit --json` preserves skipped branches.** Unchanged branches
+keep `status: "skipped"` and a `skip_reason` when progress completes.
+Count `"done"` entries for successful PR writes.
 
 **`stackit submit --json` reports native GitHub Stacks as arrays.** A submit can
 reconcile more than one native Stack, since chains are synced independently.

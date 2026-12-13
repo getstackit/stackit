@@ -4,9 +4,10 @@
 
 Primary trunk branch
 
-**Default**: `main`
-
-**Example**:
+- **Type** `string`
+- **Git key** `stackit.trunk`
+- **Project path** `trunk`
+- **Default** `main`
 
 ```bash
 stackit config set trunk main
@@ -16,12 +17,15 @@ stackit config set trunk main
 
 Additional trunk branches (e.g., release branches)
 
-**Default**: (not set)
+- **Type** `string[]`
+- **Git key** `stackit.trunks`
+- **Project path** `trunks`
+- **Default** `[]`
 
-**Example**:
+Personal and team entries are combined. Duplicate entries appear once.
 
 ```bash
-stackit config set trunks "develop, release"
+stackit config set trunks.add develop
 ```
 
 ## Branch naming
@@ -30,11 +34,12 @@ stackit config set trunks "develop, release"
 
 Branch naming pattern
 
-**Placeholders: {username}, {date}, {message}, {scope}**
+Placeholders: {username}, {date}, {message}, {scope}
 
-**Default**: (not set)
-
-**Example**:
+- **Type** `string`
+- **Git key** `stackit.branch.pattern`
+- **Project path** `branch.pattern`
+- **Default** `{username}/{date}/{message}`
 
 ```bash
 stackit config set branch.pattern "{username}/{date}/{message}"
@@ -46,11 +51,11 @@ stackit config set branch.pattern "{username}/{date}/{message}"
 
 tree or linear (linear prevents forks below non-trunk branches)
 
-**Default**: `tree`
-
-**Options**: `tree`, `linear`
-
-**Example**:
+- **Type** `string`
+- **Git key** `stackit.stack.shape`
+- **Project path** `stack.shape`
+- **Default** `tree`
+- **Options** `tree`, `linear`
 
 ```bash
 stackit config set stack.shape tree
@@ -62,9 +67,10 @@ stackit config set stack.shape tree
 
 Include navigation footer
 
-**Default**: `true`
-
-**Example**:
+- **Type** `bool`
+- **Git key** `stackit.submit.footer`
+- **Project path** `submit.footer`
+- **Default** `true`
 
 ```bash
 stackit config set submit.footer false
@@ -74,9 +80,10 @@ stackit config set submit.footer false
 
 Create as draft
 
-**Default**: `false`
-
-**Example**:
+- **Type** `bool`
+- **Git key** `stackit.submit.draft`
+- **Project path** `submit.draft`
+- **Default** `false`
 
 ```bash
 stackit config set submit.draft true
@@ -86,11 +93,11 @@ stackit config set submit.draft true
 
 Open in browser: always, created, never
 
-**Default**: `never`
-
-**Options**: `always`, `created`, `never`
-
-**Example**:
+- **Type** `string`
+- **Git key** `stackit.submit.web`
+- **Project path** `submit.web`
+- **Default** `never`
+- **Options** `always`, `created`, `never`
 
 ```bash
 stackit config set submit.web never
@@ -100,13 +107,46 @@ stackit config set submit.web never
 
 Default labels
 
+- **Type** `string[]`
+- **Git key** `stackit.submit.labels`
+- **Project path** `submit.labels`
+- **Default** `[]`
+
+Personal and team entries are combined. Duplicate entries appear once.
+
+```bash
+stackit config set submit.labels.add needs-review
+```
+
 ### submit.reviewers
 
 Default reviewers
 
+- **Type** `string[]`
+- **Git key** `stackit.submit.reviewers`
+- **Project path** `submit.reviewers`
+- **Default** `[]`
+
+Personal and team entries are combined. Duplicate entries appear once.
+
+```bash
+stackit config set submit.reviewers.add teammate1
+```
+
 ### submit.assignees
 
 Default assignees
+
+- **Type** `string[]`
+- **Git key** `stackit.submit.assignees`
+- **Project path** `submit.assignees`
+- **Default** `[]`
+
+Personal and team entries are combined. Duplicate entries appear once.
+
+```bash
+stackit config set submit.assignees.add octocat
+```
 
 ## GitHub integration
 
@@ -114,9 +154,10 @@ Default assignees
 
 Sync native Stack metadata for eligible linear PR chains
 
-**Default**: `false`
-
-**Example**:
+- **Type** `bool`
+- **Git key** `stackit.github.stack`
+- **Project path** `github.stack`
+- **Default** `false`
 
 ```bash
 stackit config set github.stack true
@@ -128,11 +169,11 @@ stackit config set github.stack true
 
 Merge method: squash, merge, rebase
 
-**Default**: (not set)
-
-**Options**: `squash`, `merge`, `rebase`
-
-**Example**:
+- **Type** `string`
+- **Git key** `stackit.merge.method`
+- **Project path** `merge.method`
+- **Default** (not set)
+- **Options** `squash`, `merge`, `rebase`
 
 ```bash
 stackit config set merge.method squash
@@ -144,9 +185,10 @@ stackit config set merge.method squash
 
 Command to run
 
-**Default**: (not set)
-
-**Example**:
+- **Type** `string`
+- **Git key** `stackit.ci.command`
+- **Project path** `ci.command`
+- **Default** (not set)
 
 ```bash
 stackit config set ci.command "make test"
@@ -156,9 +198,11 @@ stackit config set ci.command "make test"
 
 Timeout in seconds
 
-**Default**: `600`
-
-**Example**:
+- **Type** `int`
+- **Git key** `stackit.ci.timeout`
+- **Project path** `ci.timeout`
+- **Default** `600`
+- **Minimum** `1`
 
 ```bash
 stackit config set ci.timeout 600
@@ -170,9 +214,11 @@ stackit config set ci.timeout 600
 
 Max snapshots
 
-**Default**: `10`
-
-**Example**:
+- **Type** `int`
+- **Git key** `stackit.undo.depth`
+- **Project path** `undo.depth`
+- **Default** `10`
+- **Minimum** `1`
 
 ```bash
 stackit config set undo.depth 10
@@ -182,9 +228,10 @@ stackit config set undo.depth 10
 
 Take snapshots before mutations (set false to skip undo overhead)
 
-**Default**: `true`
-
-**Example**:
+- **Type** `bool`
+- **Git key** `stackit.undo.enabled`
+- **Project path** `undo.enabled`
+- **Default** `true`
 
 ```bash
 stackit config set undo.enabled false
@@ -194,9 +241,11 @@ stackit config set undo.enabled false
 
 0 = auto-detect
 
-**Default**: `0`
-
-**Example**:
+- **Type** `int`
+- **Git key** `stackit.maxConcurrency`
+- **Project path** `maxConcurrency`
+- **Default** `0`
+- **Minimum** `0`
 
 ```bash
 stackit config set maxConcurrency 0
@@ -208,13 +257,23 @@ stackit config set maxConcurrency 0
 
 Base directory (empty = auto)
 
+- **Type** `string`
+- **Git key** `stackit.worktree.basePath`
+- **Project path** `worktree.basePath`
+- **Default** (not set)
+
+```bash
+stackit config set worktree.basePath ../worktrees
+```
+
 ### worktree.autoClean
 
 Clean during sync
 
-**Default**: `true`
-
-**Example**:
+- **Type** `bool`
+- **Git key** `stackit.worktree.autoClean`
+- **Project path** `worktree.autoClean`
+- **Default** `true`
 
 ```bash
 stackit config set worktree.autoClean false
@@ -226,11 +285,11 @@ stackit config set worktree.autoClean false
 
 tui or git
 
-**Default**: `tui`
-
-**Options**: `tui`, `git`
-
-**Example**:
+- **Type** `string`
+- **Git key** `stackit.split.hunkSelector`
+- **Project path** `split.hunkSelector`
+- **Default** `tui`
+- **Options** `tui`, `git`
 
 ```bash
 stackit config set split.hunkSelector tui
@@ -242,11 +301,11 @@ stackit config set split.hunkSelector tui
 
 always, never, multiple
 
-**Default**: `multiple`
-
-**Options**: `always`, `never`, `multiple`
-
-**Example**:
+- **Type** `string`
+- **Git key** `stackit.navigation.when`
+- **Project path** `navigation.when`
+- **Default** `multiple`
+- **Options** `always`, `never`, `multiple`
 
 ```bash
 stackit config set navigation.when multiple
@@ -256,11 +315,11 @@ stackit config set navigation.when multiple
 
 body, comment, none
 
-**Default**: `body`
-
-**Options**: `body`, `comment`, `none`
-
-**Example**:
+- **Type** `string`
+- **Git key** `stackit.navigation.location`
+- **Project path** `navigation.location`
+- **Default** `body`
+- **Options** `body`, `comment`, `none`
 
 ```bash
 stackit config set navigation.location body
@@ -270,9 +329,10 @@ stackit config set navigation.location body
 
 Current branch marker
 
-**Default**: `👈`
-
-**Example**:
+- **Type** `string`
+- **Git key** `stackit.navigation.marker`
+- **Project path** `navigation.marker`
+- **Default** `👈`
 
 ```bash
 stackit config set navigation.marker 👈
@@ -282,9 +342,10 @@ stackit config set navigation.marker 👈
 
 Show merged history
 
-**Default**: `true`
-
-**Example**:
+- **Type** `bool`
+- **Git key** `stackit.navigation.showMerged`
+- **Project path** `navigation.showMerged`
+- **Default** `true`
 
 ```bash
 stackit config set navigation.showMerged false

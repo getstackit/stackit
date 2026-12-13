@@ -42,6 +42,8 @@ func NewRestackCmd() *cobra.Command {
 		Short: "Ensure each branch in the current stack has its parent in its Git commit history, rebasing if necessary",
 		Long: `Ensure each branch in the current stack has its parent in its Git commit history, rebasing if necessary.
 If conflicts are encountered, you will be prompted to resolve them via an interactive Git rebase.`,
+		Example: `  stackit restack --all-stacks
+  stackit restack --branch feature --verbose`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return common.Run(cmd, func(ctx *app.Context) error {

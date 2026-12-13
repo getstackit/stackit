@@ -36,10 +36,10 @@ type CleanBranchesResult struct {
 	// Reparented lists the parent changes applied because a parent was deleted,
 	// for callers that report how the stack's shape changed.
 	Reparented        []ReparentedBranch
-	SkippedInWorktree []string // branches that couldn't be deleted from worktree
-	SkippedUnpushed   []string // branches skipped due to unpushed local changes
-	BlockedDeletions  []string // planned deletions blocked by a checkout, including its ancestors
-	SkippedCheckedOut []string // branches checked out in the main working tree, which cannot be removed
+	SkippedInWorktree []string          // branches that couldn't be deleted from worktree
+	SkippedUnpushed   []string          // branches skipped due to unpushed local changes
+	BlockedDeletions  []string          // planned deletions blocked by a checkout, including its ancestors
+	CheckoutHolds     []RestackHeldInfo // checkouts that directly vetoed a deletion
 }
 
 // BranchDeletionPlan contains the planned branch deletions before execution
@@ -208,7 +208,7 @@ func resolveDeletions(ctx context.Context, deps CleanBranchesDeps, plannedDeleti
 	// Selection consumes the plan. A checkout can veto a deletion and block
 	// its ancestors, so resolve the whole batch before moving any children.
 	candidates := maps.Clone(plan.branches)
-	deleted, skippedCheckedOut := prepareDeletions(ctx, deps, plan, preview, check)
+	deleted, checkoutHolds := prepareDeletions(ctx, deps, plan, preview, check)
 	var blocked []string
 	deletedBranches := make(map[string]string, len(deleted))
 	for _, name := range deleted {
@@ -229,7 +229,7 @@ func resolveDeletions(ctx context.Context, deps CleanBranchesDeps, plannedDeleti
 		BranchesWithNewParents: branchesWithNewParents,
 		Reparented:             reparented(reparentMoves),
 		SkippedInWorktree:      plannedDeletion.SkippedInWorktree,
-		SkippedCheckedOut:      skippedCheckedOut,
+		CheckoutHolds:          checkoutHolds,
 		BlockedDeletions:       blocked,
 	}, deleted, reparentMoves
 }
@@ -399,8 +399,8 @@ func buildDeletionPlan(ctx context.Context, deps CleanBranchesDeps, topology *en
 var errMainWorktreeCheckout = errors.New("checked out in the main working tree")
 
 // prepareDeletions frees linked worktrees and selects a children-first batch.
-// The second result lists branches held by the main working tree.
-func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletionPlan, preview *engine.StackSnapshot, check checkDeletionCheckout) ([]string, []string) {
+// The second result names the checkouts that blocked deletion.
+func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletionPlan, preview *engine.StackSnapshot, check checkDeletionCheckout) ([]string, []RestackHeldInfo) {
 	if len(plan.branches) == 0 {
 		return nil, nil
 	}
@@ -424,16 +424,18 @@ func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletio
 	selectionStart := time.Now()
 	worktreesRemoved := 0
 	worktreesFailed := 0
-	var skippedCheckedOut []string
+	var checkoutHolds []RestackHeldInfo
 	branchNames := selectBranchesForDeletion(plan, func(name string) bool {
 		removed, removeErr := check(c, name, worktrees, eng, out)
 		switch {
 		case errors.Is(removeErr, errMainWorktreeCheckout):
 			// Drop just this branch. Keeping it would fail the atomic ref
 			// batch and take every other branch's cleanup down with it.
-			skippedCheckedOut = append(skippedCheckedOut, name)
+			checkoutHolds = append(checkoutHolds, RestackHeldInfo{Branch: name, Reason: "checked out in the main worktree"})
+			out.Warn("Cannot delete %s. Switch branches in the main worktree, then sync again.", output.BranchName(name))
 			return false
 		case removeErr != nil:
+			checkoutHolds = append(checkoutHolds, RestackHeldInfo{Branch: name, Reason: removeErr.Error()})
 			out.Warn("Could not remove worktree for branch %s: %v", name, removeErr)
 			worktreesFailed++
 			return false
@@ -450,10 +452,10 @@ func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletio
 		}
 		return eng.GetBranch(name).ParentOrTrunk()
 	})
-	deps.Log.Info("select branches for cleanup completed durationMs=%d branchCount=%d worktreesRemoved=%d worktreesFailed=%d skippedCheckedOut=%d",
-		time.Since(selectionStart).Milliseconds(), len(branchNames), worktreesRemoved, worktreesFailed, len(skippedCheckedOut))
+	deps.Log.Info("select branches for cleanup completed durationMs=%d branchCount=%d worktreesRemoved=%d worktreesFailed=%d checkoutHolds=%d",
+		time.Since(selectionStart).Milliseconds(), len(branchNames), worktreesRemoved, worktreesFailed, len(checkoutHolds))
 
-	return branchNames, skippedCheckedOut
+	return branchNames, checkoutHolds
 }
 
 // executeDeletions deletes the selected branches in one engine batch.

@@ -129,6 +129,12 @@ func (e *engineImpl) ResetTrunkToRemote(ctx context.Context) error {
 		}
 	}
 
+	// Once the ref moves, cancellation must not strand its checkout.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
+
 	// Never check out the shared trunk in an analysis worktree. Move the ref
 	// with a CAS, then synchronize its clean holder; if this engine is itself
 	// detached, advance only its detached HEAD to the same remote revision.

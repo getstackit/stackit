@@ -2,6 +2,7 @@ package integration
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -84,6 +85,20 @@ func TestSyncProceedsWhenTrunkWorktreeHasHarmlessUntrackedFile(t *testing.T) {
 	sh.Run("sync").
 		OutputContains("fast-forwarded").
 		OutputNotContains("Held")
+}
+
+func TestSyncMissingTrunkWorktreeRecovery(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t, WithRemote())
+	path := parkTrunkInWorktree(t, sh)
+	before := sh.Git("rev-parse main").Output()
+	require.NoError(t, os.RemoveAll(path))
+
+	sh.Run("sync").OutputContains(path).OutputContains("git worktree repair").OutputContains("git worktree remove")
+	require.Equal(t, before, sh.Git("rev-parse main").Output())
+
+	sh.Git("worktree remove " + path).Run("sync").OutputContains("fast-forwarded")
+	require.Equal(t, sh.Git("rev-parse origin/main").Output(), sh.Git("rev-parse main").Output())
 }
 
 // TestSyncReportsTrunkHoldInsteadOfFailing covers the other half: a tracked

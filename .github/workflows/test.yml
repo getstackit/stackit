@@ -65,6 +65,22 @@ jobs:
           fi
 
 
+  demos:
+    name: Replay terminal demos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - name: Install VHS and rendering dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          go install charm.land/vhs/v2@v2.0.0
+      - name: Verify recordings and Git results
+        run: python3 doc/vhs/record.py --check
+
   lint:
     name: Lint
     runs-on: ubuntu-latest

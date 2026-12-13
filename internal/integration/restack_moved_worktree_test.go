@@ -58,3 +58,38 @@ func TestRestackMovedWorktree(t *testing.T) {
 		})
 	}
 }
+
+func TestRestackDeletedWorktreeRecovery(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"plain", "managed"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t)
+			base := t.TempDir()
+			sh.SetWorktreeBasePath(base)
+			path := filepath.Join(base, kind)
+			stack := sh
+			if kind == "managed" {
+				sh.Run("worktree create managed")
+				path = sh.GetWorktreePath("managed")
+				stack = sh.InWorktree(path)
+			}
+			stack.WriteFile("parent.txt", "parent").Run("create parent -m 'parent'")
+			stack.WriteFile("tip.txt", "tip").Run("create tip -m 'tip'")
+			stack.Checkout("parent")
+			if kind == "plain" {
+				sh.Checkout("main").Git("worktree add " + path + " parent")
+			}
+			sh.Checkout("main").Commit("advance.txt", "advance trunk")
+			before := sh.Git("rev-parse parent tip").Output()
+			require.NoError(t, os.RemoveAll(path))
+
+			sh.Run("restack --all-stacks").OutputContains("git worktree remove")
+			require.Equal(t, before, sh.Git("rev-parse parent tip").Output())
+
+			sh.Git("worktree remove " + path).Run("restack --all-stacks")
+			sh.Git("merge-base --is-ancestor main parent")
+			sh.Git("merge-base --is-ancestor parent tip")
+		})
+	}
+}

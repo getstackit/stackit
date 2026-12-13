@@ -1,8 +1,13 @@
 package submit
 
 import (
+	"context"
+
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/app/actiondeps"
+	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/internal/github"
 )
 
 // DepsFrom builds submit's collaborators from a test's runtime context. Call
@@ -23,4 +28,10 @@ func DepsFrom(ctx *app.Context) Deps {
 		Verify:      ctx.Verify,
 		Config:      ctx.Config,
 	}
+}
+
+// PreparePRMetadata prepares PR metadata for a branch. current holds PR content
+// prefetched in bulk; a PR missing from it (or a nil map) is fetched directly.
+func PreparePRMetadata(ctx context.Context, deps Deps, branch engine.Branch, opts MetadataOptions, current map[git.PRNumber]github.PRContent) (*PRMetadata, error) {
+	return preparePRMetadata(ctx, deps, branch, opts, current, deps.Engine.GetScope(branch))
 }

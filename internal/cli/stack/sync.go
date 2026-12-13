@@ -37,6 +37,8 @@ func NewSyncCmd() *cobra.Command {
 		Long: `Sync all branches with remote, prompting to delete any branches for PRs that have been merged or closed.
 Restacks branches that were reparented during sync. Use --restack to restack all branches in the current stack.
 If trunk cannot be fast-forwarded to match remote, overwrites trunk with the remote version.`,
+		Example: `  stackit sync --dry-run --restack --all-stacks --json
+  stackit sync --restack --all-stacks --verbose`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Validate --json requires --dry-run

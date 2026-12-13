@@ -113,15 +113,6 @@ func (n *Navigation) ComposeBody(body, branch string, opts NavigationOptions) st
 	return UpdatePRBodyFooter(composed, n.footer(branch, opts))
 }
 
-// ShouldShowNavigation determines if navigation should be displayed based on options.
-func ShouldShowNavigation(ctx context.Context, opts NavigationOptions, branch string, eng engine.BranchReader) bool {
-	if opts.When != config.NavigationWhenMultiple {
-		return opts.When != config.NavigationWhenNever
-	}
-	_, show := navigationBranches(eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical), branch, opts)
-	return show
-}
-
 // navigationBranches walks just the ancestor path and the branch's subtree.
 // Count and render from the same ordered names, preserving gaps without PRs.
 func navigationBranches(s *engine.StackSnapshot, branch string, opts NavigationOptions) (engine.BranchNames, bool) {
@@ -145,13 +136,6 @@ func navigationBranches(s *engine.StackSnapshot, branch string, opts NavigationO
 		return nil, false
 	}
 	return names, true
-}
-
-// CreatePRBodyFooterWithOptions creates a PR body footer with dependency tree using custom options.
-// Returns empty string if neither navigation nor description should be shown.
-// The footer includes both the stack description and the navigation tree in a combined section.
-func CreatePRBodyFooterWithOptions(ctx context.Context, branch string, eng engine.BranchReader, opts NavigationOptions) string {
-	return NewNavigation(ctx, eng, []string{branch}).footer(branch, opts)
 }
 
 func (n *Navigation) footer(branch string, opts NavigationOptions) string {
@@ -374,13 +358,6 @@ func StripLockSection(body string) string {
 		return result
 	}
 	return result + "\n" + after
-}
-
-// CreateNavigationComment creates the content for a navigation comment.
-// This includes both the stack description and the navigation tree.
-// Returns empty string if neither navigation nor description should be shown.
-func CreateNavigationComment(ctx context.Context, branch string, eng engine.BranchReader, opts NavigationOptions) string {
-	return NewNavigation(ctx, eng, []string{branch}).Comment(branch, opts)
 }
 
 // Comment renders navigation for a PR that uses a separate comment.

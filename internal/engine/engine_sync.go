@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -88,6 +89,10 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return RestackBatchResult{RemainingBranches: branches.Names()}, err
+	}
+
 	// Save current branch to restore after restacking
 	originalBranch := e.CurrentBranch(ctx)
 	var originalRev string
@@ -95,11 +100,15 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 		originalRev, _ = e.git.ReadRevisions(ctx, "HEAD").One()
 	}
 
+	// A branch may move inside Rebase itself or in a paired ref update.
+	// Honor cancellation between branches so every move finishes its checkout
+	// reset and metadata write. Restoration and cache rebuild must finish too.
+	applyCtx := context.WithoutCancel(ctx)
 	defer func() {
 		if originalBranch != nil {
-			_ = e.CheckoutBranch(ctx, *originalBranch)
+			_ = e.CheckoutBranch(applyCtx, *originalBranch)
 		} else if originalRev != "" {
-			_ = e.git.CheckoutDetached(ctx, originalRev)
+			_ = e.git.CheckoutDetached(applyCtx, originalRev)
 		}
 	}()
 
@@ -215,14 +224,19 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 	needsRebuild := false
 	squashCache := git.NewSquashMergeCache()
 
+	var remaining []string
 	for i, branch := range branches {
+		if ctx.Err() != nil {
+			remaining = branches[i:].Names()
+			break
+		}
 		branchName := branch.Name()
 		var result RestackBranchResult
 		var err error
 		if validation != nil {
-			result, err = e.restackBranchWithValidatedRebase(ctx, branch, validation, plan, snap)
+			result, err = e.restackBranchWithValidatedRebase(applyCtx, branch, validation, plan, snap)
 		} else {
-			result, err = e.restackBranch(ctx, branch, snap, squashCache)
+			result, err = e.restackBranch(applyCtx, branch, snap, squashCache)
 		}
 		results[branchName] = result
 
@@ -243,52 +257,19 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 			snap.revs[branchName] = result.NewRev
 		}
 
-		if err != nil {
-			// Convert remaining branches to []string for RestackBatchResult
-			remainingBranchNames := make([]string, len(branches[i+1:]))
-			for j, b := range branches[i+1:] {
-				remainingBranchNames[j] = b.Name()
-			}
-			if needsRebuild {
-				if rebuildErr := e.rebuild(ctx); rebuildErr != nil {
-					return RestackBatchResult{
-						ConflictBranch:    branchName,
-						RebasedBranchBase: result.RebasedBranchBase,
-						RemainingBranches: remainingBranchNames,
-						Results:           results,
-					}, fmt.Errorf("failed to rebuild after partial batch restack: %w", rebuildErr)
-				}
-			}
-			return RestackBatchResult{
+		if err != nil || result.Result == RestackConflict {
+			batch := RestackBatchResult{
 				ConflictBranch:    branchName,
 				RebasedBranchBase: result.RebasedBranchBase,
-				RemainingBranches: remainingBranchNames,
+				RemainingBranches: branches[i+1:].Names(),
 				Results:           results,
-			}, err
-		}
-
-		if result.Result == RestackConflict {
-			// Convert remaining branches to []string for RestackBatchResult
-			remainingBranchNames := make([]string, len(branches[i+1:]))
-			for j, b := range branches[i+1:] {
-				remainingBranchNames[j] = b.Name()
 			}
 			if needsRebuild {
-				if rebuildErr := e.rebuild(ctx); rebuildErr != nil {
-					return RestackBatchResult{
-						ConflictBranch:    branchName,
-						RebasedBranchBase: result.RebasedBranchBase,
-						RemainingBranches: remainingBranchNames,
-						Results:           results,
-					}, fmt.Errorf("failed to rebuild after partial batch restack: %w", rebuildErr)
+				if rebuildErr := e.rebuild(applyCtx); rebuildErr != nil {
+					return batch, errors.Join(err, fmt.Errorf("failed to rebuild after partial batch restack: %w", rebuildErr))
 				}
 			}
-			return RestackBatchResult{
-				ConflictBranch:    branchName,
-				RebasedBranchBase: result.RebasedBranchBase,
-				RemainingBranches: remainingBranchNames,
-				Results:           results,
-			}, nil
+			return batch, err
 		}
 
 		if result.Result == RestackDone {
@@ -296,21 +277,13 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, val
 		}
 	}
 
-	// 3. Collect the results
-	// (results map already contains the results)
-
-	// Single rebuild at the end if any branches were restacked
+	batch := RestackBatchResult{Results: results, RemainingBranches: remaining}
 	if needsRebuild {
-		if err := e.rebuild(ctx); err != nil {
-			return RestackBatchResult{
-				Results: results,
-			}, fmt.Errorf("failed to rebuild after batch restack: %w", err)
+		if err := e.rebuild(applyCtx); err != nil {
+			return batch, fmt.Errorf("failed to rebuild after batch restack: %w", err)
 		}
 	}
-
-	return RestackBatchResult{
-		Results: results,
-	}, nil
+	return batch, ctx.Err()
 }
 
 // ContinueRebase continues an in-progress rebase
@@ -351,13 +324,21 @@ func (e *engineImpl) ContinueRebase(ctx context.Context, spec ContinueRebaseSpec
 	// Resolved before the ref moves; see branchWorktreeResetTarget for why.
 	reset := e.branchWorktreeResetTarget(ctx, branchName)
 
+	// Once the ref moves, cancellation must not strand its checkout.
+	if err := ctx.Err(); err != nil {
+		return ContinueRebaseResult{BranchName: branchName}, err
+	}
+	ctx = context.WithoutCancel(ctx)
+
 	err = e.git.UpdateBranchRefCAS(ctx, git.BranchRefUpdate{Branch: branchName, NewRevision: newRev, ExpectedOld: expectedBranchRevision})
 	if err != nil {
 		return ContinueRebaseResult{BranchName: branchName}, fmt.Errorf("failed to update branch reference %s: %w", branchName, err)
 	}
 
 	if reset.ResetPath != "" {
-		_ = e.git.ResetWorktreeWorkingDir(ctx, reset.ResetPath) //nolint:errcheck // best-effort
+		if err := e.git.ResetWorktreeWorkingDir(ctx, reset.ResetPath); err != nil {
+			return ContinueRebaseResult{BranchName: branchName}, fmt.Errorf("updated %s but failed to reset worktree %s: %w", branchName, reset.ResetPath, err)
+		}
 	}
 
 	// Update metadata

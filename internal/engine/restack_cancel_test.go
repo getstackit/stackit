@@ -1,0 +1,97 @@
+package engine_test
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/testhelpers"
+	"github.com/getstackit/stackit/testhelpers/scenario"
+)
+
+// Interrupt immediately after the real ref write, before the checkout reset.
+// Ordinary rebases already move the branch inside Rebase.
+type interruptRestackRunner struct {
+	git.Runner
+	cancel   context.CancelFunc
+	resetErr error
+}
+
+func (g *interruptRestackRunner) UpdateRefs(ctx context.Context, updates []git.RefUpdate, message string) error {
+	err := g.Runner.UpdateRefs(ctx, updates, message)
+	if err == nil {
+		g.cancel()
+	}
+	return err
+}
+
+func (g *interruptRestackRunner) Rebase(ctx context.Context, spec git.RebaseSpec) (git.RebaseOutcome, error) {
+	result, err := g.Runner.Rebase(ctx, spec)
+	if err == nil {
+		g.cancel()
+	}
+	return result, err
+}
+
+func (g *interruptRestackRunner) ResetWorktreeWorkingDir(ctx context.Context, path git.WorktreePath) error {
+	if g.resetErr != nil {
+		return g.resetErr
+	}
+	return g.Runner.ResetWorktreeWorkingDir(ctx, path)
+}
+
+func TestRestackCancellationAfterRefMove(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"validated", "ordinary", "reset failure"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack("a", "b")
+			s.Checkout("main").CommitChange("advance.txt", "advance main")
+			runCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			g := &interruptRestackRunner{Runner: git.NewRunnerWithPath(s.Scene.Dir, nil), cancel: cancel}
+			path := git.WorktreePath(filepath.Join(t.TempDir(), "sibling"))
+			require.NoError(t, g.AddWorktree(ctx, path, "a", git.WorktreeAttached))
+			eng, err := engine.NewEngine(ctx, engine.Options{RepoRoot: s.Scene.Dir, Trunk: "main", Git: g})
+			require.NoError(t, err)
+			branches := engine.BranchesFromNames(eng, []string{"a", "b"})
+			before := eng.BatchRevisions(ctx, branches)
+			var opts engine.RestackOpts
+			if mode != "ordinary" {
+				opts.Plan, err = eng.PlanRestack(ctx, branches)
+				require.NoError(t, err)
+				opts.Validation, err = eng.ValidateRebases(ctx, opts.Plan.Specs, engine.ValidateRebasesOpts{})
+				require.NoError(t, err)
+				require.True(t, opts.Validation.Success)
+			}
+			if mode == "reset failure" {
+				g.resetErr = errors.New("index locked")
+			}
+			batch, err := eng.RestackBranches(runCtx, branches, opts)
+			after := g.ReadRevisions(ctx, "a", "b").Values()
+			require.NotEqual(t, before["a"], after["a"])
+			require.Equal(t, before["b"], after["b"])
+			if g.resetErr != nil {
+				require.ErrorIs(t, err, g.resetErr)
+				require.ErrorContains(t, err, path.String())
+				return
+			}
+			dirty, statusErr := g.WorktreeHasTrackedChanges(ctx, path)
+			require.NoError(t, statusErr)
+			require.False(t, dirty, "the moved ref must match its index and files")
+			require.ErrorIs(t, err, context.Canceled)
+			require.Equal(t, engine.RestackDone, batch.Results["a"].Result)
+			require.Equal(t, []string{"b"}, batch.RemainingBranches)
+			require.Empty(t, batch.ConflictBranch)
+			current, err := g.GetCurrentBranch(ctx)
+			require.NoError(t, err)
+			require.Equal(t, "main", current)
+		})
+	}
+}

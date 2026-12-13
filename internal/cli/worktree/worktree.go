@@ -28,7 +28,12 @@ import (
 	"github.com/getstackit/stackit/internal/tui/style"
 )
 
-const generatedRunWorktreeFallbackName = "agent"
+const (
+	generatedRunWorktreeFallbackName = "agent"
+	// generatedRunWorktreePrefixMaxRunes bounds the command-derived part of a
+	// generated `worktree run` name.
+	generatedRunWorktreePrefixMaxRunes = 32
+)
 
 // DepsFrom builds the worktree actions' collaborators from the command's
 // runtime context.
@@ -177,8 +182,10 @@ func generatedRunWorktreeName(command string, now time.Time) string {
 	if prefix == "" {
 		prefix = generatedRunWorktreeFallbackName
 	}
-	if len(prefix) > 32 {
-		prefix = strings.Trim(prefix[:32], "-_")
+	// Cut by rune, not byte: the prefix keeps non-ASCII letters, and a byte
+	// cut can split one into an invalid UTF-8 worktree and branch name.
+	if runes := []rune(prefix); len(runes) > generatedRunWorktreePrefixMaxRunes {
+		prefix = strings.Trim(string(runes[:generatedRunWorktreePrefixMaxRunes]), "-_")
 	}
 	if prefix == "" {
 		prefix = generatedRunWorktreeFallbackName

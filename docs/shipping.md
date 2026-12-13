@@ -354,7 +354,11 @@ This PR was shipped as part of [#123](link) by @username
 
 ### `stackit merge`
 
-Launches an interactive merge wizard. Requires a TTY (use `merge next` or `merge ship` for non-interactive mode).
+The interactive merge wizard requires a TTY. Use `merge next` or `merge ship` for non-interactive operation.
+
+Press **Space** to select stacks in merge order, then **Enter** to review the
+plan. Confirm the plan to start the merge. Press **b** at stack selection or
+confirmation to return to the previous step. Use `--dry-run` to preview the plan.
 
 | Flag | Description |
 |------|-------------|

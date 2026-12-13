@@ -405,7 +405,9 @@ precaution. Commit or stash the changes and run the command again.
 
 ## Missing checkout directories
 
-Git may still list a branch at a missing path. Run `git worktree list` and
+Stackit holds a branch and its descendants when Git lists the checkout at
+a missing path. Stackit defers automatic worktree pruning across the repository
+because pruning would invalidate a checkout that was moved. Run `git worktree list` and
 check whether the directory moved before removing the registration. A moved
 checkout can still contain uncommitted changes.
 

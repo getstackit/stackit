@@ -413,6 +413,11 @@ stackit config unset merge.method
 stackit config reset
 ```
 
+`stackit config reset` clears the local `undo.enabled` override and hook
+approvals for every phase, including phases no longer in `.stackit.yaml`.
+Review and approve hooks again before they run. To keep approvals and reset
+one setting, use `stackit config unset <key>`.
+
 **Code:** `internal/cli/config.go`
 
 ## Adding New Configuration

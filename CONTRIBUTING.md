@@ -9,6 +9,7 @@ Thank you for your interest in contributing to Stackit! This document outlines t
 - **Git 2.36+**
 - **GitHub CLI (`gh`)** for PR operations
 - **[mise](https://mise.jdx.dev/)** - Tool version manager and task runner
+- **Python 3.10+, VHS 2 and ffmpeg** for `mise run check`. Install these separately using the [terminal recording setup](https://github.com/getstackit/stackit/blob/main/MISE.md#terminal-recordings). Use `mise run check:go` for Go-only checks.
 
 ### Quick Setup
 

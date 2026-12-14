@@ -3,7 +3,7 @@
 # which TARGETPLATFORM ("linux/amd64" or "linux/arm64") then selects.
 # Alpine (not distroless-static) because the server shells out to git for
 # every git op — distroless has no git binary.
-FROM alpine:3.20
+FROM alpine:3.25
 
 RUN apk add --no-cache git ca-certificates tzdata su-exec \
  && addgroup -S -g 10001 stackit \

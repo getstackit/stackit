@@ -26,7 +26,7 @@ _.file = ".env"
 # Go toolchain
 go = "1.27"
 node = "26"
-pnpm = "12.26.0"
+pnpm = "12.29.0"
 
 # Test runner with prettier output
 "go:gotest.tools/gotestsum" = "latest"
@@ -39,7 +39,7 @@ pnpm = "12.26.0"
 # Pinned (not "latest") so local matches CI exactly — a drift here means lint
 # passes locally but fails in CI (or vice versa). Keep in sync with the
 # golangci-lint-action version in .github/workflows/{test,release}.yml.
-golangci-lint = "2.15.0"
+golangci-lint = "2.16.0"
 
 # Development tools
 "aqua:watchexec/watchexec" = "latest"   # File watcher for dev auto-reload

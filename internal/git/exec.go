@@ -23,6 +23,15 @@ import (
 // keep the user's config.
 var parsedOutputConfig = []string{"-c", "log.showSignature=false"}
 
+// untranslatedMessagesEnv pins git's messages to the untranslated English
+// text. Stackit recognizes several failures by their stderr (a rejected push,
+// a lost ref-lock race, local changes blocking a checkout), and under a
+// translated locale those matches silently miss. LANGUAGE=C stops GNU gettext
+// translating even when LC_ALL names another locale; LC_MESSAGES=C covers
+// gettext implementations that ignore LANGUAGE. Character handling (LC_CTYPE)
+// is left alone so hooks git runs keep the user's encoding.
+var untranslatedMessagesEnv = []string{"LANGUAGE=C", "LC_MESSAGES=C"}
+
 // outputMode selects where a subprocess's stdout and stderr go.
 type outputMode int
 
@@ -146,6 +155,14 @@ func (r *runner) exec(ctx context.Context, c command) (string, error) {
 		// GIT_TERMINAL_PROMPT=0 stops git reading credentials or confirmations
 		// from the terminal, which would hang while a TUI has it in raw mode.
 		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	}
+	// The terminal path shows git's output to the user and matches none of
+	// it, so it keeps the user's language.
+	if c.name == gitBinary && c.output != outputTerminal {
+		if cmd.Env == nil {
+			cmd.Env = os.Environ()
+		}
+		cmd.Env = append(cmd.Env, untranslatedMessagesEnv...)
 	}
 	if len(c.env) > 0 {
 		if cmd.Env == nil {

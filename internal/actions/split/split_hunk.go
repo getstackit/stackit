@@ -7,8 +7,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strings"
-	"time"
 
 	"github.com/getstackit/stackit/internal/actions"
 	handlerBase "github.com/getstackit/stackit/internal/actions/handler"
@@ -24,15 +22,6 @@ type hunkOptions struct {
 	patchFile  string // Path to patch file for non-interactive mode (use "-" for stdin)
 	name       string // Branch name for the new branch
 	message    string // Commit message for the new branch
-}
-
-// splitByHunkEngine is a minimal interface needed for splitting by hunk
-type splitByHunkEngine interface {
-	engine.BranchReader
-	engine.BranchWriter
-	engine.PRManager
-	engine.StackRewriter
-	splitStashEngine
 }
 
 // splitByHunkWithHandler splits a branch by interactively staging hunks using an InteractiveHandler.
@@ -53,7 +42,7 @@ type splitByHunkEngine interface {
 //
 // When opts.useGitAddP is true, uses git add -p instead of the TUI hunk selector.
 // When opts.patchFile is set, uses the patch file instead of interactive selection.
-func splitByHunkWithHandler(ctx context.Context, deps Deps, branchToSplit engine.Branch, eng splitByHunkEngine, splog output.Output, handler InteractiveHandler, direction Direction, opts hunkOptions) (err error) {
+func splitByHunkWithHandler(ctx context.Context, deps Deps, branchToSplit engine.Branch, eng changeSplitEngine, splog output.Output, handler InteractiveHandler, direction Direction, opts hunkOptions) (err error) {
 	if direction == DirectionAbove {
 		return splitByHunkAbove(ctx, deps, branchToSplit, eng, splog, handler, opts)
 	}
@@ -75,13 +64,10 @@ func splitByHunkWithHandler(ctx context.Context, deps Deps, branchToSplit engine
 
 	branchNames := []string{}
 
-	// Get default commit message
-	commitMessagesData, err := branchToSplit.AllCommits(ctx)
-	commitMessages := commitMessagesData.Messages()
+	defaultCommitMessage, err := originalCommitMessage(ctx, branchToSplit)
 	if err != nil {
-		return fmt.Errorf("failed to get commit messages: %w", err)
+		return err
 	}
-	defaultCommitMessage := strings.Join(commitMessages, "\n\n")
 
 	// Show instructions
 	splog.Info("Splitting %s into multiple single-commit branches.", output.CurrentBranch(branchToSplit.Name()))
@@ -300,7 +286,7 @@ func generateDefaultBranchName(originalName string, existingNames []string) stri
 //  10. Track new parent branch with grandparent as its parent
 //  11. Update branchToSplit to have new parent as its parent
 //  12. Restack branchToSplit onto new parent
-func splitByHunkBelowWithPatch(ctx context.Context, deps Deps, branchToSplit engine.Branch, eng splitByHunkEngine, splog output.Output, opts hunkOptions) (err error) {
+func splitByHunkBelowWithPatch(ctx context.Context, deps Deps, branchToSplit engine.Branch, eng changeSplitEngine, splog output.Output, opts hunkOptions) (err error) {
 	gitCtx := ctx
 
 	// Get the original parent before we modify anything
@@ -309,13 +295,10 @@ func splitByHunkBelowWithPatch(ctx context.Context, deps Deps, branchToSplit eng
 		return fmt.Errorf("cannot split branch %s: it has no parent", branchToSplit.Name())
 	}
 
-	// Get default commit message
-	commitMessagesData, err := branchToSplit.AllCommits(ctx)
-	commitMessages := commitMessagesData.Messages()
+	defaultCommitMessage, err := originalCommitMessage(ctx, branchToSplit)
 	if err != nil {
-		return fmt.Errorf("failed to get commit messages: %w", err)
+		return err
 	}
-	defaultCommitMessage := strings.Join(commitMessages, "\n\n")
 
 	// Get existing branch names for validation
 	branchSet := eng.BranchNames()
@@ -378,57 +361,25 @@ func splitByHunkBelowWithPatch(ctx context.Context, deps Deps, branchToSplit eng
 		return fmt.Errorf("all changes were staged from patch - nothing would remain on %s", branchToSplit.Name())
 	}
 
-	// Stash the staged changes (these will become the new parent branch content)
-	stashName := fmt.Sprintf("stackit-split-below-parent-%d", time.Now().UnixNano())
-	_, err = eng.StashPushStaged(gitCtx, stashName)
-	if err != nil {
-		return fmt.Errorf("failed to stash staged changes: %w", err)
-	}
-	stashRef, err := splitStashRef(gitCtx, eng, stashName)
+	pop, err := stashAndCommitRemaining(gitCtx, eng, guard, "below-parent", defaultCommitMessage)
 	if err != nil {
 		return err
 	}
 
-	// Track stash state for cleanup
-	stashPopped := false
-	cleanupStash := func() {
-		if !stashPopped {
-			_ = eng.StashPopRef(gitCtx, stashRef)
-			stashPopped = true
-		}
-	}
-
-	// Stage and commit remaining changes - these stay on branchToSplit
-	if err := eng.StageAll(gitCtx); err != nil {
-		cleanupStash()
-		return fmt.Errorf("failed to stage remaining changes: %w", err)
-	}
-
-	if err := eng.Commit(gitCtx, git.CommitOptions{
-		Message:  defaultCommitMessage,
-		NoVerify: true,
-	}); err != nil {
-		cleanupStash()
-		return fmt.Errorf("failed to commit remaining changes: %w", err)
-	}
-
 	// Update branchToSplit to point to this commit (contains remaining changes)
 	if err := eng.UpdateBranchRef(gitCtx, branchToSplit.Name(), "HEAD"); err != nil {
-		cleanupStash()
 		return fmt.Errorf("failed to update branch reference: %w", err)
 	}
 
 	// Reset to original parent to create the new parent branch
 	if err := eng.ResetHard(gitCtx, originalParent.Name()); err != nil {
-		cleanupStash()
 		return fmt.Errorf("failed to reset to original parent: %w", err)
 	}
 
 	// Pop the stash to get the parent branch changes
-	if err := eng.StashPopRef(gitCtx, stashRef); err != nil {
-		return fmt.Errorf("failed to pop stash: %w. Recovery: run 'git stash pop' to restore changes", err)
+	if err := pop(); err != nil {
+		return err
 	}
-	stashPopped = true
 
 	// Stage and commit - this becomes the NEW PARENT branch content
 	if err := eng.StageAll(gitCtx); err != nil {
@@ -488,7 +439,7 @@ func splitByHunkBelowWithPatch(ctx context.Context, deps Deps, branchToSplit eng
 //
 // When opts.useGitAddP is true, uses git add -p instead of the TUI hunk selector.
 // When opts.patchFile is set, uses the patch file instead of interactive selection.
-func splitByHunkAbove(ctx context.Context, deps Deps, branchToSplit engine.Branch, eng splitByHunkEngine, splog output.Output, handler InteractiveHandler, opts hunkOptions) (err error) {
+func splitByHunkAbove(ctx context.Context, deps Deps, branchToSplit engine.Branch, eng changeSplitEngine, splog output.Output, handler InteractiveHandler, opts hunkOptions) (err error) {
 	gitCtx := ctx
 
 	// Get existing children before we modify anything
@@ -503,13 +454,10 @@ func splitByHunkAbove(ctx context.Context, deps Deps, branchToSplit engine.Branc
 	// On any error, restore the original branch to avoid leaving the user in detached HEAD.
 	defer guard.RestoreUnlessReleased(gitCtx, &err)
 
-	// Get default commit message
-	commitMessagesData, err := branchToSplit.AllCommits(ctx)
-	commitMessages := commitMessagesData.Messages()
+	defaultCommitMessage, err := originalCommitMessage(ctx, branchToSplit)
 	if err != nil {
-		return fmt.Errorf("failed to get commit messages: %w", err)
+		return err
 	}
-	defaultCommitMessage := strings.Join(commitMessages, "\n\n")
 
 	// Get existing branch names for validation
 	existingBranches := eng.BranchNames()
@@ -660,90 +608,39 @@ func splitByHunkAbove(ctx context.Context, deps Deps, branchToSplit engine.Branc
 		handler.OnStep(StepCommitMessage, handlerBase.StatusCompleted, "Commit message set")
 	}
 
-	// Stash only the staged changes (what we want to extract to child)
-	// Use a unique stash name with timestamp to prevent collision with previous operations
-	stashName := fmt.Sprintf("stackit-split-above-extract-%d", time.Now().UnixNano())
-	_, err = eng.StashPushStaged(gitCtx, stashName)
-	if err != nil {
-		return fmt.Errorf("failed to stash staged changes: %w", err)
-	}
-	stashRef, err := splitStashRef(gitCtx, eng, stashName)
+	pop, err := stashAndCommitRemaining(gitCtx, eng, guard, "above-extract", defaultCommitMessage)
 	if err != nil {
 		return err
 	}
 
-	// Track stash state for cleanup - once stash is pushed, we need to pop it on any error
-	stashPopped := false
-	cleanupStash := func() {
-		if !stashPopped {
-			_ = eng.StashPopRef(gitCtx, stashRef)
-			stashPopped = true
-		}
-	}
-
-	// Now only the "keep" changes remain unstaged
-	// Stage and commit them as the new current branch content
-	if err := eng.StageAll(gitCtx); err != nil {
-		cleanupStash()
-		return fmt.Errorf("failed to stage remaining changes: %w", err)
-	}
-
-	if err := eng.Commit(gitCtx, git.CommitOptions{
-		Message:  defaultCommitMessage,
-		NoVerify: true,
-	}); err != nil {
-		cleanupStash()
-		return fmt.Errorf("failed to commit remaining changes: %w", err)
-	}
-
 	// Update the original branch ref to point to this new commit (the "keep" content)
 	if err := eng.UpdateBranchRef(gitCtx, branchToSplit.Name(), "HEAD"); err != nil {
-		cleanupStash()
 		return fmt.Errorf("failed to update branch reference: %w", err)
 	}
 
 	// Checkout the updated branch
 	if err := eng.CheckoutBranch(gitCtx, branchToSplit); err != nil {
-		cleanupStash()
 		return fmt.Errorf("failed to checkout branch: %w", err)
 	}
 
 	// Create the child branch at the current position
 	if err := eng.CreateBranch(gitCtx, childBranchName, "HEAD"); err != nil {
-		cleanupStash()
 		return fmt.Errorf("failed to create child branch: %w", err)
 	}
 
 	// Checkout the child branch
 	childBranch := eng.GetBranch(childBranchName)
 	if err := eng.CheckoutBranch(gitCtx, childBranch); err != nil {
-		cleanupStash()
 		return fmt.Errorf("failed to checkout child branch: %w", err)
 	}
 
 	// Pop the stash to get the extract changes back
-	if err := eng.StashPopRef(gitCtx, stashRef); err != nil {
-		// Stash pop failed - this leaves the repo in a partially completed state.
-		// The original branch has been updated and the child branch exists but has no commit.
-		// Provide guidance on how to recover.
-		return fmt.Errorf("failed to pop stash: %w. Recovery: run 'git stash pop' to restore changes, then 'git add -A && git commit' on branch %s", err, childBranchName)
-	}
-	stashPopped = true
-
-	// Stage and commit the extracted changes on child branch
-	if err := eng.StageAll(gitCtx); err != nil {
-		// Changes are in working directory but not staged.
-		// User can recover by staging and committing manually.
-		return fmt.Errorf("failed to stage extracted changes: %w. Recovery: run 'git add -A && git commit' to complete", err)
+	if err := pop(); err != nil {
+		return fmt.Errorf("%w, then run 'git add -A && git commit' on branch %s", err, childBranchName)
 	}
 
-	if err := eng.Commit(gitCtx, git.CommitOptions{
-		Message:  childCommitMessage,
-		NoVerify: true,
-	}); err != nil {
-		// Changes are staged but commit failed.
-		// User can recover by committing manually.
-		return fmt.Errorf("failed to commit extracted changes: %w. Recovery: run 'git commit' to complete", err)
+	if err := commitExtractedChanges(gitCtx, eng, childCommitMessage); err != nil {
+		return err
 	}
 
 	// Track the child branch with parent = branchToSplit

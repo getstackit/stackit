@@ -177,7 +177,7 @@ func RunWizard(ctx context.Context, deps Deps, handler InteractiveHandler, opts 
 		handler.OnStep(StepBranchName, handlerBase.StatusCompleted, branchName)
 
 		// Execute the file split with the provided name and message
-		fileResult, err := splitByFile(ctx, *currentBranch, pathspecs, eng, splitByFileOptions{
+		createdBranch, err := splitByFile(ctx, *currentBranch, pathspecs, eng, splitByFileOptions{
 			AsSibling: false,
 			Direction: direction,
 			Name:      branchName,
@@ -187,7 +187,7 @@ func RunWizard(ctx context.Context, deps Deps, handler InteractiveHandler, opts 
 			return err
 		}
 
-		return finishFileSplit(ctx, deps, handler, *currentBranch, direction, fileResult)
+		return finishFileSplit(ctx, deps, handler, *currentBranch, direction, createdBranch)
 
 	case StyleCommit:
 		// Commit split doesn't use direction in the same way

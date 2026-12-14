@@ -4,6 +4,7 @@ package split
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/actions/handler"
@@ -79,10 +80,8 @@ type Result struct {
 // Engine lists the engine methods split calls across its modes.
 type Engine interface {
 	actions.OwnershipEngine
-	splitByHunkEngine
-	splitByFileEngine
+	changeSplitEngine
 	splitByCommitEngine
-	splitStashEngine
 	config.UserNamer
 	TakeSnapshot(ctx context.Context, opts engine.SnapshotOptions) error
 }
@@ -211,7 +210,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		}
 		// splitByFile handles everything internally (creating branches, tracking, etc.)
 		// and updates the parent relationship (unless AsSibling is true)
-		fileResult, err := splitByFile(ctx, *currentBranch, pathspecs, eng, splitByFileOptions{
+		newBranchName, err := splitByFile(ctx, *currentBranch, pathspecs, eng, splitByFileOptions{
 			AsSibling: opts.AsSibling,
 			Direction: opts.Direction,
 			Name:      opts.Name,
@@ -229,13 +228,13 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 			out.Info("Current branch: %s", currentBranch.Name())
 			switch {
 			case opts.Direction == DirectionAbove:
-				out.Info("New child branch: %s", fileResult.BranchNames[0])
+				out.Info("New child branch: %s", newBranchName)
 				out.Info("Direction: above (extract to child)")
 			case opts.AsSibling:
-				out.Info("New sibling branch: %s", fileResult.BranchNames[0])
+				out.Info("New sibling branch: %s", newBranchName)
 				out.Info("Direction: sibling (original unchanged)")
 			default:
-				out.Info("New parent branch: %s", fileResult.BranchNames[0])
+				out.Info("New parent branch: %s", newBranchName)
 				out.Info("Direction: below (extract to parent)")
 			}
 			out.Info("")
@@ -248,7 +247,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 			return nil
 		}
 
-		return finishFileSplit(ctx, deps, handler, *currentBranch, opts.Direction, fileResult)
+		return finishFileSplit(ctx, deps, handler, *currentBranch, opts.Direction, newBranchName)
 	default:
 		return fmt.Errorf("unknown split style: %s", style)
 	}
@@ -339,8 +338,16 @@ func snapshotSplit(ctx context.Context, eng Engine, snapshotArgs []string) error
 	return nil
 }
 
-// A split above the current branch already restacks its children in splitByFileAbove.
-func finishFileSplit(ctx context.Context, deps Deps, handler Handler, branch engine.Branch, direction Direction, result *Result) error {
+func originalCommitMessage(ctx context.Context, branch engine.Branch) (string, error) {
+	commits, err := branch.AllCommits(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to get commit messages: %w", err)
+	}
+	return strings.Join(commits.Messages(), "\n\n"), nil
+}
+
+// Splitting above reparents the existing children during the split.
+func finishFileSplit(ctx context.Context, deps Deps, handler Handler, branch engine.Branch, direction Direction, newBranchName string) error {
 	if direction != DirectionAbove {
 		graph := deps.Engine.Graph(ctx, engine.SortStrategyAlphabetical)
 		upstack := graph.Upstack(branch, engine.ExcludeCurrentBranch)
@@ -350,6 +357,6 @@ func finishFileSplit(ctx context.Context, deps Deps, handler Handler, branch eng
 			}
 		}
 	}
-	handler.Complete(ActionResult{OriginalBranch: branch.Name(), NewBranches: result.BranchNames, Style: StyleFile})
+	handler.Complete(ActionResult{OriginalBranch: branch.Name(), NewBranches: []string{newBranchName}, Style: StyleFile})
 	return nil
 }

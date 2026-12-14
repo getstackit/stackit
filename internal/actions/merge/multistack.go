@@ -159,7 +159,7 @@ func ExecuteMultiStack(ctx context.Context, deps Deps, opts MultiStackOptions) (
 
 	// 6. Create consolidated PR
 	out.Debug("multistack: creating consolidated PR")
-	prCreator := NewMultiStackPRCreator(deps, worktreeResult.WorktreeEngine, worktreeResult.WorktreePath)
+	prCreator := NewMultiStackPRCreator(deps, worktreeResult.WorktreeEngine)
 
 	out.Info("Creating combined branch: %s", branchName)
 	out.Debug("multistack: creating and pushing branch")

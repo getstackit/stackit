@@ -95,7 +95,7 @@ func (e *engineImpl) rebuildWithTrunk(ctx context.Context, newTrunk string) erro
 // PR info lives on the metadata ref.
 func (e *engineImpl) prStateIsMerged(branchName string) bool {
 	prInfo, err := e.GetPrInfo(e.GetBranch(branchName))
-	return err == nil && prInfo != nil && prInfo.State() == git.PRStateMerged
+	return err == nil && prInfo != nil && prInfo.State == git.PRStateMerged
 }
 
 func metaHasSubmittedPR(meta *git.Meta) bool {

@@ -404,7 +404,7 @@ func TestMoveAction(t *testing.T) {
 		// Add PR info to branch2
 		branch2 := s.Engine.GetBranch("branch2")
 		prNumber := git.PRNumber(123)
-		prInfo := engine.NewPrInfo(engine.PrInfoFields{Number: &prNumber, Title: "Test PR", Body: "Test Body", State: "OPEN", Base: "branch1", URL: "https://github.com/owner/repo/pull/123"})
+		prInfo := &engine.PrInfo{Number: &prNumber, Title: "Test PR", Body: "Test Body", State: "OPEN", Base: "branch1", URL: "https://github.com/owner/repo/pull/123"}
 		err := s.Engine.UpsertPrInfo(t.Context(), branch2, prInfo)
 		require.NoError(t, err)
 
@@ -420,8 +420,8 @@ func TestMoveAction(t *testing.T) {
 		newPrInfo, err := movedBranch2.PrInfo()
 		require.NoError(t, err)
 		require.NotNil(t, newPrInfo)
-		require.Equal(t, git.PRNumber(123), *newPrInfo.Number())
-		require.Equal(t, "Test PR", newPrInfo.Title())
+		require.Equal(t, git.PRNumber(123), *newPrInfo.Number)
+		require.Equal(t, "Test PR", newPrInfo.Title)
 	})
 
 	t.Run("moves branch after it has been amended", func(t *testing.T) {

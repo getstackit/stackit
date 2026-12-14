@@ -285,7 +285,7 @@ func TestConfigPersonalOptions(t *testing.T) {
 		out, err := s.RunCliAndGetOutput("config", "get", key)
 		require.NoError(t, err, key)
 		require.Equal(t, value, strings.TrimSpace(out), key)
-		if opt.ClearOnly {
+		if opt.ClearOnly || opt.Add != nil {
 			s.RunCli("config", "set", key+".clear", "true")
 		} else {
 			s.RunCli("config", "unset", key)
@@ -313,6 +313,8 @@ func TestConfigRejectsSpecialKeys(t *testing.T) {
 		{"get", "hooks.approved"},
 		{"unset", "hooks.post-worktree-create"},
 		{"set", "submit.labels", "example"},
+		{"set", "submit.labels.remove", "example"},
+		{"set", "undo.enabled.clear", "true"},
 		{"unset", "trunks"},
 	} {
 		out, err := s.RunCliAndGetOutput(append([]string{"config"}, args...)...)

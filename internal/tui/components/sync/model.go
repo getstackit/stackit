@@ -75,7 +75,6 @@ type Model struct {
 	CompletedOps   int
 	started        time.Time
 	elapsed        time.Duration
-	spinner        spinner.Model
 	Summary        string
 	Verbose        bool
 	active         map[string]string
@@ -185,12 +184,8 @@ type CompleteMsg struct {
 // NewModel creates a new sync model
 func NewModel() *Model {
 	commonStyles := style.DefaultCommonStyles()
-	s := spinner.New()
-	s.Spinner = spinner.Dot
-	s.Style = commonStyles.Spinner
-
 	m := &Model{
-		spinner:      s,
+		BaseModel:    core.NewBaseModel(commonStyles.Spinner),
 		started:      time.Now(),
 		phaseHeaders: make(map[Phase]string),
 		headers:      NewLazyHeaders[Phase](),
@@ -210,16 +205,9 @@ func (m *Model) Init() tea.Cmd {
 
 // Update handles messages
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// Handle spinner ticks with our custom spinner BEFORE HandleCommonMsg
-	// (HandleCommonMsg would update BaseModel.Spinner instead)
-	if tickMsg, ok := msg.(spinner.TickMsg); ok {
+	if _, ok := msg.(spinner.TickMsg); ok {
 		m.elapsed = time.Since(m.started)
-		var cmd tea.Cmd
-		m.spinner, cmd = m.spinner.Update(tickMsg)
-		return m, cmd
 	}
-
-	// Handle common messages via BaseModel (key events, window resize)
 	if handled, cmd := m.HandleCommonMsg(msg); handled {
 		return m, cmd
 	}
@@ -227,7 +215,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case core.ShowProgressMsg:
 		m.waiting = false
-		return m, m.spinner.Tick
+		return m, m.Spinner.Tick
 	case PhaseStartMsg:
 		// Mark the phase active (drives the live spinner) and remember its
 		// header, but don't commit it to scrollback yet — the header prints
@@ -348,7 +336,7 @@ func (m *Model) View() tea.View {
 	if m.TotalOps > 0 {
 		suffix = fmt.Sprintf("  %d/%d", m.CompletedOps, m.TotalOps) + suffix
 	}
-	spin := m.spinner.View() + " "
+	spin := m.Spinner.View() + " "
 	width := max(1, m.Width)
 	available := width - lipgloss.Width(spin+suffix)
 	if available < 12 {

@@ -269,7 +269,7 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 	// Restack upstack branches (rooted at the target so descendants of a
 	// downstack --into target, including the original current branch, are covered)
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-	upstackBranches := graph.Range(targetBranchObj, engine.StackRange{RecursiveChildren: true})
+	upstackBranches := graph.Upstack(targetBranchObj, engine.ExcludeCurrentBranch)
 
 	if len(upstackBranches) > 0 {
 		if deps.OnRestackStart != nil {
@@ -384,7 +384,7 @@ func interactiveRebaseAction(ctx context.Context, deps Deps) error {
 
 	// Restack upstack branches
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-	upstackBranches := graph.Range(*currentBranch, engine.StackRange{RecursiveChildren: true})
+	upstackBranches := graph.Upstack(*currentBranch, engine.ExcludeCurrentBranch)
 
 	if len(upstackBranches) > 0 {
 		out.Info("Restacking %d upstack %s...", len(upstackBranches), actions.Pluralize("branch", len(upstackBranches)))

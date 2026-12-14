@@ -116,7 +116,7 @@ Examples:
 							target = ctx.Engine.CurrentBranch(ctx.Context).Name()
 						}
 						graph := ctx.Engine.Graph(ctx.Context, engine.SortStrategyAlphabetical)
-						n := len(graph.Range(ctx.Engine.GetBranch(target), engine.StackRange{RecursiveChildren: true}))
+						n := len(graph.Upstack(ctx.Engine.GetBranch(target), engine.ExcludeCurrentBranch))
 						title := "Amend " + target
 						if commit {
 							title = "Commit on " + target

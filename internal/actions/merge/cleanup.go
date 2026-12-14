@@ -98,11 +98,11 @@ func (c *PRCleaner) CleanupBranches(ctx context.Context, branchNames []string) P
 	for _, branchName := range branchNames {
 		branch := c.engine.GetBranch(branchName)
 		prInfo, err := branch.PrInfo()
-		if err != nil || prInfo == nil || prInfo.Number() == nil {
+		if err != nil || prInfo == nil || prInfo.Number == nil {
 			continue
 		}
 		branchPRs = append(branchPRs, branchWithPR{branch: branch, prInfo: prInfo})
-		prNumbers = append(prNumbers, *prInfo.Number())
+		prNumbers = append(prNumbers, *prInfo.Number)
 	}
 	prDetails, err := github.BatchGetPRStateBodyGraphQL(ctx, c.deps.GHRunner, repo, prNumbers)
 	if err != nil {
@@ -114,7 +114,7 @@ func (c *PRCleaner) CleanupBranches(ctx context.Context, branchNames []string) P
 	for _, bpr := range branchPRs {
 		branch := bpr.branch
 		prInfo := bpr.prInfo
-		prNumber := *prInfo.Number()
+		prNumber := *prInfo.Number
 
 		// Get current PR state/body from the batched fetch
 		existingPR, ok := prDetails[prNumber]

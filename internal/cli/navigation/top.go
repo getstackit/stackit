@@ -3,13 +3,10 @@ package navigation
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/getstackit/stackit/internal/term"
-
 	"github.com/getstackit/stackit/internal/actions/checkout"
 	"github.com/getstackit/stackit/internal/actions/navigation"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
-	"github.com/getstackit/stackit/internal/cli/stack"
 )
 
 // NewTopCmd creates the top command
@@ -26,8 +23,7 @@ to follow.`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return common.Run(cmd, func(ctx *app.Context) error {
-				handler := stack.NewNavigationUI(ctx.Output, term.IsInteractive())
-				result, err := navigation.SwitchBranchAction(ctx.Context, navigationDeps(ctx), navigation.DirectionTop, handler)
+				result, err := navigation.SwitchBranchAction(ctx.Context, navigationDeps(ctx), navigation.DirectionTop, common.InteractivePrompts(ctx))
 				if err != nil {
 					return err
 				}

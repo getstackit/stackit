@@ -4,6 +4,7 @@ package split
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/actions/handler"
@@ -79,10 +80,8 @@ type Result struct {
 // Engine lists the engine methods split calls across its modes.
 type Engine interface {
 	actions.OwnershipEngine
-	splitByHunkEngine
-	splitByFileEngine
+	changeSplitEngine
 	splitByCommitEngine
-	splitStashEngine
 	config.UserNamer
 	TakeSnapshot(ctx context.Context, opts engine.SnapshotOptions) error
 }
@@ -119,36 +118,9 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		// Fall back to standard flow if handler doesn't support interactive
 	}
 
-	// Get current branch
-	currentBranch := eng.CurrentBranch(ctx)
-	if currentBranch == nil {
-		return errors.ErrNotOnBranch
-	}
-
-	if err := currentBranch.EnsureCanModify(); err != nil {
-		return err
-	}
-	if err := actions.EnsureCanModify(ctx, deps.Engine, deps.Here, *currentBranch); err != nil {
-		return err
-	}
-
-	// Check for uncommitted tracked changes
-	hasUnstaged, err := eng.HasUnstagedChanges(ctx)
+	currentBranch, err := prepareSplit(ctx, deps)
 	if err != nil {
-		return fmt.Errorf("failed to check unstaged changes: %w", err)
-	}
-	if hasUnstaged {
-		return errors.New("cannot split: you have uncommitted tracked changes")
-	}
-
-	// Ensure branch is tracked
-	currentBranchObj := eng.GetBranch(currentBranch.Name())
-	if !currentBranchObj.IsTracked() {
-		// Auto-track the branch
-		parentName := currentBranch.ParentOrTrunk()
-		if err := eng.TrackBranch(ctx, currentBranch.Name(), parentName); err != nil {
-			return fmt.Errorf("failed to track branch: %w", err)
-		}
+		return err
 	}
 
 	// Determine style
@@ -189,15 +161,8 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		snapshotArgs = append(snapshotArgs, opts.Pathspecs...)
 	}
 
-	if err := eng.TakeSnapshot(ctx, engine.SnapshotOptions{
-		Command: "split",
-		// split stages and commits whatever is in the working tree as it
-		// rebuilds the branch (git add -A), untracked files included, so
-		// uncommitted changes are its input too.
-		Capture: engine.WorktreeCaptureUntracked,
-		Args:    snapshotArgs,
-	}); err != nil {
-		return fmt.Errorf("failed to take snapshot: %w", err)
+	if err := snapshotSplit(ctx, eng, snapshotArgs); err != nil {
+		return err
 	}
 
 	// Perform the split
@@ -245,7 +210,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		}
 		// splitByFile handles everything internally (creating branches, tracking, etc.)
 		// and updates the parent relationship (unless AsSibling is true)
-		fileResult, err := splitByFile(ctx, *currentBranch, pathspecs, eng, splitByFileOptions{
+		newBranchName, err := splitByFile(ctx, *currentBranch, pathspecs, eng, splitByFileOptions{
 			AsSibling: opts.AsSibling,
 			Direction: opts.Direction,
 			Name:      opts.Name,
@@ -263,13 +228,13 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 			out.Info("Current branch: %s", currentBranch.Name())
 			switch {
 			case opts.Direction == DirectionAbove:
-				out.Info("New child branch: %s", fileResult.BranchNames[0])
+				out.Info("New child branch: %s", newBranchName)
 				out.Info("Direction: above (extract to child)")
 			case opts.AsSibling:
-				out.Info("New sibling branch: %s", fileResult.BranchNames[0])
+				out.Info("New sibling branch: %s", newBranchName)
 				out.Info("Direction: sibling (original unchanged)")
 			default:
-				out.Info("New parent branch: %s", fileResult.BranchNames[0])
+				out.Info("New parent branch: %s", newBranchName)
 				out.Info("Direction: below (extract to parent)")
 			}
 			out.Info("")
@@ -282,27 +247,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 			return nil
 		}
 
-		// Restack upstack branches if any (not needed for --above since splitByFileAbove handles it)
-		if opts.Direction != DirectionAbove {
-			rng := engine.StackRange{
-				RecursiveParents:  false,
-				IncludeCurrent:    false,
-				RecursiveChildren: true,
-			}
-			graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-			upstackBranches := graph.Range(*currentBranch, rng)
-			if len(upstackBranches) > 0 {
-				if err := deps.Restack.Restack(ctx, upstackBranches); err != nil {
-					return fmt.Errorf("failed to restack upstack branches: %w", err)
-				}
-			}
-		}
-		handler.Complete(ActionResult{
-			OriginalBranch: currentBranch.Name(),
-			NewBranches:    fileResult.BranchNames,
-			Style:          style,
-		})
-		return nil
+		return finishFileSplit(ctx, deps, handler, *currentBranch, opts.Direction, newBranchName)
 	default:
 		return fmt.Errorf("unknown split style: %s", style)
 	}
@@ -312,11 +257,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	}
 
 	// Get upstack branches (children)
-	upstackRng := engine.StackRange{
-		RecursiveParents:  false,
-		IncludeCurrent:    false,
-		RecursiveChildren: true,
-	}
+	upstackRng := engine.StackRangeUpstack(engine.ExcludeCurrentBranch)
 	upstackGraph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
 	upstackBranches := upstackGraph.Range(*currentBranch, upstackRng)
 
@@ -343,5 +284,79 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		NewBranches:    result.BranchNames,
 		Style:          style,
 	})
+	return nil
+}
+
+// prepareSplit checks ownership before either entry point can track, prompt or snapshot.
+func prepareSplit(ctx context.Context, deps Deps) (*engine.Branch, error) {
+	eng := deps.Engine
+	currentBranch := eng.CurrentBranch(ctx)
+	if currentBranch == nil {
+		return nil, errors.ErrNotOnBranch
+	}
+
+	if err := currentBranch.EnsureCanModify(); err != nil {
+		return nil, err
+	}
+	if err := actions.EnsureCanModify(ctx, deps.Engine, deps.Here, *currentBranch); err != nil {
+		return nil, err
+	}
+
+	// Check for uncommitted tracked changes
+	hasUnstaged, err := eng.HasUnstagedChanges(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check unstaged changes: %w", err)
+	}
+	if hasUnstaged {
+		return nil, errors.New("cannot split: you have uncommitted tracked changes")
+	}
+
+	// Ensure branch is tracked
+	currentBranchObj := eng.GetBranch(currentBranch.Name())
+	if !currentBranchObj.IsTracked() {
+		// Auto-track the branch
+		parentName := currentBranch.ParentOrTrunk()
+		if err := eng.TrackBranch(ctx, currentBranch.Name(), parentName); err != nil {
+			return nil, fmt.Errorf("failed to track branch: %w", err)
+		}
+	}
+
+	return currentBranch, nil
+}
+
+func snapshotSplit(ctx context.Context, eng Engine, snapshotArgs []string) error {
+	if err := eng.TakeSnapshot(ctx, engine.SnapshotOptions{
+		Command: "split",
+		// split stages and commits whatever is in the working tree as it
+		// rebuilds the branch (git add -A), untracked files included, so
+		// uncommitted changes are its input too.
+		Capture: engine.WorktreeCaptureUntracked,
+		Args:    snapshotArgs,
+	}); err != nil {
+		return fmt.Errorf("failed to take snapshot: %w", err)
+	}
+	return nil
+}
+
+func originalCommitMessage(ctx context.Context, branch engine.Branch) (string, error) {
+	commits, err := branch.AllCommits(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to get commit messages: %w", err)
+	}
+	return strings.Join(commits.Messages(), "\n\n"), nil
+}
+
+// Splitting above reparents the existing children during the split.
+func finishFileSplit(ctx context.Context, deps Deps, handler Handler, branch engine.Branch, direction Direction, newBranchName string) error {
+	if direction != DirectionAbove {
+		graph := deps.Engine.Graph(ctx, engine.SortStrategyAlphabetical)
+		upstack := graph.Upstack(branch, engine.ExcludeCurrentBranch)
+		if len(upstack) > 0 {
+			if err := deps.Restack.Restack(ctx, upstack); err != nil {
+				return fmt.Errorf("failed to restack upstack branches: %w", err)
+			}
+		}
+	}
+	handler.Complete(ActionResult{OriginalBranch: branch.Name(), NewBranches: []string{newBranchName}, Style: StyleFile})
 	return nil
 }

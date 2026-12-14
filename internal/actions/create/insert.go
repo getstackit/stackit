@@ -64,7 +64,7 @@ func handleInsert(ctx context.Context, eng Engine, out output.Output, newBranch,
 		allToRestack.Add(childBranch)
 
 		// Include all descendants in the restack operation
-		allToRestack.AddAll(graph.Range(childBranch, engine.StackRange{RecursiveChildren: true}))
+		allToRestack.AddAll(graph.Upstack(childBranch, engine.ExcludeCurrentBranch))
 	}
 
 	// Sort topologically to ensure we restack from bottom to top

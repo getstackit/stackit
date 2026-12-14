@@ -16,8 +16,8 @@ func getOpenPRInfo(eng mergeExecuteEngine, branchName string) (*engine.PrInfo, e
 	if err != nil {
 		return nil, err
 	}
-	if prInfo.State() != git.PRStateOpen {
-		return nil, fmt.Errorf("PR #%d for branch %s is %s (not open)", *prInfo.Number(), branchName, prInfo.State())
+	if prInfo.State != git.PRStateOpen {
+		return nil, fmt.Errorf("PR #%d for branch %s is %s (not open)", *prInfo.Number, branchName, prInfo.State)
 	}
 	return prInfo, nil
 }
@@ -29,7 +29,7 @@ func getExistingPRInfo(eng mergeExecuteEngine, branchName string) (*engine.PrInf
 	if err != nil {
 		return nil, fmt.Errorf("failed to get PR info: %w", err)
 	}
-	if prInfo == nil || prInfo.Number() == nil {
+	if prInfo == nil || prInfo.Number == nil {
 		return nil, fmt.Errorf("PR not found for branch %s", branchName)
 	}
 	return prInfo, nil
@@ -49,10 +49,10 @@ func validateStepPreconditions(ctx context.Context, step PlanStep, eng mergeExec
 			status, err := githubClient.GetPRChecksStatus(ctx, step.BranchName)
 			if err == nil && status != nil {
 				if !status.Passing {
-					return fmt.Errorf("PR #%d for branch %s has failing CI checks", *prInfo.Number(), step.BranchName)
+					return fmt.Errorf("PR #%d for branch %s has failing CI checks", *prInfo.Number, step.BranchName)
 				}
 				if status.Pending {
-					return fmt.Errorf("PR #%d for branch %s has pending CI checks", *prInfo.Number(), step.BranchName)
+					return fmt.Errorf("PR #%d for branch %s has pending CI checks", *prInfo.Number, step.BranchName)
 				}
 			}
 		}
@@ -205,8 +205,8 @@ func executeWaitCIWithProgress(ctx context.Context, deps Deps, step PlanStep, st
 		return fmt.Errorf("failed to get PR info: %w", err)
 	}
 	prNumber := step.PRNumber
-	if prInfo != nil && prInfo.Number() != nil {
-		prNumber = *prInfo.Number()
+	if prInfo != nil && prInfo.Number != nil {
+		prNumber = *prInfo.Number
 	}
 
 	timeout := step.WaitTimeout

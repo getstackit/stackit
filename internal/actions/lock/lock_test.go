@@ -20,13 +20,12 @@ import (
 type testLockHandler struct {
 	submitResult        bool
 	unlockDownstack     bool
-	isInteractive       bool
 	promptSubmitCalled  bool
 	promptUnlockCalled  bool
 	expectedPromptCheck func(string)
 }
 
-func (h *testLockHandler) PromptSubmitBeforeLock(_ []string) (bool, error) {
+func (h *testLockHandler) PromptSubmitBeforeLock() (bool, error) {
 	h.promptSubmitCalled = true
 	return h.submitResult, nil
 }
@@ -40,8 +39,6 @@ func (h *testLockHandler) PromptUnlockDownstack(names []string) (bool, error) {
 }
 
 func (h *testLockHandler) SubmitHandler() submit.Handler { return nil }
-func (h *testLockHandler) Cleanup()                      {}
-func (h *testLockHandler) IsInteractive() bool           { return h.isInteractive }
 
 // deps builds lock's collaborators from the scenario's runtime context. Call it
 // after any test adjustment to s.Context (such as swapping Output) so the deps
@@ -224,8 +221,7 @@ func TestLockUnlockAction(t *testing.T) {
 
 		// Use test handler that declines submit
 		handler := &testLockHandler{
-			isInteractive: true,
-			submitResult:  false, // decline submit
+			submitResult: false, // decline submit
 		}
 
 		err = lock.Action(t.Context(), deps(s), "new-feature", handler)
@@ -253,7 +249,6 @@ func TestLockUnlockAction(t *testing.T) {
 
 		// Use test handler that confirms unlock
 		handler := &testLockHandler{
-			isInteractive:   true,
 			unlockDownstack: true, // confirm unlock
 			expectedPromptCheck: func(name string) {
 				require.Equal(t, "feature-a", name)
@@ -287,7 +282,6 @@ func TestLockUnlockAction(t *testing.T) {
 
 		// Use test handler that declines unlock
 		handler := &testLockHandler{
-			isInteractive:   true,
 			unlockDownstack: false, // decline unlock
 			expectedPromptCheck: func(name string) {
 				require.Equal(t, "feature-a", name)

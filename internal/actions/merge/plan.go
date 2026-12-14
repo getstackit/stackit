@@ -75,7 +75,6 @@ const (
 type BranchMergeInfo struct {
 	BranchName    string
 	PRNumber      git.PRNumber
-	PRURL         string
 	IsDraft       bool
 	ChecksStatus  ChecksStatus
 	MatchesRemote bool
@@ -146,9 +145,7 @@ type Plan struct {
 	BranchesToMerge MergeBranches // Branches that will be merged (bottom to top)
 	UpstackBranches []string      // Branches above current that will be restacked
 	Steps           []PlanStep    // Ordered steps to execute
-	Warnings        []string      // Non-blocking warnings
 	Infos           []string      // Informational messages
-	CreatedAt       time.Time
 }
 
 // PlanValidation contains validation results
@@ -255,7 +252,7 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 		}
 
 		// 2. Collect branches from trunk to target
-		rng := engine.StackRange{RecursiveParents: true}
+		rng := engine.StackRangeDownstack(engine.ExcludeCurrentBranch)
 		parentBranches := graph.Range(targetBranch, rng)
 
 		// Build full list: parent branches + target branch
@@ -285,7 +282,7 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 		// but NOT in the list of branches we're merging.
 
 		// Only get upstack of the current branch (the top of the stack being merged)
-		upstack := graph.Range(eng.GetBranch(planCurrentBranch), engine.StackRange{RecursiveChildren: true})
+		upstack := graph.Upstack(eng.GetBranch(planCurrentBranch), engine.ExcludeCurrentBranch)
 		for _, ub := range upstack {
 			if ub.IsTracked() && !mergedMap[ub.Name()] {
 				upstackBranches = append(upstackBranches, ub.Name())
@@ -336,14 +333,14 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 		prInfo := engine.NewPrInfoFromMeta(meta)
 
 		// Check if PR exists
-		if prInfo == nil || prInfo.Number() == nil {
+		if prInfo == nil || prInfo.Number == nil {
 			branchValid[idx] = false
 			branchErrors[idx] = fmt.Sprintf("Branch %s has no associated PR", name)
 			return
 		}
 
 		// Determine PR state: prefer live GitHub state over local metadata
-		state := prInfo.State()
+		state := prInfo.State
 		if allCheckStatuses != nil {
 			if checkStatus, ok := allCheckStatuses[name]; ok && checkStatus.State != "" {
 				state = checkStatus.State
@@ -351,19 +348,19 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 		}
 		if state != git.PRStateOpen {
 			if state == git.PRStateMerged {
-				splog.Debug("Skipping %s: PR #%d is already merged", name, *prInfo.Number())
+				splog.Debug("Skipping %s: PR #%d is already merged", name, *prInfo.Number)
 				branchValid[idx] = true // Not an error, just skip
 				return
 			}
 			branchValid[idx] = false
-			branchErrors[idx] = fmt.Sprintf("Branch %s PR #%d is %s (not open)", name, *prInfo.Number(), state)
+			branchErrors[idx] = fmt.Sprintf("Branch %s PR #%d is %s (not open)", name, *prInfo.Number, state)
 			return
 		}
 
 		// Check if draft
-		if prInfo.IsDraft() && !opts.Force {
+		if prInfo.IsDraft && !opts.Force {
 			branchValid[idx] = false
-			branchErrors[idx] = fmt.Sprintf("Branch %s PR #%d is a draft", name, *prInfo.Number())
+			branchErrors[idx] = fmt.Sprintf("Branch %s PR #%d is a draft", name, *prInfo.Number)
 		}
 
 		// Check if local matches remote
@@ -391,7 +388,7 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 				checksStatus = ChecksFailing
 				if !opts.Force {
 					branchValid[idx] = false
-					branchErrors[idx] = fmt.Sprintf("Branch %s PR #%d has failing CI checks", name, *prInfo.Number())
+					branchErrors[idx] = fmt.Sprintf("Branch %s PR #%d has failing CI checks", name, *prInfo.Number)
 				}
 			default:
 				if len(status.Checks) > 0 {
@@ -403,9 +400,8 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 
 		branchesToMerge[idx] = BranchMergeInfo{
 			BranchName:    name,
-			PRNumber:      *prInfo.Number(),
-			PRURL:         prInfo.URL(),
-			IsDraft:       prInfo.IsDraft(),
+			PRNumber:      *prInfo.Number,
+			IsDraft:       prInfo.IsDraft,
 			ChecksStatus:  checksStatus,
 			MatchesRemote: matchesRemote,
 		}
@@ -509,9 +505,7 @@ func BuildMergePlan(collected *CollectedBranches, strategy Strategy, wait bool) 
 		BranchesToMerge: collected.BranchesToMerge,
 		UpstackBranches: collected.UpstackBranches,
 		Steps:           steps,
-		Warnings:        collected.Validation.Warnings,
 		Infos:           collected.Validation.Infos,
-		CreatedAt:       time.Now(),
 	}
 }
 

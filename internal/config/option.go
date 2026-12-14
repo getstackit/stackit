@@ -20,10 +20,13 @@ const (
 // Binding adapts the typed GitConfig methods to text. Getters own fallback
 // and merging, and setters retain their validation and normalization.
 type Binding struct {
-	Type    ValueType
-	read    func(*GitConfig) string
-	write   func(*GitConfig, string) (string, error)
-	project func(*ProjectConfig) any // nil when absent
+	Type ValueType
+	// ItemName and Add describe the CLI operations available on submit lists.
+	ItemName string
+	Add      func(*GitConfig, string) error
+	read     func(*GitConfig) string
+	write    func(*GitConfig, string) (string, error)
+	project  func(*ProjectConfig) any // nil when absent
 }
 
 func stringSetting[T ~string](get func(*GitConfig) T, set func(*GitConfig, T) error, project func(*ProjectConfig) string) Binding {
@@ -90,6 +93,12 @@ func listSetting(get func(*GitConfig) []string, project func(*ProjectConfig) []s
 			return nil
 		},
 	}
+}
+
+func submitListSetting(item string, get func(*GitConfig) []string, add func(*GitConfig, string) error, project func(*ProjectConfig) []string) Binding {
+	binding := listSetting(get, project)
+	binding.ItemName, binding.Add = item, add
+	return binding
 }
 
 // CLIKey returns the personal option name, or "" for project-only settings.

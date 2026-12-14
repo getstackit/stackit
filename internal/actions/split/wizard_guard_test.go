@@ -25,11 +25,8 @@ func (guardOnlyHandler) IsInteractive() bool { return true }
 func (guardOnlyHandler) Cleanup()            {}
 
 // TestRunWizardRefusesBranchOwnedByAnotherWorktree covers the default
-// `stackit split` entry point. Action returns into RunWizard before reaching its
-// own guard, so the wizard has to carry one: splitting rewrites the branch's
-// commits, and doing that outside the owning worktree leaves that worktree's
-// files diverged from the ref, which the user's next `modify -a` commits as a
-// deletion.
+// `stackit split` entry point. Both paths must check ownership before
+// prompting or rewriting commits so another worktree cannot diverge.
 //
 // See "Branch-Content Mutations Run Only In The Owning Worktree" in
 // .claude/rules/worktree-safety.md.

@@ -10,10 +10,10 @@ import (
 
 // Selection contains precomputed data for validating potential move targets.
 type Selection struct {
-	eng          Engine
-	out          output.Output
-	source       string
-	sourceBranch engine.Branch
+	eng    Engine
+	out    output.Output
+	source string
+
 	descendants  engine.Branches
 	oldParent    *engine.Branch
 	oldParentRev string
@@ -26,13 +26,8 @@ func PrepareSelection(ctx context.Context, eng Engine, out output.Output, source
 	}
 
 	sourceBranch := eng.GetBranch(source)
-
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-	descendants := graph.Range(sourceBranch, engine.StackRange{
-		RecursiveChildren: true,
-		IncludeCurrent:    true,
-		RecursiveParents:  false,
-	})
+	descendants := graph.Upstack(sourceBranch, engine.IncludeCurrentBranch)
 
 	oldParent := sourceBranch.Parent()
 
@@ -43,7 +38,6 @@ func PrepareSelection(ctx context.Context, eng Engine, out output.Output, source
 		eng:          eng,
 		out:          out,
 		source:       source,
-		sourceBranch: sourceBranch,
 		descendants:  descendants,
 		oldParent:    oldParent,
 		oldParentRev: oldParentRev,
@@ -55,26 +49,10 @@ func (s *Selection) Descendants() engine.Branches {
 	return s.descendants
 }
 
-// OldParent returns the current parent branch (nil if trunk).
-func (s *Selection) OldParent() *engine.Branch {
-	return s.oldParent
-}
-
-// OldParentRev returns the captured old parent revision.
-func (s *Selection) OldParentRev() string {
-	return s.oldParentRev
-}
-
-// ValidateOnto validates a potential move target and returns validation, commits, and rebase specs.
-func (s *Selection) ValidateOnto(ctx context.Context, onto string) (*engine.RebaseValidation, []string, []engine.RebaseSpec, error) {
+// ValidateOnto validates a potential move target and returns validation and rebase specs.
+func (s *Selection) ValidateOnto(ctx context.Context, onto string) (*engine.RebaseValidation, []engine.RebaseSpec, error) {
 	rebaseSpecs := BuildRebaseSpecs(ctx, s.eng, s.out, s.source, onto, s.oldParent, s.oldParentRev, s.descendants)
 
 	validation, err := s.eng.ValidateRebases(ctx, rebaseSpecs, engine.ValidateRebasesOpts{})
-	if err != nil {
-		return nil, nil, rebaseSpecs, err
-	}
-
-	commitsData, _ := s.eng.GetAllCommits(ctx, s.sourceBranch)
-	commits := commitsData.Subjects()
-	return validation, commits, rebaseSpecs, nil
+	return validation, rebaseSpecs, err
 }

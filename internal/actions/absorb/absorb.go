@@ -7,9 +7,9 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/getstackit/stackit/internal/actions/restack"
-
 	"github.com/getstackit/stackit/internal/actions"
+	"github.com/getstackit/stackit/internal/actions/handler"
+	"github.com/getstackit/stackit/internal/actions/restack"
 	"github.com/getstackit/stackit/internal/actions/validation"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
@@ -43,16 +43,8 @@ type Deps struct {
 }
 
 // Action performs the absorb operation
-func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error {
+func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confirmer) error {
 	eng, out := deps.Engine, deps.Out
-
-	// Use null handler if none provided
-	if handler == nil {
-		handler = &NullHandler{}
-	}
-	defer handler.Cleanup()
-
-	handler.Start(opts.DryRun)
 
 	// Validate preconditions
 	if err := validation.AbsorbChain(ctx, eng, "absorb into").Validate(); err != nil {
@@ -102,7 +94,6 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	}
 	if !hasStaged {
 		out.Info("Nothing to absorb.")
-		handler.Complete(Result{})
 		return nil
 	}
 
@@ -114,15 +105,14 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 
 	if len(hunks) == 0 {
 		out.Info("Nothing to absorb.")
-		handler.Complete(Result{})
 		return nil
 	}
 	originalHunks := hunks
 
 	// Get all commits downstack from current branch
 	// We need commits from all branches downstack, not just current branch
-	downstackBranches := graph.Range(*currentBranch, engine.StackRange{RecursiveParents: true})
-	// Include current branch (prepend since Range returns ancestors oldest-to-nearest)
+	downstackBranches := graph.Downstack(*currentBranch, engine.ExcludeCurrentBranch)
+	// Include current branch (prepend since Downstack returns ancestors oldest-to-nearest)
 	downstackBranches = engine.BranchesOf(*currentBranch).Concat(downstackBranches)
 
 	// Terminate downstack search if a scope boundary is hit
@@ -223,7 +213,6 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		} else {
 			out.Info("Nothing to absorb.")
 		}
-		handler.Complete(Result{Unabsorbed: len(unabsorbedHunks)})
 		return nil
 	}
 
@@ -257,7 +246,6 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 			out.Newline()
 		}
 
-		// Don't call Complete() for dry-run - no actual changes made
 		return nil
 	}
 
@@ -269,21 +257,19 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	printAbsorbPlan(ctx, flatHunksByCommit, unabsorbedHunks, eng, out)
 
 	// Prompt for confirmation if not --force
-	if !opts.Force && handler.IsInteractive() {
-		confirmed, err := handler.PromptConfirm("Apply these changes to the commits?")
+	if !opts.Force {
+		if confirm == nil {
+			out.Info("Non-interactive mode: skipping absorb (use --force to override)")
+			return nil
+		}
+		confirmed, err := confirm.Confirm("Apply these changes to the commits?", true)
 		if err != nil {
 			return fmt.Errorf("confirmation canceled: %w", err)
 		}
 		if !confirmed {
 			out.Info("Absorb canceled")
-			handler.Complete(Result{})
 			return nil
 		}
-	} else if !opts.Force && !handler.IsInteractive() {
-		// Non-interactive without force: default to no
-		out.Info("Non-interactive mode: skipping absorb (use --force to override)")
-		handler.Complete(Result{})
-		return nil
 	}
 
 	// Stash staged and unstaged changes separately to avoid reintroducing absorbed hunks.
@@ -391,7 +377,6 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		}
 
 		for commitSHA := range branchHunks {
-			handler.OnApply(branch.Name(), commitSHA[:8])
 			out.Info("Absorbed changes into commit %s in %s", commitSHA[:8], output.BranchName(branch.Name()))
 		}
 	}
@@ -476,12 +461,6 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 			}
 		}
 	}
-
-	handler.Complete(Result{
-		Absorbed:    len(absorbedTargets),
-		Unabsorbed:  len(unabsorbedHunks),
-		BranchCount: len(hunksByBranch),
-	})
 
 	// Output JSON summary if requested
 	if opts.JSON {

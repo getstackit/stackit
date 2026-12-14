@@ -23,7 +23,7 @@ import (
 func TestInteractiveSyncHandler_Start(t *testing.T) {
 	t.Parallel()
 	mockRunner := tui.NewMockRunner()
-	handler := NewInteractiveSyncHandler(mockRunner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+	handler := NewInteractiveSyncHandler(mockRunner, output.NewNullOutput(), output.NewNullLogger())
 
 	handler.Start()
 
@@ -34,8 +34,8 @@ func TestInteractiveSyncHandler_Start(t *testing.T) {
 func TestInteractiveSyncHandler_EmitEvent_PhaseStart(t *testing.T) {
 	t.Parallel()
 	mockRunner := tui.NewMockRunner()
-	model := syncComponent.NewModel()
-	handler := NewInteractiveSyncHandler(mockRunner, model, output.NewNullOutput(), output.NewNullLogger())
+
+	handler := NewInteractiveSyncHandler(mockRunner, output.NewNullOutput(), output.NewNullLogger())
 
 	// Emit a phase start event
 	handler.EmitEvent(syncAction.Event{
@@ -55,8 +55,8 @@ func TestInteractiveSyncHandler_EmitEvent_PhaseStart(t *testing.T) {
 func TestInteractiveSyncHandler_EmitEvent_Progress(t *testing.T) {
 	t.Parallel()
 	mockRunner := tui.NewMockRunner()
-	model := syncComponent.NewModel()
-	handler := NewInteractiveSyncHandler(mockRunner, model, output.NewNullOutput(), output.NewNullLogger())
+
+	handler := NewInteractiveSyncHandler(mockRunner, output.NewNullOutput(), output.NewNullLogger())
 
 	handler.Start()
 
@@ -89,7 +89,7 @@ func TestInteractiveSyncHandler_EmitEvent_Progress(t *testing.T) {
 func TestCompactSyncDetails(t *testing.T) {
 	t.Parallel()
 	runner := tui.NewMockRunner()
-	h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+	h := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 	const name = "alice/20260901000000/api"
 	h.currentBranch = name
 	h.Start()
@@ -147,8 +147,8 @@ func TestCompactSyncSummary(t *testing.T) {
 func TestInteractiveSyncHandler_Complete(t *testing.T) {
 	t.Parallel()
 	mockRunner := tui.NewMockRunner()
-	model := syncComponent.NewModel()
-	handler := NewInteractiveSyncHandler(mockRunner, model, output.NewNullOutput(), output.NewNullLogger())
+
+	handler := NewInteractiveSyncHandler(mockRunner, output.NewNullOutput(), output.NewNullLogger())
 
 	handler.Complete(syncAction.Summary{
 		UpToDate: true,
@@ -166,8 +166,8 @@ func TestInteractiveSyncHandler_Complete(t *testing.T) {
 func TestInteractiveSyncHandler_OnRestackStart(t *testing.T) {
 	t.Parallel()
 	mockRunner := tui.NewMockRunner()
-	model := syncComponent.NewModel()
-	handler := NewInteractiveSyncHandler(mockRunner, model, output.NewNullOutput(), output.NewNullLogger())
+
+	handler := NewInteractiveSyncHandler(mockRunner, output.NewNullOutput(), output.NewNullLogger())
 
 	handler.OnRestackStart(3)
 
@@ -190,8 +190,8 @@ func TestInteractiveSyncHandler_OnRestackStart(t *testing.T) {
 func TestInteractiveSyncHandler_OnRestackBranch(t *testing.T) {
 	t.Parallel()
 	mockRunner := tui.NewMockRunner()
-	model := syncComponent.NewModel()
-	handler := NewInteractiveSyncHandler(mockRunner, model, output.NewNullOutput(), output.NewNullLogger())
+
+	handler := NewInteractiveSyncHandler(mockRunner, output.NewNullOutput(), output.NewNullLogger())
 
 	// Set up initial state
 	handler.OnRestackStart(2)
@@ -229,8 +229,8 @@ func TestInteractiveSyncHandler_OnRestackBranch(t *testing.T) {
 func TestInteractiveSyncHandler_OnRestackComplete(t *testing.T) {
 	t.Parallel()
 	mockRunner := tui.NewMockRunner()
-	model := syncComponent.NewModel()
-	handler := NewInteractiveSyncHandler(mockRunner, model, output.NewNullOutput(), output.NewNullLogger())
+
+	handler := NewInteractiveSyncHandler(mockRunner, output.NewNullOutput(), output.NewNullLogger())
 
 	handler.OnRestackComplete(actions.RestackSummary{Restacked: 5, Conflicts: []string{"x", "y"}})
 
@@ -247,8 +247,8 @@ func TestInteractiveSyncHandler_OnRestackComplete(t *testing.T) {
 func TestInteractiveSyncHandler_IsInteractive(t *testing.T) {
 	t.Parallel()
 	mockRunner := tui.NewMockRunner()
-	model := syncComponent.NewModel()
-	handler := NewInteractiveSyncHandler(mockRunner, model, output.NewNullOutput(), output.NewNullLogger())
+
+	handler := NewInteractiveSyncHandler(mockRunner, output.NewNullOutput(), output.NewNullLogger())
 
 	require.True(t, handler.IsInteractive())
 }
@@ -275,7 +275,7 @@ func TestInteractiveSyncPreservesHeldBranches(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			runner := tui.NewMockRunner()
-			h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+			h := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 			emit(h)
 			detail := runner.Messages()[0].(syncComponent.PhaseDetailMsg)
 			require.Equal(t, syncComponent.MarkWarn, detail.Mark)
@@ -312,7 +312,7 @@ func TestRestackHeldOutcome(t *testing.T) {
 			t.Parallel()
 			runner := tui.NewMockRunner()
 			out := output.NewTestOutput()
-			interactive := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+			interactive := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 			simple := NewSimpleSyncHandler(out)
 			for _, h := range []actions.RestackHandler{interactive, simple} {
 				h.OnRestackStart(len(tt.events))
@@ -428,7 +428,7 @@ func TestSyncHandlersAgreeOnRoutineRows(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			runner := tui.NewMockRunner()
-			interactive := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+			interactive := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 			interactive.verbose = true
 			interactive.Start()
 			out := output.NewTestOutput()
@@ -481,7 +481,7 @@ func TestSyncCleanupReparentNames(t *testing.T) {
 
 	row := func(ev syncAction.Event, verbose bool) string {
 		runner := tui.NewMockRunner()
-		h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+		h := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 		h.verbose = verbose
 		h.EmitEvent(ev)
 		require.Len(t, runner.Messages(), 1)
@@ -500,7 +500,7 @@ func TestSyncPRMetadataProgressIsLiveOnly(t *testing.T) {
 	progress := syncAction.Event{Phase: syncAction.PhaseGitHub, Type: syncAction.EventProgress, Message: "Updating PR metadata for 2 branches..."}
 
 	runner := tui.NewMockRunner()
-	NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger()).EmitEvent(progress)
+	NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger()).EmitEvent(progress)
 	messages := runner.Messages()
 	require.Len(t, messages, 1)
 	detail, ok := messages[0].(syncComponent.PhaseDetailMsg)
@@ -517,7 +517,7 @@ func TestProgressShortensGeneratedNamesOnlyForDisplay(t *testing.T) {
 	t.Parallel()
 	branch := "user/20261210123456/change"
 	runner := tui.NewMockRunner()
-	h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+	h := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 	h.OnRestackBranch(actions.RestackBranchEvent{Branch: branch, Result: actions.RestackConflict})
 	detail, ok := runner.Messages()[0].(syncComponent.PhaseDetailMsg)
 	require.True(t, ok)
@@ -529,7 +529,7 @@ func TestProgressShortensGeneratedNamesOnlyForDisplay(t *testing.T) {
 func TestSyncCountsOnlyRestackResults(t *testing.T) {
 	t.Parallel()
 	runner := tui.NewMockRunner()
-	h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+	h := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 	h.Start()
 	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseRestack, Type: syncAction.EventStarted, Total: 2})
 	h.OnRestackActivity(engine.RebaseProgress{Branch: "feat/api", Parent: "main"})
@@ -549,7 +549,7 @@ func TestRestackActivityOnlyForInteractiveHandler(t *testing.T) {
 	require.Nil(t, actions.RestackActivity(NewJSONRestackHandler()), "JSON output must not carry live activity")
 
 	runner := tui.NewMockRunner()
-	h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+	h := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 	activity := actions.RestackActivity(h)
 	require.NotNil(t, activity)
 	activity(engine.RebaseProgress{Branch: "feat/api", Parent: "main"})
@@ -561,7 +561,7 @@ func TestInteractiveRestackDetailVerbosity(t *testing.T) {
 	event := actions.RestackBranchEvent{Branch: "user/20260912000000/feat-api", Parent: "user/20260911000000/feat-base", Result: actions.RestackDone, NewRevision: "abc1234"}
 	row := func(verbose bool) string {
 		runner := tui.NewMockRunner()
-		h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+		h := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 		h.verbose = verbose
 		h.OnRestackBranch(event)
 		return detailMessages(runner)[0]
@@ -594,7 +594,7 @@ func TestInteractiveSyncRowsFallBackToFullNamesOnCollision(t *testing.T) {
 	t.Run("seeded names collide before either renders", func(t *testing.T) {
 		t.Parallel()
 		runner := tui.NewMockRunner()
-		h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+		h := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 		h.names.Observe(alice, bob, "carol/20260906000000/docs")
 		h.OnRestackBranch(actions.RestackBranchEvent{Branch: bob, Parent: alice, Result: actions.RestackDone, NewRevision: "abc1234"})
 		h.OnRestackBranch(actions.RestackBranchEvent{Branch: "carol/20260906000000/docs", Parent: "main", Result: actions.RestackDone, NewRevision: "def5678"})
@@ -606,7 +606,7 @@ func TestInteractiveSyncRowsFallBackToFullNamesOnCollision(t *testing.T) {
 	t.Run("names learned from events", func(t *testing.T) {
 		t.Parallel()
 		runner := tui.NewMockRunner()
-		h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+		h := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 		h.OnRestackBranch(actions.RestackBranchEvent{Branch: bob, Parent: alice, Result: actions.RestackDone, NewRevision: "abc1234"})
 		require.Contains(t, detailMessages(runner)[0], "Restacked "+bob+" on "+alice)
 	})
@@ -616,7 +616,7 @@ func TestInteractiveSyncKeepsFullNamesForRecoveryRows(t *testing.T) {
 	t.Parallel()
 	branch := "alice/20260901000000/fix-tests"
 	runner := tui.NewMockRunner()
-	h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+	h := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseBranches, Type: syncAction.EventSkipped, Branch: branch, Conflict: true})
 	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseClean, Type: syncAction.EventCompleted, Branch: branch, Message: "merged into main"})
 	h.EmitEvent(syncAction.Event{Phase: syncAction.PhaseBranches, Type: syncAction.EventCompleted, Branch: branch, NewRevision: "abc1234"})
@@ -634,7 +634,7 @@ func TestInteractiveReparentNamesFollowVerbosity(t *testing.T) {
 	}
 	for _, verbose := range []bool{false, true} {
 		runner := tui.NewMockRunner()
-		h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+		h := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 		h.verbose = verbose
 		h.OnRestackBranch(event)
 		want := "Reparented feat-api from landed to main"
@@ -661,7 +661,7 @@ func TestOutcomeAfterConflictHandoffPrintsPlain(t *testing.T) {
 	t.Parallel()
 	runner := &conflictPromptRunner{MockRunner: tui.NewMockRunner()}
 	out := output.NewTestOutput()
-	h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), out, output.NewNullLogger())
+	h := NewInteractiveSyncHandler(runner, out, output.NewNullLogger())
 	_, err := h.promptResolveConflicts([]string{"feat/web"}, func(string, bool) (bool, error) { return true, nil })
 	require.NoError(t, err)
 	sentBefore := runner.MessageCount()
@@ -701,7 +701,7 @@ func TestConflictPromptTerminalHandoff(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			runner := &conflictPromptRunner{MockRunner: tui.NewMockRunner()}
-			h := NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+			h := NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 			resolve, err := h.promptResolveConflicts([]string{"feat/web"}, func(string, bool) (bool, error) { return test.resolve, test.err })
 			require.Equal(t, test.resolve, resolve)
 			require.Equal(t, test.err, err)

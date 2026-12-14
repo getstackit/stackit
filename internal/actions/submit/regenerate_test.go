@@ -29,7 +29,7 @@ func (e *regenerationEngine) BatchGetPRSubmissionStatus(_ context.Context, branc
 			return nil, err
 		}
 		statuses[branch.Name()] = engine.PRSubmissionStatus{
-			Action: engine.SubmitActionUpdate, PRInfo: pr, PRNumber: pr.Number(), NeedsUpdate: false,
+			Action: engine.SubmitActionUpdate, PRInfo: pr, PRNumber: pr.Number, NeedsUpdate: false,
 		}
 	}
 	return statuses, nil
@@ -55,8 +55,7 @@ func TestRegeneratePlanningAndEmptyBody(t *testing.T) {
 	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
 	s.CreateBranch("feature").CommitChange("file", "feat: replacement").TrackBranch("feature", "main")
 	branch := s.Engine.GetBranch("feature")
-	old := testhelpers.NewTestPrInfoEmpty().WithNumber(new(git.PRNumber(42))).WithTitle("Remote title").
-		WithBody("Remote description").WithBase("main").WithURL("https://example.com/pr/42").WithIsDraft(true)
+	old := &engine.PrInfo{Number: new(git.PRNumber(42)), Title: "Remote title", Body: "Remote description", Base: "main", URL: "https://example.com/pr/42", IsDraft: true}
 	require.NoError(t, s.Engine.UpsertPrInfo(t.Context(), branch, old))
 	eng := &regenerationEngine{Engine: s.Engine}
 	client := &regenerationClient{}
@@ -78,8 +77,8 @@ func TestRegeneratePlanningAndEmptyBody(t *testing.T) {
 	require.Zero(t, eng.writes, "dry-run must not save replacement text")
 	stored, err := branch.PrInfo()
 	require.NoError(t, err)
-	require.Equal(t, old.Title(), stored.Title())
-	require.Equal(t, old.Body(), stored.Body())
+	require.Equal(t, old.Title, stored.Title)
+	require.Equal(t, old.Body, stored.Body)
 	require.Equal(t, &PRContentPreview{Title: "feat: replacement", Body: ""}, handler.result.Branches[0].Regenerated)
 
 	confirmHandler := newSubmission(nil)
@@ -119,11 +118,11 @@ func TestRegenerateUsesCurrentCommitMessages(t *testing.T) {
 			}
 			branch := s.Engine.GetBranch("feature")
 			require.NoError(t, s.Engine.SetScope(t.Context(), branch, engine.NewScope("PROJ-1")))
-			old := testhelpers.NewTestPrInfoEmpty().WithNumber(new(git.PRNumber(42))).WithTitle("Old title").WithBody("Old body")
+			old := &engine.PrInfo{Number: new(git.PRNumber(42)), Title: "Old title", Body: "Old body"}
 			require.NoError(t, s.Engine.UpsertPrInfo(t.Context(), branch, old))
 			// Any attempted GitHub read would panic: existing remote content is irrelevant.
 			s.Context.GitHubClient = &regenerationClient{}
-			metadata, err := PreparePRMetadata(s.Context.Context, DepsFrom(s.Context), branch, MetadataOptions{Text: PRTextRegenerate}, nil)
+			metadata, err := PreparePRMetadata(s.Context.Context, DepsFrom(s.Context), branch, Options{Text: PRTextRegenerate}, nil)
 			require.NoError(t, err)
 			require.Equal(t, engine.NewScope("PROJ-1").ApplyToTitle("feat: first"), metadata.Title)
 			if multiple {
@@ -131,10 +130,10 @@ func TestRegenerateUsesCurrentCommitMessages(t *testing.T) {
 			} else {
 				require.Equal(t, "First body", strings.TrimSpace(metadata.Body))
 			}
-			preserved, err := PreparePRMetadata(s.Context.Context, DepsFrom(s.Context), branch, MetadataOptions{}, nil)
+			preserved, err := PreparePRMetadata(s.Context.Context, DepsFrom(s.Context), branch, Options{}, nil)
 			require.NoError(t, err)
-			require.Equal(t, old.Title(), preserved.Title)
-			require.Equal(t, old.Body(), preserved.Body)
+			require.Equal(t, old.Title, preserved.Title)
+			require.Equal(t, old.Body, preserved.Body)
 		})
 	}
 }
@@ -154,16 +153,16 @@ func TestRegenerateEditTitlePrefillsRegeneratedText(t *testing.T) {
 	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
 	s.CreateBranch("feature").CommitChange("file", "feat: replacement").TrackBranch("feature", "main")
 	branch := s.Engine.GetBranch("feature")
-	old := testhelpers.NewTestPrInfoEmpty().WithNumber(new(git.PRNumber(42))).WithTitle("Old title").WithBody("Old body")
+	old := &engine.PrInfo{Number: new(git.PRNumber(42)), Title: "Old title", Body: "Old body"}
 	require.NoError(t, s.Engine.UpsertPrInfo(t.Context(), branch, old))
 	prompter := &recordingPrompter{}
 	s.Context.GitHubClient, s.Context.Prompter = &regenerationClient{}, prompter
 
-	metadata, err := PreparePRMetadata(s.Context.Context, DepsFrom(s.Context), branch, MetadataOptions{Text: PRTextRegenerate, EditTitle: true}, nil)
+	metadata, err := PreparePRMetadata(s.Context.Context, DepsFrom(s.Context), branch, Options{Text: PRTextRegenerate, EditTitle: true}, nil)
 	require.NoError(t, err)
 	require.Equal(t, "feat: replacement", prompter.defaultTitle, "the title prompt must start from regenerated text, not the old title")
 	require.Equal(t, "edited title", metadata.Title)
-	require.NotEqual(t, old.Body(), metadata.Body, "the unedited body is regenerated too")
+	require.NotEqual(t, old.Body, metadata.Body, "the unedited body is regenerated too")
 }
 
 func TestRegenerateKeepsLockBanner(t *testing.T) {

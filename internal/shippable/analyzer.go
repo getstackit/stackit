@@ -103,7 +103,7 @@ func (a *Analyzer) remoteStatusProviderFor(ctx context.Context, stacks []stackvi
 		for _, branchName := range stack.AllBranches {
 			branch := a.eng.GetBranch(branchName)
 			prInfo, err := branch.PrInfo()
-			if err == nil && prInfo != nil && prInfo.Number() != nil && !prInfo.IsDraft() {
+			if err == nil && prInfo != nil && prInfo.Number != nil && !prInfo.IsDraft {
 				remoteStatusBranches = append(remoteStatusBranches, branch)
 			}
 		}
@@ -127,8 +127,8 @@ func (a *Analyzer) analyzeStack(ctx context.Context, stack stackview.StackInfo, 
 	// Get display title from root branch (PR title > commit subject > branch name)
 	if stack.RootBranch != "" {
 		rootBranch := a.eng.GetBranch(stack.RootBranch)
-		if prInfo, err := rootBranch.PrInfo(); err == nil && prInfo != nil && prInfo.Title() != "" {
-			result.PRTitle = prInfo.Title()
+		if prInfo, err := rootBranch.PrInfo(); err == nil && prInfo != nil && prInfo.Title != "" {
+			result.PRTitle = prInfo.Title
 		} else {
 			// Fall back to commit subject (DefaultPRTitle returns commit subject or branch name)
 			result.PRTitle = rootBranch.DefaultPRTitle(ctx)
@@ -179,7 +179,7 @@ func (a *Analyzer) analyzeBranch(branchName string, statusMap github.ChecksByBra
 	prInfo, err := branch.PrInfo()
 
 	// Check if PR exists
-	if err != nil || prInfo == nil || prInfo.Number() == nil {
+	if err != nil || prInfo == nil || prInfo.Number == nil {
 		return &BlockingPR{
 			Branch:   branchName,
 			PRNumber: 0,
@@ -187,10 +187,10 @@ func (a *Analyzer) analyzeBranch(branchName string, statusMap github.ChecksByBra
 		}
 	}
 
-	prNumber := *prInfo.Number()
+	prNumber := *prInfo.Number
 
 	// Check if PR is draft
-	if prInfo.IsDraft() {
+	if prInfo.IsDraft {
 		return &BlockingPR{
 			Branch:   branchName,
 			PRNumber: prNumber,

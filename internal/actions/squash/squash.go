@@ -99,11 +99,7 @@ func Action(ctx context.Context, deps Deps, opts Options) error {
 	deps.Log.Info("squash completed branch=%v", currentBranch.Name())
 
 	// Get upstack branches (recursive children only, excluding current branch)
-	rng := engine.StackRange{
-		RecursiveParents:  false,
-		IncludeCurrent:    false,
-		RecursiveChildren: true,
-	}
+	rng := engine.StackRangeUpstack(engine.ExcludeCurrentBranch)
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
 	upstackBranches := graph.Range(*currentBranch, rng)
 

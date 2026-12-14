@@ -50,7 +50,7 @@ func newSyncUI(out output.Output, logger output.Logger, cancel func(), opts Sync
 		model.Verbose = opts.Verbose
 		runner := tui.NewRunner(model, out, logger)
 		runner.Start()
-		h := NewInteractiveSyncHandler(runner, model, out, logger)
+		h := NewInteractiveSyncHandler(runner, out, logger)
 		h.verbose = opts.Verbose
 		h.currentBranch = opts.CurrentBranch
 		h.names.Observe(opts.BranchNames...)
@@ -340,7 +340,6 @@ func isRoutineSyncEvent(event syncAction.Event) bool {
 // InteractiveSyncHandler provides bubbletea TUI for TTY environments
 type InteractiveSyncHandler struct {
 	runner        tui.Sender
-	model         *syncComponent.Model
 	output        output.Output
 	logger        output.Logger
 	mu            stdsync.Mutex
@@ -364,10 +363,9 @@ type InteractiveSyncHandler struct {
 }
 
 // NewInteractiveSyncHandler creates a new InteractiveSyncHandler
-func NewInteractiveSyncHandler(runner tui.Sender, model *syncComponent.Model, out output.Output, logger output.Logger) *InteractiveSyncHandler {
+func NewInteractiveSyncHandler(runner tui.Sender, out output.Output, logger output.Logger) *InteractiveSyncHandler {
 	return &InteractiveSyncHandler{
 		runner: runner,
-		model:  model,
 		output: out,
 		logger: logger,
 		names:  style.NewBranchNameResolver(),

@@ -2,16 +2,13 @@
 package github
 
 import (
-	"errors"
-
-	"github.com/getstackit/stackit/internal/git"
-
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/getstackit/stackit/internal/git"
 )
 
 // Status check constants
@@ -148,131 +145,58 @@ func buildPRStatusQuery(repo Repo, branches []string) (string, map[string]any) {
 
 // parsePRStatusResponse parses the GraphQL response for PR status queries
 func parsePRStatusResponse(body []byte, branches []string) (ChecksByBranch, error) {
-	var graphqlResponse struct {
-		Data map[string]any `json:"data"`
+	repo, err := parseRepository(body)
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(body, &graphqlResponse); err != nil {
-		return nil, fmt.Errorf("failed to parse GraphQL response: %w", err)
-	}
-
-	repository, ok := graphqlResponse.Data["repository"].(map[string]any)
-	if !ok {
-		return nil, errors.New("invalid GraphQL response format: missing repository")
-	}
-
-	results := make(ChecksByBranch)
-	for i, branchName := range branches {
-		data := repository[fmt.Sprintf("b%d", i)]
-		if data == nil {
-			continue
-		}
-		if status := parseBranchStatus(data); status != nil {
-			results[branchName] = status
+	results := make(ChecksByBranch, len(branches))
+	for i, branch := range branches {
+		prs := decodeAlias[connection[*statusPR]](repo, fmt.Sprintf("b%d", i))
+		if prs != nil && len(prs.Nodes) > 0 && prs.Nodes[0] != nil {
+			results[branch] = prs.Nodes[0].status()
 		}
 	}
-
 	return results, nil
 }
 
-// parseBranchStatus parses the status data for a single branch from the GraphQL response
-func parseBranchStatus(data any) *CheckStatus {
-	prData, ok := data.(map[string]any)
-	if !ok {
-		return nil
-	}
-	prNodes, ok := prData["nodes"].([]any)
-	if !ok || len(prNodes) == 0 {
-		// No open PR for this branch
-		return nil
-	}
-
-	prNode, ok := prNodes[0].(map[string]any)
-	if !ok {
-		return nil
-	}
-
-	// Extract PR state
-	var prState git.PRState
-	if s, ok := prNode["state"].(string); ok {
-		prState = git.PRState(s)
-	}
-
-	// Extract author
-	var author string
-	if authorData, ok := prNode["author"].(map[string]any); ok {
-		if login, ok := authorData["login"].(string); ok {
-			author = login
-		}
-	}
-
-	// Extract review decision
-	var reviewDecision ReviewDecision
-	if rd, ok := prNode["reviewDecision"].(string); ok {
-		reviewDecision = ReviewDecision(rd)
-	}
-
-	// Navigate to commit's statusCheckRollup
-	commits, ok := prNode["commits"].(map[string]any)
-	if !ok {
-		return &CheckStatus{Passing: true, Pending: false, ReviewDecision: reviewDecision, Author: author, State: prState}
-	}
-
-	commitNodes, ok := commits["nodes"].([]any)
-	if !ok || len(commitNodes) == 0 {
-		return &CheckStatus{Passing: true, Pending: false, ReviewDecision: reviewDecision, Author: author, State: prState}
-	}
-
-	commitNode, ok := commitNodes[0].(map[string]any)
-	if !ok {
-		return &CheckStatus{Passing: true, Pending: false, ReviewDecision: reviewDecision, Author: author, State: prState}
-	}
-	commit, ok := commitNode["commit"].(map[string]any)
-	if !ok {
-		return &CheckStatus{Passing: true, Pending: false, ReviewDecision: reviewDecision, Author: author, State: prState}
-	}
-
-	rollup, ok := commit["statusCheckRollup"].(map[string]any)
-	if !ok || rollup == nil {
-		// No status checks
-		return &CheckStatus{Passing: true, Pending: false, ReviewDecision: reviewDecision, Author: author, State: prState}
-	}
-
-	result := parseCheckRollup(rollup, reviewDecision, author)
-	result.State = prState
-	return result
+type statusPR struct {
+	State          git.PRState
+	Author         struct{ Login string }
+	ReviewDecision ReviewDecision
+	Commits        connection[struct {
+		Commit struct{ StatusCheckRollup *checkRollup }
+	}]
 }
 
-// parseCheckRollup parses the statusCheckRollup data from the GraphQL response
-func parseCheckRollup(rollup map[string]any, reviewDecision ReviewDecision, author string) *CheckStatus {
-	// First pass: collect all checks and deduplicate by name, keeping the most recent
+type checkRollup struct{ Contexts connection[checkNode] }
+
+type checkNode struct {
+	TypeName                                         string `json:"__typename"`
+	Name, Status, Conclusion, StartedAt, CompletedAt string
+	Context, State, CreatedAt                        string
+}
+
+func (pr *statusPR) status() *CheckStatus {
+	status := &CheckStatus{Passing: true, State: pr.State, Author: pr.Author.Login, ReviewDecision: pr.ReviewDecision}
+	if len(pr.Commits.Nodes) > 0 {
+		if rollup := pr.Commits.Nodes[0].Commit.StatusCheckRollup; rollup != nil {
+			rollup.apply(status)
+		}
+	}
+	return status
+}
+
+func (r *checkRollup) apply(status *CheckStatus) {
+	// A rerun supersedes an earlier result with the same check name.
 	checksByName := make(map[string]*CheckDetail)
-
-	contexts, ok := rollup["contexts"].(map[string]any)
-	if ok && contexts != nil {
-		nodes, ok := contexts["nodes"].([]any)
-		if ok {
-			for _, node := range nodes {
-				n, ok := node.(map[string]any)
-				if !ok {
-					continue
-				}
-				detail := parseCheckNode(n)
-				if detail == nil {
-					continue
-				}
-
-				// Skip stackit's own checks as they are expected to fail during merge operations
-				if detail.Name == stackitLockCheckName || detail.Name == stackitStackOrderCheckName {
-					continue
-				}
-
-				// Deduplicate by name: keep the most recently finished check
-				// This handles re-runs where an older run failed but a newer one succeeded
-				existing, exists := checksByName[detail.Name]
-				if !exists || detail.FinishedAt.After(existing.FinishedAt) {
-					checksByName[detail.Name] = detail
-				}
-			}
+	for _, node := range r.Contexts.Nodes {
+		detail := node.detail()
+		// Stackit's own checks are expected to fail during merge operations.
+		if detail == nil || detail.Name == stackitLockCheckName || detail.Name == stackitStackOrderCheckName {
+			continue
+		}
+		if existing := checksByName[detail.Name]; existing == nil || detail.FinishedAt.After(existing.FinishedAt) {
+			checksByName[detail.Name] = detail
 		}
 	}
 
@@ -294,64 +218,35 @@ func parseCheckRollup(rollup map[string]any, reviewDecision ReviewDecision, auth
 	// (it reaches the API and web UI).
 	slices.SortFunc(checks, func(a, b CheckDetail) int { return strings.Compare(a.Name, b.Name) })
 
-	return &CheckStatus{
-		Passing:        !hasFailing,
-		Pending:        hasPending,
-		Checks:         checks,
-		ReviewDecision: reviewDecision,
-		Author:         author,
-	}
+	status.Passing = !hasFailing
+	status.Pending = hasPending
+	status.Checks = checks
 }
 
-// parseCheckNode parses a single check node from the GraphQL response
-func parseCheckNode(n map[string]any) *CheckDetail {
+func (n checkNode) detail() *CheckDetail {
 	detail := &CheckDetail{}
-	typeName, ok := n["__typename"].(string)
-	if !ok {
+	switch n.TypeName {
+	case checkTypeCheckRun:
+		detail.Name = n.Name
+		detail.Status = CheckRunStatus(strings.ToUpper(n.Status))
+		detail.Conclusion = CheckConclusion(strings.ToUpper(n.Conclusion))
+		detail.StartedAt, _ = time.Parse(time.RFC3339, n.StartedAt)
+		detail.FinishedAt, _ = time.Parse(time.RFC3339, n.CompletedAt)
+	case "StatusContext":
+		detail.Name = n.Context
+		detail.Status = CheckRunStatusCompleted
+		switch strings.ToUpper(n.State) {
+		case checkStatePending:
+			detail.Status = CheckRunStatusInProgress
+		case checkStateFailure, checkStateError:
+			detail.Conclusion = CheckConclusionFailure
+		case string(CheckConclusionSuccess):
+			detail.Conclusion = CheckConclusionSuccess
+		}
+		detail.StartedAt, _ = time.Parse(time.RFC3339, n.CreatedAt)
+		detail.FinishedAt = detail.StartedAt
+	default:
 		return nil
 	}
-
-	switch typeName {
-	case checkTypeCheckRun:
-		if name, ok := n["name"].(string); ok {
-			detail.Name = name
-		}
-		if status, ok := n["status"].(string); ok {
-			detail.Status = CheckRunStatus(strings.ToUpper(status))
-		}
-		if conclusion, ok := n["conclusion"].(string); ok {
-			detail.Conclusion = CheckConclusion(strings.ToUpper(conclusion))
-		}
-		if startedAt, ok := n["startedAt"].(string); ok {
-			t, _ := time.Parse(time.RFC3339, startedAt)
-			detail.StartedAt = t
-		}
-		if completedAt, ok := n["completedAt"].(string); ok {
-			t, _ := time.Parse(time.RFC3339, completedAt)
-			detail.FinishedAt = t
-		}
-	case "StatusContext":
-		if context, ok := n["context"].(string); ok {
-			detail.Name = context
-		}
-		detail.Status = CheckRunStatusCompleted
-		if state, ok := n["state"].(string); ok {
-			state = strings.ToUpper(state)
-			switch state {
-			case checkStatePending:
-				detail.Status = CheckRunStatusInProgress
-			case checkStateFailure, checkStateError:
-				detail.Conclusion = CheckConclusionFailure
-			case string(CheckConclusionSuccess):
-				detail.Conclusion = CheckConclusionSuccess
-			}
-		}
-		if createdAt, ok := n["createdAt"].(string); ok {
-			t, _ := time.Parse(time.RFC3339, createdAt)
-			detail.StartedAt = t
-			detail.FinishedAt = t
-		}
-	}
-
 	return detail
 }

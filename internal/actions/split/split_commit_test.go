@@ -28,7 +28,7 @@ func TestBuildSplitResult(t *testing.T) {
 
 		splitPoint := 1
 		groups := []branchGroup{
-			{startIdx: 0, endIdx: 1, name: "split-off-branch"},
+			{startIdx: 0, name: "split-off-branch"},
 		}
 		currentBranch := testCurrentBranch
 
@@ -77,8 +77,8 @@ func TestBuildSplitResult(t *testing.T) {
 
 		splitPoint := 1
 		groups := []branchGroup{
-			{startIdx: 0, endIdx: 1, name: "split-branch-1"}, // commit at splitPoint+0=1
-			{startIdx: 1, endIdx: 2, name: "split-branch-2"}, // commit at splitPoint+1=2
+			{startIdx: 0, name: "split-branch-1"}, // commit at splitPoint+0=1
+			{startIdx: 1, name: "split-branch-2"}, // commit at splitPoint+1=2
 		}
 		currentBranch := testCurrentBranch
 
@@ -111,7 +111,7 @@ func TestBuildSplitResult(t *testing.T) {
 
 		splitPoint := 1
 		groups := []branchGroup{
-			{startIdx: 0, endIdx: 1, name: "split-off-branch"},
+			{startIdx: 0, name: "split-off-branch"},
 		}
 		_ = testCurrentBranch // not used in this test, just documenting the scenario
 

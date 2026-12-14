@@ -15,9 +15,8 @@ const (
 
 // Result contains the result of the fold action
 type Result struct {
-	FoldedBranch  string
-	IntoBranch    string
-	ChildrenCount int
+	FoldedBranch string
+	IntoBranch   string
 }
 
 // Handler receives events from fold action

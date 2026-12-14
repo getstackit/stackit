@@ -49,10 +49,10 @@ apps/web/
 │   │   │   └── theme-provider.tsx   Light/dark/system theme context
 │   │   ├── ui/                 Reusable UI primitives (shadcn)
 │   │   ├── status/             Status badge components
-│   │   ├── stack-tree/         SVG tree visualization
+│   │   ├── stack-tree/         Segment tree and fork connectors
 │   │   ├── branch-detail/      Branch info panel components
 │   │   ├── swimlane/           Swimlane grouping: owner-swimlane, stack-column,
-│   │   │                       stack-list, branch-card, swimlane-label
+│   │   │                       stack-tree-column, branch-card, swimlane-label
 │   │   ├── recently-merged/    Trunk commit history (recently-merged + items)
 │   │   ├── repo-picker/        Repo picker + add-repository form + repo-view
 │   │   └── layout/             header.tsx, event-feed.tsx
@@ -69,7 +69,6 @@ apps/web/
 │   │   ├── stats.ts            Stack/branch stat computation
 │   │   ├── status-config.ts    CI/PR status → label/color mapping
 │   │   ├── github.ts           GitHub URL/link helpers
-│   │   ├── file-icons.tsx      File-type icons for diffs
 │   │   ├── utils.ts            cn() helper for class merging
 │   │   └── time.ts             Time formatting utilities
 │   └── test/

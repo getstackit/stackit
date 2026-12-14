@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -154,46 +155,37 @@ func newConfigSetCmd() *cobra.Command {
 					return fmt.Errorf("failed to clear trunks: %w", err)
 				}
 				splog.Info("Cleared all personal additional trunks")
-			case config.YAMLPathSubmitLabels + ".add":
-				if err := cfg.AddSubmitLabel(value); err != nil {
-					return fmt.Errorf("failed to add label: %w", err)
-				}
-				splog.Info("Added '%s' to default labels", value)
-			case config.YAMLPathSubmitLabels + ".clear":
-				if err := cfg.UnsetSubmitLabels(); err != nil {
-					return fmt.Errorf("failed to clear labels: %w", err)
-				}
-				splog.Info("Cleared all personal default labels")
-			case config.YAMLPathSubmitReviewers + ".add":
-				if err := cfg.AddSubmitReviewer(value); err != nil {
-					return fmt.Errorf("failed to add reviewer: %w", err)
-				}
-				splog.Info("Added '%s' to default reviewers", value)
-			case config.YAMLPathSubmitReviewers + ".clear":
-				if err := cfg.UnsetSubmitReviewers(); err != nil {
-					return fmt.Errorf("failed to clear reviewers: %w", err)
-				}
-				splog.Info("Cleared all personal default reviewers")
-			case config.YAMLPathSubmitAssignees + ".add":
-				if err := cfg.AddSubmitAssignee(value); err != nil {
-					return fmt.Errorf("failed to add assignee: %w", err)
-				}
-				splog.Info("Added '%s' to default assignees", value)
-			case config.YAMLPathSubmitAssignees + ".clear":
-				if err := cfg.UnsetSubmitAssignees(); err != nil {
-					return fmt.Errorf("failed to clear assignees: %w", err)
-				}
-				splog.Info("Cleared all personal default assignees")
 			default:
-				opt, ok := config.LookupOption(key)
-				if !ok {
+				if opt, ok := config.LookupOption(key); ok {
+					normalized, err := opt.Set(cfg, value)
+					if err != nil {
+						return err
+					}
+					splog.Info("Set %s to: %s", key, normalized)
+					return nil
+				}
+				i := strings.LastIndexByte(key, '.')
+				if i < 0 {
 					return fmt.Errorf("unknown configuration key: %s", key)
 				}
-				normalized, err := opt.Set(cfg, value)
-				if err != nil {
-					return err
+				opt, ok := config.LookupOption(key[:i])
+				if !ok || opt.Add == nil {
+					return fmt.Errorf("unknown configuration key: %s", key)
 				}
-				splog.Info("Set %s to: %s", key, normalized)
+				switch key[i:] {
+				case ".add":
+					if err := opt.Add(cfg, value); err != nil {
+						return fmt.Errorf("failed to add %s: %w", opt.ItemName, err)
+					}
+					splog.Info("Added '%s' to default %ss", value, opt.ItemName)
+				case ".clear":
+					if err := opt.Unset(cfg); err != nil {
+						return fmt.Errorf("failed to clear %ss: %w", opt.ItemName, err)
+					}
+					splog.Info("Cleared all personal default %ss", opt.ItemName)
+				default:
+					return fmt.Errorf("unknown configuration key: %s", key)
+				}
 			}
 			return nil
 		},

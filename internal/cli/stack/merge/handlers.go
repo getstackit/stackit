@@ -27,7 +27,7 @@ func NewMergeUI(out output.Output, logger output.Logger) (*tui.Runner, mergeActi
 	if term.IsInteractive() {
 		model := mergeComponent.NewModel()
 		runner := tui.NewRunner(model, out, logger)
-		return runner, NewInteractiveMergeEventHandler(runner, model, out)
+		return runner, NewInteractiveMergeEventHandler(runner, out)
 	}
 	return nil, NewSimpleMergeEventHandler(out)
 }
@@ -73,19 +73,16 @@ func (h *SimpleMergeEventHandler) EmitEvent(event mergeAction.Event) {
 }
 
 // Complete implements EventHandler.
-func (h *SimpleMergeEventHandler) Complete(result *mergeAction.Result) {
+func (h *SimpleMergeEventHandler) Complete(result *mergeAction.ConsolidationResult) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	if result != nil && result.ConsolidationResult != nil {
+	if result != nil {
 		h.out.Info("✅ Created consolidation PR #%d: %s",
-			result.ConsolidationResult.PRNumber,
-			result.ConsolidationResult.PRURL)
+			result.PRNumber,
+			result.PRURL)
 	}
 }
-
-// Cleanup implements EventHandler. No-op for non-TTY handler.
-func (h *SimpleMergeEventHandler) Cleanup() {}
 
 // Pause implements optional pauser interface. No-op for non-TTY handler.
 func (h *SimpleMergeEventHandler) Pause() {}
@@ -96,17 +93,15 @@ func (h *SimpleMergeEventHandler) Resume() {}
 // InteractiveMergeEventHandler provides a TUI for merge operations using runner.Send()
 type InteractiveMergeEventHandler struct {
 	runner *tui.Runner
-	model  *mergeComponent.Model
 	out    output.Output
 	mu     sync.Mutex
 	plan   *mergeAction.Plan
 }
 
 // NewInteractiveMergeEventHandler creates a new InteractiveMergeEventHandler
-func NewInteractiveMergeEventHandler(runner *tui.Runner, model *mergeComponent.Model, out output.Output) *InteractiveMergeEventHandler {
+func NewInteractiveMergeEventHandler(runner *tui.Runner, out output.Output) *InteractiveMergeEventHandler {
 	return &InteractiveMergeEventHandler{
 		runner: runner,
-		model:  model,
 		out:    out,
 	}
 }
@@ -152,8 +147,7 @@ func (h *InteractiveMergeEventHandler) EmitEvent(event mergeAction.Event) {
 	switch event.Type {
 	case mergeAction.EventStarted:
 		h.runner.Send(mergeComponent.StepStartMsg{
-			StepIndex:   event.StepIndex,
-			Description: event.Message,
+			StepIndex: event.StepIndex,
 		})
 	case mergeAction.EventCompleted:
 		h.runner.Send(mergeComponent.StepCompleteMsg{
@@ -179,22 +173,19 @@ func (h *InteractiveMergeEventHandler) EmitEvent(event mergeAction.Event) {
 }
 
 // Complete implements EventHandler.
-func (h *InteractiveMergeEventHandler) Complete(result *mergeAction.Result) {
+func (h *InteractiveMergeEventHandler) Complete(result *mergeAction.ConsolidationResult) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	summary := ""
-	if result != nil && result.ConsolidationResult != nil {
+	if result != nil {
 		summary = fmt.Sprintf("✅ Created consolidation PR #%d: %s",
-			result.ConsolidationResult.PRNumber,
-			result.ConsolidationResult.PRURL)
+			result.PRNumber,
+			result.PRURL)
 	}
 
 	h.runner.Send(mergeComponent.CompleteMsg{Summary: summary})
 }
-
-// Cleanup implements EventHandler. No-op since runner cleanup is handled by defer.
-func (h *InteractiveMergeEventHandler) Cleanup() {}
 
 // Pause implements optional pauser interface. Releases the terminal for prompts.
 func (h *InteractiveMergeEventHandler) Pause() { h.runner.Pause() }

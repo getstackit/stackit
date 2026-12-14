@@ -63,7 +63,7 @@ func TestTreeShortJSONSkipsEnrichment(t *testing.T) {
 	t.Parallel()
 	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack3()
 	require.NoError(t, s.Engine.UpsertPrInfo(t.Context(), s.Engine.GetBranch("b"),
-		testhelpers.NewTestPrInfoEmpty().WithNumber(new(git.PRNumber(42)))))
+		&engine.PrInfo{Number: new(git.PRNumber(42))}))
 	eng := &treeStatsEngine{Engine: s.Engine}
 	client := &treeChecksClient{}
 
@@ -105,7 +105,7 @@ func TestTreeJSONBoundsEnrichment(t *testing.T) {
 	s.Checkout("b")
 	for i, name := range []string{"a", "b", "c", "sibling"} {
 		require.NoError(t, s.Engine.UpsertPrInfo(t.Context(), s.Engine.GetBranch(name),
-			testhelpers.NewTestPrInfoEmpty().WithNumber(new(git.PRNumber(i+1)))))
+			&engine.PrInfo{Number: new(git.PRNumber(i + 1))}))
 	}
 	eng := &treeStatsEngine{Engine: s.Engine}
 	client := &treeChecksClient{}

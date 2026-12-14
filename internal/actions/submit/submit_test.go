@@ -142,9 +142,7 @@ func TestActionWithMockedGitHub(t *testing.T) {
 
 		// Store PR info in engine
 		branch := s.Engine.GetBranch(branchName)
-		err = s.Engine.UpsertPrInfo(t.Context(), branch, testhelpers.NewTestPrInfoWithTitle(prNumber, prData.Title).
-			WithBody(prData.Body).
-			WithIsDraft(prData.Draft))
+		err = s.Engine.UpsertPrInfo(t.Context(), branch, &engine.PrInfo{Number: &prNumber, State: git.PRStateOpen, Title: prData.Title, Body: prData.Body, IsDraft: prData.Draft})
 		require.NoError(t, err)
 
 		// Create context with mocked client
@@ -261,9 +259,7 @@ func TestActionWithMockedGitHub(t *testing.T) {
 
 		// Store PR info in engine with A as the base (simulating after reorder)
 		branchB := s.Engine.GetBranch("B")
-		err = s.Engine.UpsertPrInfo(t.Context(), branchB, testhelpers.NewTestPrInfoWithTitle(prNumberB, prDataB.Title).
-			WithBody(prDataB.Body).
-			WithBase("main")) // Will be changed to "A" in prepareBranchesForSubmit
+		err = s.Engine.UpsertPrInfo(t.Context(), branchB, &engine.PrInfo{Number: &prNumberB, State: git.PRStateOpen, Title: prDataB.Title, Body: prDataB.Body, Base: "main"}) // Will be changed to "A" in prepareBranchesForSubmit
 		require.NoError(t, err)
 
 		// Update parent relationship: B's parent is now A
@@ -353,7 +349,7 @@ func TestSubmitCreatesNativeGitHubStackWhenRequested(t *testing.T) {
 	require.NoError(t, err)
 	apiPR, err := s.Engine.GetBranch("api").PrInfo()
 	require.NoError(t, err)
-	require.Equal(t, []git.PRNumber{*basePR.Number(), *apiPR.Number()}, mockConfig.CreatedStacks[0])
+	require.Equal(t, []git.PRNumber{*basePR.Number, *apiPR.Number}, mockConfig.CreatedStacks[0])
 
 	// A repeated submit must leave the existing native Stack intact rather than
 	// trying to create a second resource for the same pull requests.
@@ -1034,8 +1030,8 @@ func TestSubmitGitHubStackSyncsDisjointChainsFromTrunk(t *testing.T) {
 	twoTopPR, err := s.Engine.GetBranch("two-top").PrInfo()
 	require.NoError(t, err)
 	require.Equal(t, [][]git.PRNumber{
-		{*oneBottomPR.Number(), *oneTopPR.Number()},
-		{*twoBottomPR.Number(), *twoTopPR.Number()},
+		{*oneBottomPR.Number, *oneTopPR.Number},
+		{*twoBottomPR.Number, *twoTopPR.Number},
 	}, mockConfig.CreatedStacks)
 }
 
@@ -1159,7 +1155,7 @@ func TestSubmitDissolvesNativeGitHubStackToRetargetBase(t *testing.T) {
 	require.Empty(t, mockConfig.CreatedStacks[0], "the stale native Stack should have been dissolved")
 	apiPR, err := s.Engine.GetBranch("api").PrInfo()
 	require.NoError(t, err)
-	require.Equal(t, "main", apiPR.Base())
+	require.Equal(t, "main", apiPR.Base)
 }
 
 // TestSubmitRetargetsBaseWhenStackKeepsMergedPullRequest covers the state a
@@ -1199,7 +1195,7 @@ func TestSubmitRetargetsBaseWhenStackKeepsMergedPullRequest(t *testing.T) {
 
 	apiPR, err := s.Engine.GetBranch("api").PrInfo()
 	require.NoError(t, err)
-	require.Equal(t, "main", apiPR.Base())
+	require.Equal(t, "main", apiPR.Base)
 
 	require.Equal(t, mockConfig.MergedStackPRs, mockConfig.CreatedStacks[0],
 		"only the merged pull request should remain stacked")
@@ -1244,7 +1240,7 @@ func TestSubmitSkipsBaseSHARefreshForStackedPullRequest(t *testing.T) {
 	require.NoError(t, err)
 	baseRev, err := s.Engine.GetBranch("base").Revision(t.Context())
 	require.NoError(t, err)
-	require.Equal(t, baseRev, apiPR.BaseSHA(), "the stored base.sha should advance so the refresh is not retried forever")
+	require.Equal(t, baseRev, apiPR.BaseSHA, "the stored base.sha should advance so the refresh is not retried forever")
 }
 
 // eventRecorder records every submit event in order.

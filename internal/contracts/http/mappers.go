@@ -43,7 +43,7 @@ func MapBranch(branch stackview.Branch) BranchResponse {
 	}
 
 	// Map PR info
-	if prInfo := branch.PRInfo(); prInfo != nil && prInfo.Number() != nil {
+	if prInfo := branch.PRInfo(); prInfo != nil && prInfo.Number != nil {
 		resp.PR = mapPR(prInfo)
 	}
 
@@ -93,14 +93,14 @@ func MapStackDetail(stack stackview.Stack) StackDetail {
 
 func mapPR(prInfo *engine.PrInfo) *PRResponse {
 	pr := &PRResponse{
-		Title:   prInfo.Title(),
-		State:   string(prInfo.State()),
-		URL:     prInfo.URL(),
-		IsDraft: prInfo.IsDraft(),
-		Base:    prInfo.Base(),
+		Title:   prInfo.Title,
+		State:   string(prInfo.State),
+		URL:     prInfo.URL,
+		IsDraft: prInfo.IsDraft,
+		Base:    prInfo.Base,
 	}
-	if prInfo.Number() != nil {
-		pr.Number = int(*prInfo.Number())
+	if prInfo.Number != nil {
+		pr.Number = int(*prInfo.Number)
 	}
 	return pr
 }

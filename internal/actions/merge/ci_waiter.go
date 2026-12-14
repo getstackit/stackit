@@ -125,7 +125,6 @@ func (w *CIWaiter) WaitForChecks(ctx context.Context, branchName string, prNumbe
 		if w.handler != nil && status != nil && now.Sub(lastProgressReport) >= progressInterval {
 			elapsed := now.Sub(startTime)
 			w.handler.EmitEvent(Event{
-				Phase:     PhaseWaiting,
 				Type:      EventWaiting,
 				StepIndex: w.stepIndex,
 				Elapsed:   elapsed,

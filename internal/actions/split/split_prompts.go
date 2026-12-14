@@ -43,12 +43,8 @@ func promptBranchName(prompter handlerBase.TextInputPrompter, existingNames []st
 
 	// Allow reusing the original branch name being split (it will be replaced)
 	// but don't allow other existing branch names
-	if branchName != originalBranchName {
-		for _, b := range eng.AllBranches() {
-			if b.Name() == branchName {
-				return "", fmt.Errorf("branch name %s is already in use", branchName)
-			}
-		}
+	if branchName != originalBranchName && eng.BranchNames().Contains(branchName) {
+		return "", fmt.Errorf("branch name %s is already in use", branchName)
 	}
 
 	return branchName, nil

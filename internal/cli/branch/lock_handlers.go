@@ -4,74 +4,21 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/getstackit/stackit/internal/actions/lock"
 	"github.com/getstackit/stackit/internal/actions/submit"
-	"github.com/getstackit/stackit/internal/cli/common"
 	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/internal/tui"
 	"github.com/getstackit/stackit/internal/tui/style"
 )
 
-// NewLockUI creates a handler for lock/unlock operations.
-// Caller must defer handler.Cleanup() to restore terminal on exit.
-func NewLockUI(out output.Output, interactive bool) lock.Handler {
-	if interactive {
-		return NewInteractiveLockHandler(out)
-	}
-	return NewSimpleLockHandler(out)
-}
-
-// SimpleLockHandler provides non-interactive handling for lock operations
-type SimpleLockHandler struct {
-	common.BaseHandler
-}
-
-// NewSimpleLockHandler creates a new SimpleLockHandler
-func NewSimpleLockHandler(out output.Output) *SimpleLockHandler {
-	return &SimpleLockHandler{
-		BaseHandler: common.NewBaseHandler(out),
-	}
-}
-
-// PromptSubmitBeforeLock returns false for simple handler (skip submit)
-func (h *SimpleLockHandler) PromptSubmitBeforeLock(_ []string) (bool, error) {
-	return false, nil
-}
-
-// PromptUnlockDownstack returns false for simple handler (skip)
-func (h *SimpleLockHandler) PromptUnlockDownstack(_ []string) (bool, error) {
-	return false, nil
-}
-
-// SubmitHandler returns nil for simple handler
-func (h *SimpleLockHandler) SubmitHandler() submit.Handler {
-	return nil
-}
-
-// InteractiveLockHandler provides interactive prompts for lock operations
-type InteractiveLockHandler struct {
-	SimpleLockHandler
-}
-
-// NewInteractiveLockHandler creates a new InteractiveLockHandler
-func NewInteractiveLockHandler(out output.Output) *InteractiveLockHandler {
-	return &InteractiveLockHandler{
-		SimpleLockHandler: *NewSimpleLockHandler(out),
-	}
-}
-
-// IsInteractive returns true for interactive handler
-func (h *InteractiveLockHandler) IsInteractive() bool {
-	return true
-}
+type lockPrompts struct{ out output.Output }
 
 // PromptSubmitBeforeLock prompts user to submit unpushed changes before locking
-func (h *InteractiveLockHandler) PromptSubmitBeforeLock(_ []string) (bool, error) {
+func (h *lockPrompts) PromptSubmitBeforeLock() (bool, error) {
 	return tui.PromptConfirm("Would you like to submit these changes before locking?", true)
 }
 
 // PromptUnlockDownstack prompts user to also unlock downstack locked branches
-func (h *InteractiveLockHandler) PromptUnlockDownstack(lockedBranchNames []string) (bool, error) {
+func (h *lockPrompts) PromptUnlockDownstack(lockedBranchNames []string) (bool, error) {
 	var prompt string
 	if len(lockedBranchNames) == 1 {
 		prompt = fmt.Sprintf("Would you like to also unlock the downstack branch %s?", style.ColorBranchName(lockedBranchNames[0]))
@@ -82,8 +29,8 @@ func (h *InteractiveLockHandler) PromptUnlockDownstack(lockedBranchNames []strin
 }
 
 // SubmitHandler returns a handler for the nested submit operation
-func (h *InteractiveLockHandler) SubmitHandler() submit.Handler {
-	return &lockSubmitHandler{splog: h.Output}
+func (h *lockPrompts) SubmitHandler() submit.Handler {
+	return &lockSubmitHandler{splog: h.out}
 }
 
 // lockSubmitHandler implements submit.Handler for the nested submit operation within lock

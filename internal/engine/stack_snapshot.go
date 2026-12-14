@@ -29,14 +29,12 @@ func (b BranchSnapshot) PRInfo() *PrInfo {
 		return nil
 	}
 	pr := *b.pr
-	if pr.number != nil {
-		pr.number = new(*pr.number)
-	}
+	pr.Number = clonePRNumber(pr.Number)
 	return &pr
 }
 
 // HasPR reports whether this branch has a recorded PR number.
-func (b BranchSnapshot) HasPR() bool { return b.pr != nil && b.pr.number != nil }
+func (b BranchSnapshot) HasPR() bool { return b.pr != nil && b.pr.Number != nil }
 
 // IsWorktreeAnchor reports whether this branch represents a managed worktree.
 func (b BranchSnapshot) IsWorktreeAnchor() bool { return b.BranchType == git.BranchTypeWorktreeAnchor }

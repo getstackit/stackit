@@ -14,8 +14,7 @@ func TestBaseSHAIsStale(t *testing.T) {
 
 	prNumber := git.PRNumber(42)
 	makePrInfo := func(base, baseSHA string) *engine.PrInfo {
-		return engine.NewPrInfo(engine.PrInfoFields{Number: &prNumber, Title: "title", Body: "body", State: "OPEN", Base: base, URL: "https://example.com/pr/42"}).
-			WithBaseSHA(baseSHA)
+		return &engine.PrInfo{Number: &prNumber, Title: "title", Body: "body", State: "OPEN", Base: base, URL: "https://example.com/pr/42", BaseSHA: baseSHA}
 	}
 
 	tests := []struct {

@@ -138,7 +138,7 @@ var Options = []Option{
 	},
 	{
 		YAMLPath: YAMLPathSubmitLabels,
-		Binding: listSetting((*GitConfig).SubmitLabels,
+		Binding: submitListSetting("label", (*GitConfig).SubmitLabels, (*GitConfig).AddSubmitLabel,
 			func(p *ProjectConfig) []string { return p.Submit.Labels }),
 		GitKey:      KeySubmitLabels,
 		CLIExample:  "needs-review",
@@ -148,7 +148,7 @@ var Options = []Option{
 	},
 	{
 		YAMLPath: YAMLPathSubmitReviewers,
-		Binding: listSetting((*GitConfig).SubmitReviewers,
+		Binding: submitListSetting("reviewer", (*GitConfig).SubmitReviewers, (*GitConfig).AddSubmitReviewer,
 			func(p *ProjectConfig) []string { return p.Submit.Reviewers }),
 		GitKey:      KeySubmitReviewers,
 		CLIExample:  "teammate1",
@@ -158,7 +158,7 @@ var Options = []Option{
 	},
 	{
 		YAMLPath: YAMLPathSubmitAssignees,
-		Binding: listSetting((*GitConfig).SubmitAssignees,
+		Binding: submitListSetting("assignee", (*GitConfig).SubmitAssignees, (*GitConfig).AddSubmitAssignee,
 			func(p *ProjectConfig) []string { return p.Submit.Assignees }),
 		GitKey:      KeySubmitAssignees,
 		CLIExample:  "octocat",

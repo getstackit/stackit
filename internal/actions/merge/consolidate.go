@@ -335,7 +335,8 @@ func lockAndMarkConsolidating(ctx context.Context, deps Deps, eng consolidatingL
 			continue
 		}
 		if prInfo := engine.NewPrInfoFromMeta(allMeta[name]); prInfo != nil {
-			prUpdates[name] = prInfo.WithMergeBranch(consolidationBranch)
+			prInfo.MergeBranch = consolidationBranch
+			prUpdates[name] = prInfo
 		}
 	}
 	if len(prUpdates) > 0 {

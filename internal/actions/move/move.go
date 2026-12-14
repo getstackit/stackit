@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/getstackit/stackit/internal/actions"
-	"github.com/getstackit/stackit/internal/actions/handler"
 	"github.com/getstackit/stackit/internal/actions/restack"
 	"github.com/getstackit/stackit/internal/actions/validation"
 	"github.com/getstackit/stackit/internal/engine"
@@ -55,7 +54,6 @@ type movePlan struct {
 	ontoBranch    engine.Branch
 	descendants   engine.Branches
 	oldParentName string
-	oldParentRev  string
 	rebaseSpecs   []engine.RebaseSpec
 }
 
@@ -113,11 +111,7 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) error {
 		return nil
 	}
 
-	renamed, source, sourceBranch := maybeRename(ctx, eng, out, h, opts, plan)
-	plan.source = source
-	plan.sourceBranch = sourceBranch
-
-	h.Start(handler.Reparent{Branch: plan.source, OldParent: plan.oldParentName, NewParent: plan.onto})
+	plan.source, plan.sourceBranch = maybeRename(ctx, eng, out, h, opts, plan)
 
 	if err := eng.ReparentBranch(ctx, plan.sourceBranch, plan.ontoBranch); err != nil {
 		return fmt.Errorf("failed to set parent: %w", err)
@@ -128,12 +122,7 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) error {
 		}
 	}
 
-	if err := restackAndMark(ctx, eng, out, deps.Restack, plan, plan.sourceBranch); err != nil {
-		return err
-	}
-
-	completeMove(h, plan, renamed)
-	return nil
+	return restackAndMark(ctx, eng, out, deps.Restack, plan, plan.sourceBranch)
 }
 
 func resolveSource(ctx context.Context, eng Engine, source string) (string, error) {
@@ -194,11 +183,7 @@ func buildMovePlan(ctx context.Context, eng Engine, out output.Output, source, o
 		return nil, fmt.Errorf("cannot move %s onto its own descendant %s", source, onto)
 	}
 
-	descendants := graph.Range(sourceBranch, engine.StackRange{
-		RecursiveChildren: true,
-		IncludeCurrent:    true,
-		RecursiveParents:  false,
-	})
+	descendants := graph.Upstack(sourceBranch, engine.IncludeCurrentBranch)
 
 	oldParent := sourceBranch.Parent()
 	oldParentName := sourceBranch.ParentOrTrunk()
@@ -215,7 +200,6 @@ func buildMovePlan(ctx context.Context, eng Engine, out output.Output, source, o
 		ontoBranch:    ontoBranch,
 		descendants:   descendants,
 		oldParentName: oldParentName,
-		oldParentRev:  oldParentRev,
 		rebaseSpecs:   rebaseSpecs,
 	}, nil
 }
@@ -228,7 +212,7 @@ func validateForExecution(ctx context.Context, eng Engine, out output.Output, h 
 	if h.IsInteractive() && !skipConfirm {
 		return confirmInteractive(ctx, eng, out, h, plan)
 	}
-	return validateNonInteractive(ctx, eng, h, plan)
+	return validateNonInteractive(ctx, eng, plan)
 }
 
 func confirmInteractive(ctx context.Context, eng Engine, out output.Output, h Handler, plan *movePlan) (bool, error) {
@@ -258,18 +242,14 @@ func confirmInteractive(ctx context.Context, eng Engine, out output.Output, h Ha
 	return true, nil
 }
 
-func validateNonInteractive(ctx context.Context, eng Engine, h Handler, plan *movePlan) (bool, error) {
-	h.OnStep(StepValidating, handler.StatusStarted, "Validating rebases...")
+func validateNonInteractive(ctx context.Context, eng Engine, plan *movePlan) (bool, error) {
 	validation, err := eng.ValidateRebases(ctx, plan.rebaseSpecs, engine.ValidateRebasesOpts{})
 	if err != nil {
-		h.OnStep(StepValidating, handler.StatusFailed, err.Error())
 		return false, fmt.Errorf("failed to validate rebases: %w", err)
 	}
 	if !validation.Success {
-		h.OnStep(StepValidating, handler.StatusFailed, validation.ErrorMessage)
 		return false, fmt.Errorf("move would cause conflicts: %s on branch %s", validation.ErrorMessage, validation.FailedBranch)
 	}
-	h.OnStep(StepValidating, handler.StatusCompleted, "Validation passed")
 	return true, nil
 }
 
@@ -298,7 +278,7 @@ func descendantNames(descendants engine.Branches, source string) []string {
 	}).Names()
 }
 
-func maybeRename(ctx context.Context, eng Engine, out output.Output, h Handler, opts Options, plan *movePlan) (bool, string, engine.Branch) {
+func maybeRename(ctx context.Context, eng Engine, out output.Output, h Handler, opts Options, plan *movePlan) (string, engine.Branch) {
 	source := plan.source
 	sourceBranch := plan.sourceBranch
 	ontoBranch := plan.ontoBranch
@@ -325,12 +305,12 @@ func maybeRename(ctx context.Context, eng Engine, out output.Output, h Handler, 
 				out.Info("Renamed branch %s to %s.", output.BranchName(source), output.CurrentBranch(newName))
 				source = newName
 				sourceBranch = eng.GetBranch(source)
-				return true, source, sourceBranch
+				return source, sourceBranch
 			}
 		}
 	}
 
-	return false, source, sourceBranch
+	return source, sourceBranch
 }
 
 func restackAndMark(ctx context.Context, eng Engine, out output.Output, restacker restack.Runner, plan *movePlan, sourceBranch engine.Branch) error {
@@ -341,11 +321,7 @@ func restackAndMark(ctx context.Context, eng Engine, out output.Output, restacke
 		output.BranchName(plan.oldParentName),
 		output.BranchName(plan.onto))
 
-	branchesToRestack := graph.Range(sourceBranch, engine.StackRange{
-		RecursiveChildren: true,
-		IncludeCurrent:    true,
-		RecursiveParents:  false,
-	})
+	branchesToRestack := graph.Upstack(sourceBranch, engine.IncludeCurrentBranch)
 
 	if err := restacker.Restack(ctx, branchesToRestack); err != nil {
 		return fmt.Errorf("failed to restack branches: %w", err)
@@ -360,20 +336,6 @@ func restackAndMark(ctx context.Context, eng Engine, out output.Output, restacke
 	}
 
 	return nil
-}
-
-func completeMove(h Handler, plan *movePlan, renamed bool) {
-	newName := ""
-	if renamed {
-		newName = plan.source
-	}
-	h.Complete(Result{
-		SourceBranch: plan.source,
-		OldParent:    plan.oldParentName,
-		NewParent:    plan.onto,
-		Renamed:      renamed,
-		NewName:      newName,
-	})
 }
 
 // dryRun validates and prints what the move would do without making changes.

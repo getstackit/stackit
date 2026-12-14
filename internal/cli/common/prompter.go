@@ -2,8 +2,18 @@ package common
 
 import (
 	"github.com/getstackit/stackit/internal/actions/handler"
+	"github.com/getstackit/stackit/internal/app"
+	"github.com/getstackit/stackit/internal/term"
 	"github.com/getstackit/stackit/internal/tui"
 )
+
+// InteractivePrompts returns nil when the action must use its non-interactive behavior.
+func InteractivePrompts(ctx *app.Context) handler.Prompter {
+	if !term.IsInteractive() {
+		return nil
+	}
+	return ctx.Prompts()
+}
 
 // TUIPrompter implements handler.Prompter with the shared Bubble Tea prompts.
 // It calls through the tui prompt variables at call time so tests that stub

@@ -125,7 +125,7 @@ func ShowConflict(ctx context.Context, deps Deps) error {
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
 
 	// Get downstack commits
-	downstackBranches := graph.Range(*currentBranchObj, engine.StackRange{RecursiveParents: true})
+	downstackBranches := graph.Downstack(*currentBranchObj, engine.ExcludeCurrentBranch)
 	downstackBranches = engine.BranchesOf(*currentBranchObj).Concat(downstackBranches)
 
 	out.Info("Stack (bottom to top):")

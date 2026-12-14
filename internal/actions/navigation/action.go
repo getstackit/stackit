@@ -7,6 +7,7 @@ import (
 
 	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/actions/checkout"
+	"github.com/getstackit/stackit/internal/actions/handler"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/errors"
 	"github.com/getstackit/stackit/internal/output"
@@ -40,12 +41,7 @@ type Deps struct {
 }
 
 // SwitchBranchAction switches to a branch based on the given direction
-func SwitchBranchAction(ctx context.Context, deps Deps, direction Direction, handler Handler) (checkout.Result, error) {
-	if handler == nil {
-		handler = &NullHandler{}
-	}
-	defer handler.Cleanup()
-
+func SwitchBranchAction(ctx context.Context, deps Deps, direction Direction, prompt handler.Selector) (checkout.Result, error) {
 	eng := deps.Engine
 	currentBranch := eng.CurrentBranch(ctx)
 	if currentBranch == nil {
@@ -64,7 +60,7 @@ func SwitchBranchAction(ctx context.Context, deps Deps, direction Direction, han
 		// Walking toward the tips needs child relationships, which requires the
 		// full stack graph.
 		graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-		targetBranch, err = traverseUpward(currentBranch.Name(), eng, deps.Out, graph, handler)
+		targetBranch, err = traverseUpward(currentBranch.Name(), eng, deps.Out, graph, prompt)
 		if err != nil {
 			return checkout.Result{}, err
 		}
@@ -125,7 +121,7 @@ func traverseDownward(currentBranch string, eng engine.BranchLookup, out output.
 
 // traverseUpward walks up the children chain to find the tip branch.
 // It skips worktree anchor branches transparently.
-func traverseUpward(currentBranch string, eng engine.BranchLookup, out output.Output, graph *engine.StackGraph, handler Handler) (string, error) {
+func traverseUpward(currentBranch string, eng engine.BranchLookup, out output.Output, graph *engine.StackGraph, prompt handler.Selector) (string, error) {
 	children := graph.ChildBranches(eng.GetBranch(currentBranch))
 
 	// Filter out worktree anchors, but include their children
@@ -143,15 +139,14 @@ func traverseUpward(currentBranch string, eng engine.BranchLookup, out output.Ou
 		// Single child, follow it
 		nextBranch = children[0].Name()
 	} else {
-		// Multiple children, use handler to select
-		nextBranch, err = handleMultipleChildren(children.Names(), handler)
+		nextBranch, err = handleMultipleChildren(children.Names(), prompt)
 		if err != nil {
 			return "", err
 		}
 	}
 
 	out.Info("⮑  %s", nextBranch)
-	return traverseUpward(nextBranch, eng, out, graph, handler)
+	return traverseUpward(nextBranch, eng, out, graph, prompt)
 }
 
 // FlattenThroughAnchors replaces worktree anchor branches with their non-anchor children.
@@ -170,12 +165,16 @@ func FlattenThroughAnchors(branches engine.Branches, graph *engine.StackGraph) e
 }
 
 // handleMultipleChildren prompts the user to select a branch when multiple children exist
-func handleMultipleChildren(children []string, handler Handler) (string, error) {
-	if !handler.IsInteractive() {
+func handleMultipleChildren(children []string, prompt handler.Selector) (string, error) {
+	if prompt == nil {
 		return "", fmt.Errorf("multiple branches found; cannot get top branch in non-interactive mode. Multiple choices available:\n%s", formatBranchList(children))
 	}
 
-	return handler.PromptSelectBranch("Multiple branches found at the same level. Select a branch to guide the navigation:", children)
+	options := make([]handler.SelectOption, len(children))
+	for i, name := range children {
+		options[i] = handler.SelectOption{Label: name, Value: name}
+	}
+	return prompt.Select("Multiple branches found at the same level. Select a branch to guide the navigation:", options, 0)
 }
 
 // formatBranchList formats a list of branches for error messages

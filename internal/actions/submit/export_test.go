@@ -32,6 +32,6 @@ func DepsFrom(ctx *app.Context) Deps {
 
 // PreparePRMetadata prepares PR metadata for a branch. current holds PR content
 // prefetched in bulk; a PR missing from it (or a nil map) is fetched directly.
-func PreparePRMetadata(ctx context.Context, deps Deps, branch engine.Branch, opts MetadataOptions, current map[git.PRNumber]github.PRContent) (*PRMetadata, error) {
+func PreparePRMetadata(ctx context.Context, deps Deps, branch engine.Branch, opts Options, current map[git.PRNumber]github.PRContent) (*PRMetadata, error) {
 	return preparePRMetadata(ctx, deps, branch, opts, current, deps.Engine.GetScope(branch))
 }

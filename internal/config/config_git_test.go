@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -581,6 +582,13 @@ func TestMigrationFromJSON(t *testing.T) {
 	})
 }
 
+func testOption(t *testing.T, key string) Option {
+	t.Helper()
+	opt, ok := LookupOption(key)
+	require.True(t, ok, key)
+	return opt
+}
+
 func TestUnsetNonExistentKey(t *testing.T) {
 	t.Parallel()
 
@@ -593,38 +601,62 @@ func TestUnsetNonExistentKey(t *testing.T) {
 		require.NoError(t, err)
 
 		// All unset methods should succeed even if key was never set
-		require.NoError(t, cfg.UnsetTrunk())
-		require.NoError(t, cfg.UnsetBranchNamePattern())
-		require.NoError(t, cfg.UnsetSubmitFooter())
-		require.NoError(t, cfg.UnsetMergeMethod())
-		require.NoError(t, cfg.UnsetCICommand())
-		require.NoError(t, cfg.UnsetCITimeout())
-		require.NoError(t, cfg.UnsetMaxConcurrency())
+		require.NoError(t, testOption(t, "trunk").Unset(cfg))
+		require.NoError(t, testOption(t, "branch.pattern").Unset(cfg))
+		require.NoError(t, testOption(t, "submit.footer").Unset(cfg))
+		require.NoError(t, testOption(t, "merge.method").Unset(cfg))
+		require.NoError(t, testOption(t, "ci.command").Unset(cfg))
+		require.NoError(t, testOption(t, "ci.timeout").Unset(cfg))
+		require.NoError(t, testOption(t, "maxConcurrency").Unset(cfg))
 	})
 }
 
-func TestGitConfigSaveNoop(t *testing.T) {
+func TestGitConfigWritesImmediately(t *testing.T) {
 	t.Parallel()
+	scene := testhelpers.NewSceneParallel(t, nil)
+	cfg, err := LoadGitConfig(scene.Dir)
+	require.NoError(t, err)
+	require.NoError(t, cfg.SetTrunk("release"))
+	fresh, err := LoadGitConfig(scene.Dir)
+	require.NoError(t, err)
+	require.Equal(t, "release", fresh.Trunk())
+}
 
-	t.Run("Save is a no-op", func(t *testing.T) {
-		t.Parallel()
-		scene := testhelpers.NewSceneParallel(t, nil)
-
-		cfg, err := LoadGitConfig(scene.Dir)
-		require.NoError(t, err)
-
-		err = cfg.SetTrunk("main")
-		require.NoError(t, err)
-
-		// Save should succeed but do nothing (writes are already persisted)
-		err = cfg.Save()
-		require.NoError(t, err)
-
-		// Value should still be there
-		cfg2, err := LoadGitConfig(scene.Dir)
-		require.NoError(t, err)
-		require.Equal(t, "main", cfg2.Trunk())
-	})
+func TestOptionPrecedence(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		key, team, personal string
+		configure           func(*ProjectConfig)
+	}{
+		{"submit.footer", "false", "true", func(project *ProjectConfig) { project.Submit.Footer = new(false) }},
+		{"github.stack", "true", "false", func(project *ProjectConfig) { project.GitHub.Stack = new(true) }},
+		{"merge.method", "merge", "squash", func(project *ProjectConfig) { project.Merge.Method = "merge" }},
+		{"ci.command", "team", "personal", func(project *ProjectConfig) { project.CI.Command = "team" }},
+		{"ci.timeout", "60", "120", func(project *ProjectConfig) { project.CI.Timeout = 60 }},
+		{"maxConcurrency", "2", "0", func(project *ProjectConfig) { project.MaxConcurrency = new(2) }},
+		{"submit.web", "always", "never", func(project *ProjectConfig) { project.Submit.Web = "always" }},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			t.Parallel()
+			scene := testhelpers.NewSceneParallel(t, nil)
+			cfg, err := LoadGitConfig(scene.Dir)
+			require.NoError(t, err)
+			cfg.project = &ProjectConfig{}
+			opt := testOption(t, tc.key)
+			require.Equal(t, "default", opt.Source(cfg))
+			require.Equal(t, fmt.Sprint(opt.Default), opt.Value(cfg))
+			tc.configure(cfg.project)
+			require.Equal(t, "team", opt.Source(cfg))
+			require.Equal(t, tc.team, opt.Value(cfg))
+			_, err = opt.Set(cfg, tc.personal)
+			require.NoError(t, err)
+			require.Equal(t, "personal", opt.Source(cfg))
+			require.Equal(t, tc.personal, opt.Value(cfg))
+			require.NoError(t, opt.Unset(cfg))
+			require.Equal(t, "team", opt.Source(cfg))
+			require.Equal(t, tc.team, opt.Value(cfg))
+		})
+	}
 }
 
 func TestGitConfigNavigation(t *testing.T) {
@@ -1122,7 +1154,7 @@ trunks:
 		require.Equal(t, "main", cfg.Trunk())
 
 		// Unset personal trunk
-		err = cfg.UnsetTrunk()
+		err = testOption(t, "trunk").Unset(cfg)
 		require.NoError(t, err)
 
 		// Should revert to project trunk
@@ -1170,7 +1202,7 @@ func TestGitConfigSubmitDraft(t *testing.T) {
 		err = cfg.SetSubmitDraft(true)
 		require.NoError(t, err)
 
-		err = cfg.UnsetSubmitDraft()
+		err = testOption(t, "submit.draft").Unset(cfg)
 		require.NoError(t, err)
 
 		require.False(t, cfg.SubmitDraft())
@@ -1197,7 +1229,7 @@ func TestGitConfigGitHubStack(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, cfg.SetGitHubStack(true))
 		require.True(t, cfg.GitHubStack())
-		require.NoError(t, cfg.UnsetGitHubStack())
+		require.NoError(t, testOption(t, "github.stack").Unset(cfg))
 		require.False(t, cfg.GitHubStack())
 	})
 }
@@ -1305,7 +1337,7 @@ func TestGitConfigSubmitLabels(t *testing.T) {
 		err = cfg.AddSubmitLabel("needs-review")
 		require.NoError(t, err)
 
-		err = cfg.UnsetSubmitLabels()
+		err = testOption(t, "submit.labels").Unset(cfg)
 		require.NoError(t, err)
 
 		require.Empty(t, cfg.SubmitLabels())
@@ -1438,7 +1470,7 @@ func TestGitConfigSubmitWithProjectConfig(t *testing.T) {
 
 		require.NoError(t, cfg.SetGitHubStack(false))
 		require.False(t, cfg.GitHubStack())
-		require.NoError(t, cfg.UnsetGitHubStack())
+		require.NoError(t, testOption(t, "github.stack").Unset(cfg))
 		require.True(t, cfg.GitHubStack())
 	})
 
@@ -1466,7 +1498,7 @@ func TestGitConfigSubmitWithProjectConfig(t *testing.T) {
 		require.False(t, cfg.SubmitDraft())
 
 		// Unset personal setting
-		err = cfg.UnsetSubmitDraft()
+		err = testOption(t, "submit.draft").Unset(cfg)
 		require.NoError(t, err)
 
 		// Should revert to project config
@@ -1494,10 +1526,8 @@ func TestGitConfigSubmitWithProjectConfig(t *testing.T) {
 		err = cfg.AddSubmitLabel("my-label")
 		require.NoError(t, err)
 
-		labels := cfg.SubmitLabels()
-		require.Contains(t, labels, "my-label")
-		require.Contains(t, labels, "team-label")
-		require.Contains(t, labels, "priority-high")
+		require.NoError(t, cfg.AddSubmitLabel("priority-high"))
+		require.Equal(t, []string{"my-label", "priority-high", "team-label"}, cfg.SubmitLabels())
 	})
 
 	t.Run("web falls back to project config", func(t *testing.T) {
@@ -1524,7 +1554,7 @@ func TestGitConfigSubmitWithProjectConfig(t *testing.T) {
 		require.Equal(t, "never", cfg.SubmitWeb())
 
 		// Unset personal setting
-		err = cfg.UnsetSubmitWeb()
+		err = testOption(t, "submit.web").Unset(cfg)
 		require.NoError(t, err)
 
 		// Should revert to project config

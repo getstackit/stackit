@@ -210,8 +210,8 @@ hooks:
 		require.Equal(t, "develop", cfg.Trunk)
 		require.Equal(t, []string{"staging", "production"}, cfg.Trunks)
 		require.Equal(t, "feature/{message}", cfg.Branch.Pattern)
-		require.False(t, cfg.GetSubmitFooter())
-		require.True(t, cfg.GetGitHubStack())
+		require.Equal(t, new(false), cfg.Submit.Footer)
+		require.Equal(t, new(true), cfg.GitHub.Stack)
 		require.Equal(t, "squash", cfg.Merge.Method)
 		require.Equal(t, "make test", cfg.CI.Command)
 		require.Equal(t, 300, cfg.CI.Timeout)
@@ -269,62 +269,6 @@ func TestProjectConfigHelpers(t *testing.T) {
 
 		cfg.Branch.Pattern = "feature/{message}"
 		require.True(t, cfg.HasBranchPattern())
-	})
-
-	t.Run("HasSubmitFooter and GetSubmitFooter", func(t *testing.T) {
-		t.Parallel()
-		cfg := &ProjectConfig{}
-		require.False(t, cfg.HasSubmitFooter())
-		require.True(t, cfg.GetSubmitFooter()) // Default is true
-
-		footer := true
-		cfg.Submit.Footer = &footer
-		require.True(t, cfg.HasSubmitFooter())
-		require.True(t, cfg.GetSubmitFooter())
-
-		footer = false
-		cfg.Submit.Footer = &footer
-		require.True(t, cfg.HasSubmitFooter())
-		require.False(t, cfg.GetSubmitFooter())
-	})
-
-	t.Run("HasGitHubStack and GetGitHubStack", func(t *testing.T) {
-		t.Parallel()
-		cfg := &ProjectConfig{}
-		require.False(t, cfg.HasGitHubStack())
-		require.False(t, cfg.GetGitHubStack())
-
-		enabled := true
-		cfg.GitHub.Stack = &enabled
-		require.True(t, cfg.HasGitHubStack())
-		require.True(t, cfg.GetGitHubStack())
-	})
-
-	t.Run("HasMergeMethod", func(t *testing.T) {
-		t.Parallel()
-		cfg := &ProjectConfig{}
-		require.False(t, cfg.HasMergeMethod())
-
-		cfg.Merge.Method = "squash"
-		require.True(t, cfg.HasMergeMethod())
-	})
-
-	t.Run("HasCICommand", func(t *testing.T) {
-		t.Parallel()
-		cfg := &ProjectConfig{}
-		require.False(t, cfg.HasCICommand())
-
-		cfg.CI.Command = "make test"
-		require.True(t, cfg.HasCICommand())
-	})
-
-	t.Run("HasCITimeout", func(t *testing.T) {
-		t.Parallel()
-		cfg := &ProjectConfig{}
-		require.False(t, cfg.HasCITimeout())
-
-		cfg.CI.Timeout = 300
-		require.True(t, cfg.HasCITimeout())
 	})
 }
 
@@ -497,8 +441,7 @@ trunks:
 
 		cfg, err := LoadProjectConfig(tmpDir)
 		require.NoError(t, err)
-		require.True(t, cfg.HasMaxConcurrency())
-		require.Equal(t, 0, cfg.GetMaxConcurrency())
+		require.Equal(t, new(0), cfg.MaxConcurrency)
 	})
 
 	t.Run("accepts valid navigation config", func(t *testing.T) {
@@ -519,8 +462,7 @@ trunks:
 		require.Equal(t, "multiple", cfg.Navigation.When)
 		require.Equal(t, "👈", cfg.Navigation.Marker)
 		require.Equal(t, "comment", cfg.Navigation.Location)
-		require.True(t, cfg.HasNavigationShowMerged())
-		require.True(t, cfg.GetNavigationShowMerged())
+		require.Equal(t, new(true), cfg.Navigation.ShowMerged)
 	})
 
 	t.Run("rejects invalid navigation.when", func(t *testing.T) {

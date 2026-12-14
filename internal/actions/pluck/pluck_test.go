@@ -418,7 +418,7 @@ func TestPluckAction(t *testing.T) {
 		// Add PR info to branch2
 		branch2 := s.Engine.GetBranch("branch2")
 		prNumber := git.PRNumber(456)
-		prInfo := engine.NewPrInfo(engine.PrInfoFields{Number: &prNumber, Title: "Test Pluck PR", Body: "Test Body", State: "OPEN", Base: "branch1", URL: "https://github.com/owner/repo/pull/456"})
+		prInfo := &engine.PrInfo{Number: &prNumber, Title: "Test Pluck PR", Body: "Test Body", State: "OPEN", Base: "branch1", URL: "https://github.com/owner/repo/pull/456"}
 		err := s.Engine.UpsertPrInfo(t.Context(), branch2, prInfo)
 		require.NoError(t, err)
 
@@ -434,8 +434,8 @@ func TestPluckAction(t *testing.T) {
 		newPrInfo, err := pluckedBranch2.PrInfo()
 		require.NoError(t, err)
 		require.NotNil(t, newPrInfo)
-		require.Equal(t, git.PRNumber(456), *newPrInfo.Number())
-		require.Equal(t, "Test Pluck PR", newPrInfo.Title())
+		require.Equal(t, git.PRNumber(456), *newPrInfo.Number)
+		require.Equal(t, "Test Pluck PR", newPrInfo.Title)
 	})
 
 	t.Run("pluck differs from move by not bringing descendants", func(t *testing.T) {

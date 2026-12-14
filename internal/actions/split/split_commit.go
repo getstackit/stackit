@@ -26,9 +26,9 @@ type splitByCommitEngine interface {
 
 // branchGroup represents a group of commits that will form a branch
 type branchGroup struct {
-	startIdx int    // Start index in commit list (inclusive)
-	endIdx   int    // End index in commit list (exclusive)
-	name     string // Branch name (may be auto-derived or user-provided)
+	startIdx int // Start index in commit list (inclusive)
+
+	name string // Branch name (may be auto-derived or user-provided)
 }
 
 // splitByCommit splits a branch by selecting commits to keep in the current branch,
@@ -67,9 +67,9 @@ func splitByCommit(ctx context.Context, deps Deps, branchToSplit string, eng spl
 	splog.Info("Splitting the commits of %s into multiple branches.", output.CurrentBranch(branchToSplit))
 	branch := eng.GetBranch(branchToSplit)
 	prInfo, _ := branch.PrInfo()
-	if prInfo != nil && prInfo.Number() != nil {
+	if prInfo != nil && prInfo.Number != nil {
 		splog.Info("If any of the new branches keeps the name %s, it will be linked to PR #%d.",
-			output.CurrentBranch(branchToSplit), *prInfo.Number())
+			output.CurrentBranch(branchToSplit), *prInfo.Number)
 	}
 	splog.Info("")
 
@@ -229,8 +229,8 @@ func groupRemainingCommits(
 
 			groups = append(groups, branchGroup{
 				startIdx: offset,
-				endIdx:   offset + 1,
-				name:     name,
+
+				name: name,
 			})
 			offset++
 		} else {
@@ -272,8 +272,8 @@ func groupRemainingCommits(
 
 			groups = append(groups, branchGroup{
 				startIdx: offset,
-				endIdx:   offset + groupSize,
-				name:     name,
+
+				name: name,
 			})
 			offset += groupSize
 		}

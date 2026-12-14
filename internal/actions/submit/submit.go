@@ -63,8 +63,6 @@ type Options struct {
 	TargetTrunk          string
 	IgnoreOutOfSyncTrunk bool
 	SubmitFooter         bool // Whether to include PR footer (from config)
-	NoLabels             bool // Skip applying default labels from config
-	NoAssignees          bool // Skip applying default assignees from config
 	CreateGitHubStack    bool // Create native GitHub Stack metadata after submitting PRs
 
 	// Config-driven options (these are merged with flags)
@@ -749,15 +747,17 @@ func createPullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info,
 	branch := eng.GetBranch(submissionInfo.BranchName)
 	// Use bodyToCreate (the body that was actually sent) instead of submissionInfo.Metadata.Body
 	// This ensures local state matches what's on GitHub
-	if err := eng.UpsertPrInfo(ctx, branch, engine.NewPrInfo(engine.PrInfoFields{
-		Number:  &prNumber,
-		Title:   submissionInfo.Metadata.Title,
-		Body:    bodyToCreate,
-		State:   git.PRStateOpen,
-		Base:    submissionInfo.Base,
-		URL:     prURL,
-		IsDraft: submissionInfo.Metadata.IsDraft,
-	}).WithLockReason(branch.LockReason()).WithBaseSHA(submissionInfo.BaseSHA)); err != nil {
+	if err := eng.UpsertPrInfo(ctx, branch, &engine.PrInfo{
+		Number:     &prNumber,
+		Title:      submissionInfo.Metadata.Title,
+		Body:       bodyToCreate,
+		State:      git.PRStateOpen,
+		Base:       submissionInfo.Base,
+		URL:        prURL,
+		IsDraft:    submissionInfo.Metadata.IsDraft,
+		LockReason: branch.LockReason(),
+		BaseSHA:    submissionInfo.BaseSHA,
+	}); err != nil {
 		deps.Out.Debug("Failed to store local PR info for %s: %v", submissionInfo.BranchName, err)
 	}
 
@@ -771,7 +771,7 @@ func updatePullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info,
 	// Check if base changed
 	branch := eng.GetBranch(submissionInfo.BranchName)
 	prInfo, _ := branch.PrInfo()
-	baseChanged := prInfo != nil && prInfo.Base() != submissionInfo.Base
+	baseChanged := prInfo != nil && prInfo.Base != submissionInfo.Base
 
 	// Detect stale base.sha: base branch name is the same but the parent was rewritten
 	// (rebased/force-pushed) since the last submit. GitHub retains the old parent tip SHA
@@ -781,8 +781,8 @@ func updatePullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info,
 	// temporarily changing the PR base to trunk before setting it back to the actual
 	// parent — this forces GitHub to recompute base.sha to the current parent tip.
 	parentRewritten := false
-	if !baseChanged && prInfo != nil && prInfo.BaseSHA() != "" && prInfo.BaseSHA() != submissionInfo.BaseSHA {
-		isAncestor, err := eng.IsAncestor(ctx, prInfo.BaseSHA(), submissionInfo.BaseSHA)
+	if !baseChanged && prInfo != nil && prInfo.BaseSHA != "" && prInfo.BaseSHA != submissionInfo.BaseSHA {
+		isAncestor, err := eng.IsAncestor(ctx, prInfo.BaseSHA, submissionInfo.BaseSHA)
 		parentRewritten = err == nil && !isAncestor
 	}
 	baseSHAStale := baseSHAIsStale(prInfo, submissionInfo, eng.Trunk().Name(), parentRewritten)
@@ -830,7 +830,7 @@ func updatePullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info,
 		if !baseUpdated && prInfo != nil {
 			// If we skipped the update, keep the existing base in our local cache
 			// so it reflects what is actually on GitHub.
-			baseToStore = prInfo.Base()
+			baseToStore = prInfo.Base
 		}
 	}
 
@@ -905,14 +905,14 @@ func updatePullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info,
 	// current tip would make the stale diff permanent.
 	baseSHAToStore := submissionInfo.BaseSHA
 	if baseSHAStale && !retargetedToTrunk && !baseManagedByStack {
-		baseSHAToStore = prInfo.BaseSHA()
+		baseSHAToStore = prInfo.BaseSHA
 	}
 
 	// Get PR URL
 	prInfo, _ = branch.PrInfo()
 	var prURL string
-	if prInfo != nil && prInfo.URL() != "" {
-		prURL = prInfo.URL()
+	if prInfo != nil && prInfo.URL != "" {
+		prURL = prInfo.URL
 	} else {
 		// Get from GitHub
 		prResult, err := deps.GitHub().GetPullRequestByBranch(ctx, submissionInfo.BranchName)
@@ -921,15 +921,17 @@ func updatePullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info,
 		}
 	}
 
-	if err := eng.UpsertPrInfo(ctx, branch, engine.NewPrInfo(engine.PrInfoFields{
-		Number:  submissionInfo.PRNumber,
-		Title:   submissionInfo.Metadata.Title,
-		Body:    submissionInfo.Metadata.Body,
-		State:   git.PRStateOpen,
-		Base:    baseToStore,
-		URL:     prURL,
-		IsDraft: submissionInfo.Metadata.IsDraft,
-	}).WithLockReason(branch.LockReason()).WithBaseSHA(baseSHAToStore)); err != nil {
+	if err := eng.UpsertPrInfo(ctx, branch, &engine.PrInfo{
+		Number:     submissionInfo.PRNumber,
+		Title:      submissionInfo.Metadata.Title,
+		Body:       submissionInfo.Metadata.Body,
+		State:      git.PRStateOpen,
+		Base:       baseToStore,
+		URL:        prURL,
+		IsDraft:    submissionInfo.Metadata.IsDraft,
+		LockReason: branch.LockReason(),
+		BaseSHA:    baseSHAToStore,
+	}); err != nil {
 		deps.Out.Debug("Failed to store local PR info for %s: %v", submissionInfo.BranchName, err)
 	}
 
@@ -943,12 +945,12 @@ func updatePullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info,
 // parentRewritten is whether the stored BaseSHA is no longer an ancestor of the current
 // parent tip.
 func baseSHAIsStale(prInfo *engine.PrInfo, info Info, trunkName string, parentRewritten bool) bool {
-	if prInfo == nil || prInfo.BaseSHA() == "" {
+	if prInfo == nil || prInfo.BaseSHA == "" {
 		return false
 	}
 	// A base branch name change is handled by the regular base update, which already
 	// makes GitHub recompute base.sha.
-	if prInfo.Base() != info.Base {
+	if prInfo.Base != info.Base {
 		return false
 	}
 	if info.Base == trunkName {
@@ -960,7 +962,7 @@ func baseSHAIsStale(prInfo *engine.PrInfo, info Info, trunkName string, parentRe
 	if info.BaseSHA == info.HeadSHA {
 		return false
 	}
-	return prInfo.BaseSHA() != info.BaseSHA && parentRewritten
+	return prInfo.BaseSHA != info.BaseSHA && parentRewritten
 }
 
 // pushMetadataRefs pushes metadata refs for submitted branches to remote

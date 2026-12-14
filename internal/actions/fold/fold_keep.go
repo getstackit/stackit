@@ -69,11 +69,7 @@ func foldWithKeep(ctx context.Context, restacker restack.Runner, currentBranch, 
 	graph = eng.Graph(ctx, engine.SortStrategyAlphabetical)
 
 	// Restack current branch and all its descendants
-	branchesToRestack := graph.Range(currentBranch, engine.StackRange{
-		RecursiveChildren: true,
-		IncludeCurrent:    true,
-		RecursiveParents:  false,
-	})
+	branchesToRestack := graph.Upstack(currentBranch, engine.IncludeCurrentBranch)
 
 	if err := restacker.Restack(ctx, branchesToRestack); err != nil {
 		return fmt.Errorf("failed to restack branches: %w", err)

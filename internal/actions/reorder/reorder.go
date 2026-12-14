@@ -205,11 +205,7 @@ func Action(ctx context.Context, deps Deps, opts Options) error {
 
 	// Get all affected branches (first affected and all its descendants)
 	out.Debug("reorder: getting all affected branches (including descendants)")
-	affectedBranches := graph.Range(eng.GetBranch(firstAffectedBranchName), engine.StackRange{
-		RecursiveChildren: true,
-		IncludeCurrent:    true,
-		RecursiveParents:  false,
-	})
+	affectedBranches := graph.Upstack(eng.GetBranch(firstAffectedBranchName), engine.IncludeCurrentBranch)
 	out.Debug("reorder: found %d affected branches to restack", len(affectedBranches))
 	for i, b := range affectedBranches {
 		out.Debug("reorder: affected[%d]: %s", i, b.Name())

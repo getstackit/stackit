@@ -12,7 +12,30 @@ import (
 	"github.com/getstackit/stackit/internal/git"
 )
 
-// engineImpl is a minimal implementation of the Engine interface
+// gitOperations promotes only the methods that the engine delegates unchanged.
+// Keep the full runner private so callers cannot bypass engine state updates.
+type gitOperations interface {
+	gitRepository
+	gitDiff
+	gitWorkingTree
+	gitBranchChanges
+	gitStaging
+	gitWorktrees
+	GitConfig
+	GetReflog(ctx context.Context, count int, format string) (string, error)
+	PushBranches(ctx context.Context, remote string, specs []git.PushSpec, opts git.PushOptions) git.PushResults
+}
+
+type engineGit struct {
+	gitOperations
+	git      git.Runner
+	metadata *git.MetadataStore
+}
+
+func bindGit(g git.Runner) engineGit {
+	return engineGit{gitOperations: g, git: g, metadata: git.NewMetadataStore(g)}
+}
+
 type engineImpl struct {
 	repoRoot          string
 	trunk             string
@@ -26,10 +49,9 @@ type engineImpl struct {
 	lastSnapshotID string
 	maxConcurrency int
 	linearStacks   bool
-	git            git.Runner
-	metadata       *git.MetadataStore
-	mu             sync.RWMutex
-	worktreeMu     sync.Mutex // serializes worktree add/remove/prune to avoid git races on .git/worktrees/
+	engineGit
+	mu         sync.RWMutex
+	worktreeMu sync.Mutex // serializes worktree add/remove/prune to avoid git races on .git/worktrees/
 
 	// Lazy-load gates. sharedLoaded and localLoaded track whether the
 	// corresponding metadata batch has been populated into state. Both default
@@ -151,8 +173,7 @@ func NewEngineForWorktree(ctx context.Context, opts WorktreeEngineOptions) (Engi
 		maxUndoStackDepth: 0, // No undo in temporary worktrees
 		maxConcurrency:    opts.Snapshot.MaxConcurrency,
 		linearStacks:      opts.Snapshot.LinearStacks,
-		git:               g,
-		metadata:          git.NewMetadataStore(g),
+		engineGit:         bindGit(g),
 	}
 
 	// Get current branch (1 cheap git call — needed for worktree's HEAD)
@@ -203,8 +224,7 @@ func NewEngine(ctx context.Context, opts Options) (Engine, error) {
 		maxUndoStackDepth: maxDepth,
 		maxConcurrency:    opts.MaxConcurrency,
 		linearStacks:      opts.LinearStacks,
-		git:               g,
-		metadata:          git.NewMetadataStore(g),
+		engineGit:         bindGit(g),
 	}
 
 	if opts.Metadata != nil {

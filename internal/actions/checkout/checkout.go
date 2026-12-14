@@ -184,11 +184,7 @@ func printBranchInfo(ctx context.Context, deps Deps, branch engine.Branch) {
 
 	// Check if any downstack branch needs restack
 	// Limit to checking up to 10 ancestors to avoid performance issues with deep stacks
-	rng := engine.StackRange{
-		RecursiveParents:  true,
-		IncludeCurrent:    false,
-		RecursiveChildren: false,
-	}
+	rng := engine.StackRangeDownstack(engine.ExcludeCurrentBranch)
 	graph := deps.Engine.Graph(ctx, engine.SortStrategyAlphabetical)
 	downstack := graph.Range(branch, rng)
 

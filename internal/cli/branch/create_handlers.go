@@ -15,15 +15,12 @@ import (
 	"github.com/getstackit/stackit/internal/tui/style"
 )
 
-// NewCreateUI creates a runner and handler pair for create operations.
-// The runner manages terminal state; the handler processes events.
-// Caller must defer runner.Cleanup() to restore terminal on exit.
-// Currently returns nil runner as there's no TUI component yet.
-func NewCreateUI(ctx *app.Context, onto string) (*tui.Runner, create.Handler) {
+// NewCreateUI selects the command handler.
+func NewCreateUI(ctx *app.Context, onto string) create.Handler {
 	if term.IsInteractive() {
-		return nil, &InteractiveCreateHandler{SimpleCreateHandler: NewSimpleCreateHandler(ctx.Output), ctx: ctx, onto: onto}
+		return &InteractiveCreateHandler{SimpleCreateHandler: NewSimpleCreateHandler(ctx.Output), ctx: ctx, onto: onto}
 	}
-	return nil, NewSimpleCreateHandler(ctx.Output)
+	return NewSimpleCreateHandler(ctx.Output)
 }
 
 // SimpleCreateHandler provides streaming text output for create operations

@@ -8,7 +8,7 @@ import (
 
 func TestShellZshOutput(t *testing.T) {
 	t.Parallel()
-	cmd := newShellZshCmd()
+	cmd := shellCommand("zsh", shIntegration)
 	buf := &bytes.Buffer{}
 	cmd.SetOut(buf)
 
@@ -42,7 +42,7 @@ func TestShellZshOutput(t *testing.T) {
 
 func TestShellBashOutput(t *testing.T) {
 	t.Parallel()
-	cmd := newShellBashCmd()
+	cmd := shellCommand("bash", shIntegration)
 	buf := &bytes.Buffer{}
 	cmd.SetOut(buf)
 
@@ -70,7 +70,7 @@ func TestShellBashOutput(t *testing.T) {
 
 func TestShellFishOutput(t *testing.T) {
 	t.Parallel()
-	cmd := newShellFishCmd()
+	cmd := shellCommand("fish", fishIntegration)
 	buf := &bytes.Buffer{}
 	cmd.SetOut(buf)
 

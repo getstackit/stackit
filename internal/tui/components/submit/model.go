@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/getstackit/stackit/internal/tui/core"
@@ -19,10 +18,9 @@ type Model struct {
 	core.BaseModel // Embedded for ReadySignaler interface
 	Activity       string
 	Items          []Item
-	Warnings       []string      // formatted warning lines, rendered after the rows and persisted on exit
-	Solo           bool          // single-branch submit — drop the count header and per-row name
-	Verbose        bool          // retain the detailed final per-branch result list
-	spinner        spinner.Model // lowercase for custom style
+	Warnings       []string // formatted warning lines, rendered after the rows and persisted on exit
+	Solo           bool     // single-branch submit — drop the count header and per-row name
+	Verbose        bool     // retain the detailed final per-branch result list
 	Styles         Styles
 }
 
@@ -53,15 +51,12 @@ type ProgressCompleteMsg struct {
 
 // NewModel creates a new submit model
 func NewModel(items []Item) *Model {
-	s := spinner.New()
-	s.Spinner = spinner.Dot
-	s.Style = DefaultStyles().SpinnerStyle
-
+	styles := DefaultStyles()
 	return &Model{
-		Items:   items,
-		Verbose: true,
-		spinner: s,
-		Styles:  DefaultStyles(),
+		Items:     items,
+		Verbose:   true,
+		BaseModel: core.NewBaseModel(styles.SpinnerStyle),
+		Styles:    styles,
 	}
 }
 
@@ -75,14 +70,6 @@ func (m *Model) Init() tea.Cmd {
 
 // Update handles messages and updates the model.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// Handle spinner ticks with our custom spinner BEFORE HandleCommonMsg
-	if tickMsg, ok := msg.(spinner.TickMsg); ok {
-		var cmd tea.Cmd
-		m.spinner, cmd = m.spinner.Update(tickMsg)
-		return m, cmd
-	}
-
-	// Handle common messages via BaseModel (key events, window resize)
 	if handled, cmd := m.HandleCommonMsg(msg); handled {
 		return m, cmd
 	}
@@ -90,7 +77,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case core.ShowProgressMsg:
 		m.waiting = false
-		return m, m.spinner.Tick
+		return m, m.Spinner.Tick
 	case ActivityMsg:
 		m.Activity = msg.Message
 		return m, nil
@@ -109,14 +96,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ProgressUpdateMsg:
 		for i, item := range m.Items {
 			if item.BranchName == msg.BranchName {
-				m.Items[i].Status = msg.Status
-				// Only update URL/Error if new values are provided (preserve existing)
-				if msg.URL != "" {
-					m.Items[i].URL = msg.URL
-				}
-				if msg.Err != nil {
-					m.Items[i].Error = msg.Err
-				}
+				m.Items[i].Apply(msg)
 				break
 			}
 		}
@@ -243,9 +223,9 @@ func (m *Model) content(height int) string {
 	}
 	for i, item := range items {
 		if m.Solo {
-			b.WriteString(FormatSoloRow(item, m.spinner.View(), m.Styles))
+			b.WriteString(FormatSoloRow(item, m.Spinner.View(), m.Styles))
 		} else {
-			b.WriteString(FormatCompactRow(item, width, m.spinner.View(), m.Styles))
+			b.WriteString(FormatCompactRow(item, width, m.Spinner.View(), m.Styles))
 		}
 		if i < len(items)-1 {
 			b.WriteString("\n")
@@ -291,7 +271,7 @@ func (m *Model) completionSummary() string {
 
 func (m *Model) header() string {
 	if m.Activity != "" {
-		return m.spinner.View() + " " + m.Activity
+		return m.Spinner.View() + " " + m.Activity
 	}
 	// A solo submit is framed by the plan line printed above the TUI; a count
 	// header would just restate it.
@@ -324,4 +304,15 @@ func pluralBranch(count int) string {
 		return "branch"
 	}
 	return "branches"
+}
+
+// Apply retains the PR link and error across subsequent status-only updates.
+func (item *Item) Apply(msg ProgressUpdateMsg) {
+	item.Status = msg.Status
+	if msg.URL != "" {
+		item.URL = msg.URL
+	}
+	if msg.Err != nil {
+		item.Error = msg.Err
+	}
 }

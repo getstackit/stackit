@@ -81,10 +81,6 @@ func handleAddTrunk(ctx *app.Context, trunkName string) error {
 		return err
 	}
 
-	if err := cfg.Save(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
-	}
-
 	ctx.Output.Info("Added %s as a trunk branch.", style.ColorBranchName(trunkName))
 	return nil
 }

@@ -17,16 +17,6 @@ import (
 	"github.com/getstackit/stackit/internal/tui/style"
 )
 
-// NewGetUI creates a runner and handler pair for get operations.
-// The runner manages terminal state; the handler processes events.
-// Caller must defer runner.Cleanup() to restore terminal on exit.
-// Currently returns nil runner as there's no TUI component yet.
-func NewGetUI(out output.Output, _ output.Logger) (*tui.Runner, get.Handler) {
-	// TODO: Add interactive TUI handler when needed
-	// For now, use simple handler for both TTY and non-TTY
-	return nil, NewSimpleGetHandler(out)
-}
-
 // SimpleGetHandler provides streaming text output for non-TTY environments
 type SimpleGetHandler struct {
 	common.BaseHandler

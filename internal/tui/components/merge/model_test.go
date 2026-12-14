@@ -161,7 +161,7 @@ func TestModel_View_StepStatuses(t *testing.T) {
 		model = updated.(*Model)
 
 		// Start the step
-		startMsg := StepStartMsg{StepIndex: 0, Description: "Merge PR #1"}
+		startMsg := StepStartMsg{StepIndex: 0}
 		updated, _ = model.Update(startMsg)
 		model = updated.(*Model)
 

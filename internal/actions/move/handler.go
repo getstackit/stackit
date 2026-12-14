@@ -8,25 +8,6 @@ import (
 	"github.com/getstackit/stackit/internal/engine"
 )
 
-// Step represents a step in the move process
-type Step string
-
-// Move step constants
-const (
-	StepValidating  Step = "validating"
-	StepReparenting Step = "reparenting"
-	StepRestacking  Step = "restacking"
-)
-
-// Result contains the result of the move action
-type Result struct {
-	SourceBranch string
-	OldParent    string
-	NewParent    string
-	Renamed      bool
-	NewName      string
-}
-
 // Preview contains information about the planned move for confirmation
 type Preview struct {
 	SourceBranch     string   // Branch being moved
@@ -42,17 +23,8 @@ type Preview struct {
 
 // Handler receives events from move action
 type Handler interface {
-	// Start is called at the beginning of move
-	Start(move handler.Reparent)
-
-	// OnStep is called for each step in the move process
-	OnStep(step Step, status handler.StepStatus, message string)
-
 	// OnRename is called when a branch is renamed due to scope change
 	OnRename(oldName, newName string)
-
-	// Complete is called when move finishes
-	Complete(result Result)
 
 	// Cleanup restores terminal state (may be no-op)
 	Cleanup()
@@ -79,17 +51,10 @@ type Handler interface {
 // It embeds handler.NullBase for Cleanup() and IsInteractive().
 type NullHandler struct {
 	handler.NullBase
-	handler.NullProgress[Step]
 }
-
-// Start implements Handler.
-func (h *NullHandler) Start(handler.Reparent) {}
 
 // OnRename implements Handler.
 func (h *NullHandler) OnRename(string, string) {}
-
-// Complete implements Handler.
-func (h *NullHandler) Complete(Result) {}
 
 // PromptRename implements Handler.
 func (h *NullHandler) PromptRename(string, string, string) (bool, error) { return false, nil }

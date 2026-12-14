@@ -134,11 +134,6 @@ linters:
         text: Actions must not load config
         linters:
           - forbidigo
-      # TUI storyboard files contain fixture data with repeated string literals
-      # that don't benefit from extraction into constants.
-      - path: internal/tui/.*stories\.go
-        linters:
-          - goconst
       # st-tui lab scenario files contain fixture data with repeated string
       # literals that don't benefit from extraction into constants.
       - path: apps/st-tui/.*_scenarios\.go

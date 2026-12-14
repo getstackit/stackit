@@ -376,26 +376,6 @@ func (e *PostMergeActionRequiredError) Error() string {
 	return fmt.Sprintf("post-merge action required: %s", e.Action)
 }
 
-func phaseFromStep(step *PlanStep) Phase {
-	if step == nil {
-		return PhaseMerge
-	}
-	switch step.StepType {
-	case StepMergePR:
-		return PhaseMerge
-	case StepRestack, StepUpdatePRBase:
-		return PhaseRestack
-	case StepDeleteBranch, StepPullTrunk:
-		return PhaseCleanup
-	case StepWaitCI:
-		return PhaseWaiting
-	case StepConsolidate:
-		return PhaseMerge
-	default:
-		return PhaseMerge
-	}
-}
-
 // FormatValidationError creates a detailed error message including validation errors and warnings.
 func FormatValidationError(errors, warnings []string) error {
 	var parts []string

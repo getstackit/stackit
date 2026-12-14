@@ -18,18 +18,13 @@ import (
 type testAbortHandler struct {
 	confirmResult       bool
 	confirmErr          error
-	isInteractive       bool
 	promptConfirmCalled bool
 }
 
-func (h *testAbortHandler) PromptConfirmAbort() (bool, error) {
+func (h *testAbortHandler) Confirm(string, bool) (bool, error) {
 	h.promptConfirmCalled = true
 	return h.confirmResult, h.confirmErr
 }
-
-func (h *testAbortHandler) Cleanup() {}
-
-func (h *testAbortHandler) IsInteractive() bool { return h.isInteractive }
 
 // bindContinuationToLatestSnapshot writes the continuation state a conflict
 // workflow leaves behind: one that names the snapshot the halted command took.
@@ -158,7 +153,7 @@ func TestAbortAction(t *testing.T) {
 		laterSHA, err := s.Engine.GetBranch("feature").Revision(t.Context())
 		require.NoError(t, err)
 
-		handler := &testAbortHandler{isInteractive: true, confirmResult: true}
+		handler := &testAbortHandler{confirmResult: true}
 		require.NoError(t, abort.Action(t.Context(), abortDeps(s), abort.Options{}, handler))
 		require.False(t, handler.promptConfirmCalled, "nothing to confirm when there is nothing to abort")
 
@@ -240,15 +235,8 @@ func TestAbortAction(t *testing.T) {
 		err := os.WriteFile(continuationPath, []byte(`{"rollbackPending":true}`), 0644)
 		require.NoError(t, err)
 
-		// Use non-interactive handler that returns false
-		handler := &testAbortHandler{
-			isInteractive: false,
-			confirmResult: false,
-		}
-
-		err = abort.Action(t.Context(), abortDeps(s), abort.Options{}, handler)
+		err = abort.Action(t.Context(), abortDeps(s), abort.Options{}, nil)
 		require.NoError(t, err)
-		require.True(t, handler.promptConfirmCalled)
 
 		// Continuation state should still exist because abort was canceled
 		_, err = os.Stat(continuationPath)
@@ -277,7 +265,6 @@ func TestAbortAction(t *testing.T) {
 
 		// Use interactive handler that confirms
 		handler := &testAbortHandler{
-			isInteractive: true,
 			confirmResult: true,
 		}
 
@@ -305,7 +292,6 @@ func TestAbortAction(t *testing.T) {
 
 		// Use interactive handler that declines
 		handler := &testAbortHandler{
-			isInteractive: true,
 			confirmResult: false,
 		}
 
@@ -340,7 +326,6 @@ func TestAbortAction(t *testing.T) {
 
 		// Use handler that would decline, but force bypasses it
 		handler := &testAbortHandler{
-			isInteractive: true,
 			confirmResult: false,
 		}
 

@@ -36,10 +36,7 @@ func Freeze(ctx context.Context, deps Deps, branchName string) error {
 		return fmt.Errorf("branch %s is not tracked by stackit", branchName)
 	}
 
-	downstack := deps.Engine.Graph(ctx, engine.SortStrategyAlphabetical).Range(branch, engine.StackRange{
-		RecursiveParents: true,
-		IncludeCurrent:   true,
-	})
+	downstack := deps.Engine.Graph(ctx, engine.SortStrategyAlphabetical).Downstack(branch, engine.IncludeCurrentBranch)
 	return setFrozen(ctx, deps, branchName, downstack.WithoutTrunk(), engine.BranchFrozen)
 }
 
@@ -51,10 +48,7 @@ func Unfreeze(ctx context.Context, deps Deps, branchName string) error {
 		return fmt.Errorf("branch %s is not tracked by stackit", branchName)
 	}
 
-	upstack := deps.Engine.Graph(ctx, engine.SortStrategyAlphabetical).Range(branch, engine.StackRange{
-		IncludeCurrent:    true,
-		RecursiveChildren: true,
-	})
+	upstack := deps.Engine.Graph(ctx, engine.SortStrategyAlphabetical).Upstack(branch, engine.IncludeCurrentBranch)
 	return setFrozen(ctx, deps, branchName, upstack.WithoutTrunk(), engine.BranchThawed)
 }
 

@@ -58,10 +58,10 @@ func (s PRSync) FetchContent(ctx context.Context, branches []string) map[git.PRN
 	prNumbers := make([]git.PRNumber, 0, len(branches))
 	for _, name := range branches {
 		prInfo, err := s.Engine.GetBranch(name).PrInfo()
-		if err != nil || prInfo == nil || prInfo.Number() == nil {
+		if err != nil || prInfo == nil || prInfo.Number == nil {
 			continue
 		}
-		prNumbers = append(prNumbers, *prInfo.Number())
+		prNumbers = append(prNumbers, *prInfo.Number)
 	}
 	if len(prNumbers) == 0 {
 		return map[git.PRNumber]github.PRContent{}
@@ -82,12 +82,12 @@ func (s PRSync) FetchContent(ctx context.Context, branches []string) map[git.PRN
 func (s PRSync) UpdateBranch(ctx context.Context, name string, current map[git.PRNumber]github.PRContent, navigation *pr.Navigation) {
 	branch := s.Engine.GetBranch(name)
 	prInfo, err := branch.PrInfo()
-	if err != nil || prInfo == nil || prInfo.Number() == nil {
+	if err != nil || prInfo == nil || prInfo.Number == nil {
 		s.Log.Debug("Skipping PR metadata update for %s: no PR info available", name)
 		return
 	}
 
-	prNumber := *prInfo.Number()
+	prNumber := *prInfo.Number
 
 	// Use the bulk-fetched current state, falling back to a single GET on a miss.
 	content, ok := current[prNumber]
@@ -145,7 +145,9 @@ func (s PRSync) UpdateBranch(ctx context.Context, name string, current map[git.P
 	if err := s.Engine.ClearNeedsPRBodyUpdate(ctx, name); err != nil {
 		s.Log.Debug("Failed to clear PR body update flag for %s: %v", name, err)
 	}
-	if err := s.Engine.UpsertPrInfo(ctx, branch, prInfo.WithTitleAndBody(updatedTitle, updatedBody).WithLockReason(branch.LockReason())); err != nil {
+	updated := *prInfo
+	updated.Title, updated.Body, updated.LockReason = updatedTitle, updatedBody, branch.LockReason()
+	if err := s.Engine.UpsertPrInfo(ctx, branch, &updated); err != nil {
 		s.Log.Debug("Failed to update local PR info for %s: %v", name, err)
 	}
 
@@ -292,4 +294,26 @@ func (s PRSync) PushAndSync(ctx context.Context, branchNames []string) error {
 	}
 
 	return nil
+}
+
+// PRFromGitHub converts a remote PR into local metadata.
+func PRFromGitHub(pr *github.PullRequestInfo) *engine.PrInfo {
+	return &engine.PrInfo{
+		Number:  new(pr.Number),
+		Title:   pr.Title,
+		Body:    pr.Body,
+		State:   pr.State,
+		Base:    pr.Base,
+		URL:     pr.HTMLURL,
+		IsDraft: pr.Draft,
+	}
+}
+
+// RefreshedPR preserves the locally recorded lock reason during a remote refresh.
+func RefreshedPR(branch engine.Branch, pr *github.PullRequestInfo) *engine.PrInfo {
+	info := PRFromGitHub(pr)
+	if existing, err := branch.PrInfo(); err == nil && existing != nil {
+		info.LockReason = existing.LockReason
+	}
+	return info
 }

@@ -227,13 +227,13 @@ func BuildTreeJSON(ctx context.Context, eng engine.Engine, gh github.Client, req
 			// PR info
 			if req.Style != TreeStyleShort && !branch.IsTrunk() {
 				prInfo, _ := branch.PrInfo()
-				if prInfo != nil && prInfo.Number() != nil {
+				if prInfo != nil && prInfo.Number != nil {
 					info.PR = &TreePRInfo{
-						Number:  *prInfo.Number(),
-						URL:     prInfo.URL(),
-						Title:   prInfo.Title(),
-						State:   prInfo.State(),
-						IsDraft: prInfo.IsDraft(),
+						Number:  *prInfo.Number,
+						URL:     prInfo.URL,
+						Title:   prInfo.Title,
+						State:   prInfo.State,
+						IsDraft: prInfo.IsDraft,
 					}
 
 					// CI status

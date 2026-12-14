@@ -94,12 +94,12 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) (Resu
 	toDelete := engine.BranchesOf(branch)
 
 	if opts.Upstack {
-		upstack := graph.Range(branch, engine.StackRange{RecursiveChildren: true})
+		upstack := graph.Upstack(branch, engine.ExcludeCurrentBranch)
 		toDelete = toDelete.Concat(upstack)
 	}
 
 	if opts.Downstack {
-		downstack := graph.Range(branch, engine.StackRange{RecursiveParents: true})
+		downstack := graph.Downstack(branch, engine.ExcludeCurrentBranch)
 		toDelete = downstack.Concat(toDelete)
 	}
 

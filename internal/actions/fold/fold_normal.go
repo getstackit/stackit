@@ -24,11 +24,7 @@ func foldNormal(ctx context.Context, restacker restack.Runner, currentBranch, pa
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
 
 	// Get all descendants of parent before deletion (for restacking)
-	descendants := graph.Range(parentBranch, engine.StackRange{
-		RecursiveChildren: true,
-		IncludeCurrent:    false,
-		RecursiveParents:  false,
-	})
+	descendants := graph.Upstack(parentBranch, engine.ExcludeCurrentBranch)
 
 	// Delete the current branch (this will automatically reparent its children to parent)
 	if err := eng.DeleteBranch(ctx, currentBranch); err != nil {
@@ -46,11 +42,7 @@ func foldNormal(ctx context.Context, restacker restack.Runner, currentBranch, pa
 		graph = eng.Graph(ctx, engine.SortStrategyAlphabetical)
 
 		// Get updated descendants list (current branch's children are now children of parent)
-		updatedDescendants := graph.Range(parentBranch, engine.StackRange{
-			RecursiveChildren: true,
-			IncludeCurrent:    false,
-			RecursiveParents:  false,
-		})
+		updatedDescendants := graph.Upstack(parentBranch, engine.ExcludeCurrentBranch)
 
 		if err := restacker.Restack(ctx, updatedDescendants); err != nil {
 			return fmt.Errorf("failed to restack branches: %w", err)

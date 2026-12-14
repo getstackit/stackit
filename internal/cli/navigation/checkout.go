@@ -39,11 +39,7 @@ by pressing / and typing. Use flags to customize which branches are shown.`,
 			}
 
 			return common.RunWithOptions(cmd, globalOpts, func(ctx *app.Context) error {
-				// Create runner (manages terminal state) and handler (processes events)
-				runner, handler := NewCheckoutUI(ctx)
-				if runner != nil {
-					defer runner.Cleanup()
-				}
+				handler := NewCheckoutUI(ctx)
 
 				// Prepare options
 				opts := checkout.Options{

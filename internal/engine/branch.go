@@ -123,7 +123,7 @@ func (b Branch) PrInfo() (*PrInfo, error) {
 // HasPR reports whether this branch has a submitted PR number recorded.
 func (b Branch) HasPR() bool {
 	prInfo, err := b.PrInfo()
-	return err == nil && prInfo != nil && prInfo.Number() != nil
+	return err == nil && prInfo != nil && prInfo.Number != nil
 }
 
 // MergedDownstack returns the merged downstack history for this branch

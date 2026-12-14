@@ -14,7 +14,6 @@ import (
 	"github.com/getstackit/stackit/internal/actions/submit"
 	"github.com/getstackit/stackit/internal/cli/common"
 	"github.com/getstackit/stackit/internal/engine"
-	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/internal/tui"
 	submitComponent "github.com/getstackit/stackit/internal/tui/components/submit"
@@ -446,19 +445,29 @@ func colorAction(action engine.SubmitAction, text string) string {
 // SimpleSubmitHandler implements submit.Handler with line-by-line output
 type SimpleSubmitHandler struct {
 	common.BaseHandler
-	plan  planPrinter
-	items map[string]*branchItem
-	order []string
+	plan     planPrinter
+	items    []submitComponent.Item
+	byName   map[string]*submitComponent.Item
+	reported map[string]bool
 }
 
-type branchItem struct {
-	name         string
-	action       engine.SubmitAction
-	prNumber     *git.PRNumber
-	url          string
-	status       submitComponent.Status
-	err          error
-	reportedDone bool
+func (p *planPrinter) submissionItems(branches []submit.BranchInfo) []submitComponent.Item {
+	items := make([]submitComponent.Item, len(branches))
+	for i, branch := range branches {
+		items[i] = submitComponent.Item{
+			BranchName:  branch.Name,
+			IsCurrent:   branch.Name == p.current,
+			DisplayName: p.name(branch.Name),
+			Action:      branch.Action,
+			PRNumber:    branch.PRNumber,
+			Status:      submitComponent.StatusPending,
+		}
+	}
+	return items
+}
+
+func progressUpdate(ev submit.BranchProgressEvent) submitComponent.ProgressUpdateMsg {
+	return submitComponent.ProgressUpdateMsg{BranchName: ev.BranchName, Status: submitComponent.Status(ev.Status), URL: ev.URL, Err: ev.Error}
 }
 
 // NewSimpleSubmitHandler creates a new simple submit handler
@@ -466,7 +475,6 @@ func NewSimpleSubmitHandler(out output.Output, verbosity SubmitVerbosity) *Simpl
 	return &SimpleSubmitHandler{
 		BaseHandler: common.NewBaseHandler(out),
 		plan:        planPrinter{out: out, verbose: verbosity.verbose(), fullNames: true},
-		items:       make(map[string]*branchItem),
 	}
 }
 
@@ -506,15 +514,11 @@ func (h *SimpleSubmitHandler) OnEvent(e submit.Event) {
 
 	case submit.SubmissionStartEvent:
 		h.plan.Flush()
-		h.order = h.order[:0]
-		for _, branch := range ev.Branches {
-			h.items[branch.Name] = &branchItem{
-				name:     branch.Name,
-				action:   branch.Action,
-				prNumber: branch.PRNumber,
-				status:   submitComponent.StatusPending,
-			}
-			h.order = append(h.order, branch.Name)
+		h.items = h.plan.submissionItems(ev.Branches)
+		h.byName = make(map[string]*submitComponent.Item, len(h.items))
+		h.reported = make(map[string]bool, len(h.items))
+		for i := range h.items {
+			h.byName[h.items[i].BranchName] = &h.items[i]
 		}
 		if h.plan.verbose {
 			h.Output.Newline()
@@ -526,17 +530,11 @@ func (h *SimpleSubmitHandler) OnEvent(e submit.Event) {
 		}
 
 	case submit.BranchProgressEvent:
-		item := h.items[ev.BranchName]
+		item := h.byName[ev.BranchName]
 		if item == nil {
 			return
 		}
-		item.status = submitComponent.Status(ev.Status)
-		if ev.URL != "" {
-			item.url = ev.URL
-		}
-		if ev.Error != nil {
-			item.err = ev.Error
-		}
+		item.Apply(progressUpdate(ev))
 
 		switch ev.Status {
 		case submit.StatusSubmitting:
@@ -549,27 +547,27 @@ func (h *SimpleSubmitHandler) OnEvent(e submit.Event) {
 
 		case submit.StatusDone:
 			// The footer sync re-emits done; only report a branch once.
-			if item.reportedDone {
+			if h.reported[ev.BranchName] {
 				return
 			}
-			item.reportedDone = true
+			h.reported[ev.BranchName] = true
 			// Compact and solo output defer successful rows until completion.
 			if !h.plan.verbose || h.plan.solo {
 				return
 			}
 			actionDone := "created"
-			if item.action == engine.SubmitActionUpdate {
+			if item.Action == engine.SubmitActionUpdate {
 				actionDone = "updated"
 			}
 			detail := actionDone
-			if ref := submitComponent.PRRef(item.toSubmitItem()); ref != "" {
+			if ref := submitComponent.PRRef(*item); ref != "" {
 				detail = ref + " " + actionDone
 			}
 			h.Output.Info("  ✓ %s %s", h.plan.name(ev.BranchName), detail)
 			// A newly created PR is the one the user needs to open; updated
 			// PRs rarely need their URL re-pasted.
-			if item.action == engine.SubmitActionCreate && item.url != "" {
-				h.Output.Info("     %s", item.url)
+			if item.Action == engine.SubmitActionCreate && item.URL != "" {
+				h.Output.Info("     %s", item.URL)
 			}
 
 		case submit.StatusError:
@@ -591,7 +589,7 @@ func (h *SimpleSubmitHandler) OnEvent(e submit.Event) {
 		switch ev.Outcome {
 		case submit.OutcomeComplete:
 			if !h.plan.verbose {
-				if summary := submitComponent.FormatOutcomeSummary(h.submitItems(), ev.Duration); summary != "" {
+				if summary := submitComponent.FormatOutcomeSummary(h.items, ev.Duration); summary != "" {
 					h.Output.Info("%s", summary)
 				}
 				h.printPRResults()
@@ -604,7 +602,7 @@ func (h *SimpleSubmitHandler) OnEvent(e submit.Event) {
 			// The solo summary already names the single result; a count line
 			// would just restate it.
 			if !h.plan.solo {
-				if closing := submitComponent.FormatClosingSummary(h.submitItems(), h.plan.skippedCount(), ev.Duration); closing != "" {
+				if closing := submitComponent.FormatClosingSummary(h.items, h.plan.skippedCount(), ev.Duration); closing != "" {
 					h.Output.Newline()
 					h.Output.Info("%s", closing)
 				}
@@ -637,7 +635,7 @@ func (h *SimpleSubmitHandler) OnEvent(e submit.Event) {
 // URLs on creates — so repeating them as a block would double the list.
 func (h *SimpleSubmitHandler) completionSummary() string {
 	if h.plan.solo {
-		return submitComponent.FormatSoloSummary(h.submitItems())
+		return submitComponent.FormatSoloSummary(h.items)
 	}
 	return ""
 }
@@ -655,34 +653,8 @@ func printOnTrunkGuidance(out output.Output, headline string) {
 }
 
 func (h *SimpleSubmitHandler) printPRResults() {
-	if rows := submitComponent.FormatPRResults(h.submitItems(), submitComponent.PRLinksPlain); rows != "" {
+	if rows := submitComponent.FormatPRResults(h.items, submitComponent.PRLinksPlain); rows != "" {
 		h.Output.Info("%s", rows)
-	}
-}
-
-func (h *SimpleSubmitHandler) submitItems() []submitComponent.Item {
-	items := make([]submitComponent.Item, 0, len(h.order))
-	for _, name := range h.order {
-		item := h.items[name]
-		if item == nil {
-			continue
-		}
-		items = append(items, item.toSubmitItem())
-	}
-	return items
-}
-
-func (i *branchItem) toSubmitItem() submitComponent.Item {
-	if i == nil {
-		return submitComponent.Item{}
-	}
-	return submitComponent.Item{
-		BranchName: i.name,
-		Action:     i.action,
-		PRNumber:   i.prNumber,
-		Status:     i.status,
-		URL:        i.url,
-		Error:      i.err,
 	}
 }
 
@@ -773,18 +745,7 @@ func (h *InteractiveSubmitHandler) OnEvent(e submit.Event) {
 		h.plan.Flush()
 		h.inSubmitPhase = true
 
-		items := make([]submitComponent.Item, len(ev.Branches))
-		for i, branch := range ev.Branches {
-			items[i] = submitComponent.Item{
-				BranchName:  branch.Name,
-				IsCurrent:   branch.Name == h.plan.current,
-				DisplayName: h.plan.name(branch.Name),
-				Action:      branch.Action,
-				PRNumber:    branch.PRNumber,
-				Status:      submitComponent.StatusPending,
-			}
-		}
-		h.model.Items = items
+		h.model.Items = h.plan.submissionItems(ev.Branches)
 		// Verbose mode retains the traditional solo plan line; default mode is
 		// self-contained and keeps the branch name in its progress row.
 		h.model.Solo = h.plan.verbose && h.plan.solo
@@ -798,12 +759,7 @@ func (h *InteractiveSubmitHandler) OnEvent(e submit.Event) {
 			return
 		}
 
-		h.runner.Send(submitComponent.ProgressUpdateMsg{
-			BranchName: ev.BranchName,
-			Status:     submitComponent.Status(ev.Status),
-			URL:        ev.URL,
-			Err:        ev.Error,
-		})
+		h.runner.Send(progressUpdate(ev))
 
 	case submit.BranchWarningEvent:
 		// The runner quiets console output while the TUI runs, so warnings must

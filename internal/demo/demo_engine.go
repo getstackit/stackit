@@ -38,7 +38,7 @@ func NewDemoEngine(ctx context.Context) (engine.Engine, github.GitCommandRunner,
 func newDemoEngineWithRunner(ctx context.Context, runner git.Runner) (engine.Engine, error) {
 	return engine.NewEngine(ctx, engine.Options{
 		RepoRoot: "/demo",
-		Trunk:    GetDemoTrunk(),
+		Trunk:    demoTrunkBranch,
 		Git:      runner,
 	})
 }

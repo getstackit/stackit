@@ -86,11 +86,11 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	branch := eng.GetBranch(currentBranch)
 	prInfo, _ := branch.PrInfo()
 
-	if prInfo != nil && prInfo.Number() != nil {
+	if prInfo != nil && prInfo.Number != nil {
 		if !opts.Force {
-			return fmt.Errorf("branch %s is associated with PR #%d. Renaming it will remove this association. Use --force to proceed", currentBranch, *prInfo.Number())
+			return fmt.Errorf("branch %s is associated with PR #%d. Renaming it will remove this association. Use --force to proceed", currentBranch, *prInfo.Number)
 		}
-		out.Info("Removing association with PR #%d as GitHub PR branch names are immutable.", *prInfo.Number())
+		out.Info("Removing association with PR #%d as GitHub PR branch names are immutable.", *prInfo.Number)
 		if err := eng.UpsertPrInfo(ctx, branch, nil); err != nil {
 			return fmt.Errorf("failed to update metadata: %w", err)
 		}

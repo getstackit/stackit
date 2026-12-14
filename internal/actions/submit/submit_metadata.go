@@ -66,28 +66,23 @@ func GetReviewersWithPrompt(prompter handler.TextInputPrompter, reviewersFlag st
 	return reviewers, teamReviewers, nil
 }
 
-func preparePRMetadata(ctx context.Context, deps Deps, branch engine.Branch, opts MetadataOptions, current map[git.PRNumber]github.PRContent, scope engine.Scope) (*PRMetadata, error) {
+func preparePRMetadata(ctx context.Context, deps Deps, branch engine.Branch, opts Options, current map[git.PRNumber]github.PRContent, scope engine.Scope) (*PRMetadata, error) {
 	prInfo, _ := branch.PrInfo()
 
-	metadata := &PRMetadata{
-		Title:   getStringValue(prInfo, "Title"),
-		Body:    getStringValue(prInfo, "Body"),
-		IsDraft: false,
+	regenerate := opts.regenerate()
+	metadata := &PRMetadata{}
+	if prInfo != nil && !regenerate {
+		metadata.Title, metadata.Body = prInfo.Title, prInfo.Body
 	}
 
-	if opts.Text == PRTextRegenerate {
-		metadata.Title, metadata.Body = "", ""
-	}
-
-	regenerate := opts.Text == PRTextRegenerate
-	shouldEditTitle := opts.EditTitle
-	shouldEditBody := opts.EditBody
+	shouldEditTitle := opts.editTitle()
+	shouldEditBody := opts.editBody()
 
 	// If PR exists and local metadata is missing title or body, fetch from GitHub
-	if !regenerate && prInfo != nil && prInfo.Number() != nil && (metadata.Title == "" || metadata.Body == "") && deps.GitHub() != nil {
-		content, ok := current[*prInfo.Number()]
+	if !regenerate && prInfo != nil && prInfo.Number != nil && (metadata.Title == "" || metadata.Body == "") && deps.GitHub() != nil {
+		content, ok := current[*prInfo.Number]
 		if !ok {
-			currentPR, err := deps.GitHub().GetPullRequest(ctx, *prInfo.Number())
+			currentPR, err := deps.GitHub().GetPullRequest(ctx, *prInfo.Number)
 			if err == nil && currentPR != nil {
 				content = github.PRContent{Title: currentPR.Title, Body: currentPR.Body}
 				ok = true
@@ -139,10 +134,10 @@ func preparePRMetadata(ctx context.Context, deps Deps, branch engine.Branch, opt
 		// For new PRs, use config draft setting or inherit from parent PR
 		metadata.IsDraft = opts.ConfigDraft || isParentPRDraft(branch)
 	default:
-		metadata.IsDraft = prInfo.IsDraft()
+		metadata.IsDraft = prInfo.IsDraft
 	}
 
-	if opts.ReviewersPrompt {
+	if opts.Reviewers == "" && opts.Edit {
 		reviewers, teamReviewers, err := GetReviewersWithPrompt(deps.Prompts, opts.Reviewers)
 		if err != nil {
 			return nil, err
@@ -180,28 +175,12 @@ func preparePRMetadata(ctx context.Context, deps Deps, branch engine.Branch, opt
 // pendingPrInfo builds the PR info to persist for a branch from its prepared
 // metadata, matching what was previously written inline by PreparePRMetadata.
 func pendingPrInfo(branch engine.Branch, metadata *PRMetadata) *engine.PrInfo {
-	return engine.NewPrInfo(engine.PrInfoFields{
-		Title:   metadata.Title,
-		Body:    metadata.Body,
-		IsDraft: metadata.IsDraft,
-	}).WithLockReason(branch.LockReason())
-}
-
-// MetadataOptions contains options for PR metadata collection
-type MetadataOptions struct {
-	Text PRTextSource
-	// EditTitle and EditBody are the resolved per-field prompt decisions.
-	EditTitle       bool
-	EditBody        bool
-	Draft           bool
-	Publish         bool
-	Reviewers       string
-	ReviewersPrompt bool
-	// Config-driven options
-	ConfigDraft     bool     // Default draft mode from config (used for new PRs)
-	ConfigReviewers []string // Default reviewers from config
-	ConfigLabels    []string // Default labels from config
-	ConfigAssignees []string // Default assignees from config
+	return &engine.PrInfo{
+		Title:      metadata.Title,
+		Body:       metadata.Body,
+		IsDraft:    metadata.IsDraft,
+		LockReason: branch.LockReason(),
+	}
 }
 
 // PRMetadata contains PR metadata
@@ -226,24 +205,5 @@ func isParentPRDraft(branch engine.Branch) bool {
 	if err != nil || prInfo == nil {
 		return false
 	}
-	return prInfo.IsDraft()
-}
-
-// Helper to get string value from prInfo
-func getStringValue(prInfo *engine.PrInfo, field string) string {
-	if prInfo == nil {
-		return ""
-	}
-	switch field {
-	case "Title":
-		return prInfo.Title()
-	case "Body":
-		return prInfo.Body()
-	case "Base":
-		return prInfo.Base()
-	case "State":
-		return string(prInfo.State())
-	default:
-		return ""
-	}
+	return prInfo.IsDraft
 }

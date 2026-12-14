@@ -39,11 +39,7 @@ Examples:
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return common.Run(cmd, func(ctx *app.Context) error {
-				// Create runner (manages terminal state) and handler (processes events)
-				runner, handler := NewUndoUI(ctx.Output, ctx.Logger)
-				if runner != nil {
-					defer runner.Cleanup()
-				}
+				handler := NewUndoUI(ctx.Output)
 
 				// Run undo action
 				return undo.Action(ctx.Context, undo.Deps{

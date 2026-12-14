@@ -55,11 +55,7 @@ If no --onto is specified, opens an interactive selector to choose the target.`,
 
 				ontoBranch := onto
 
-				// Create runner and handler
-				runner, handler := NewMoveUI(ctx.Output, ctx.Engine, ctx.Interactive)
-				if runner != nil {
-					defer runner.Cleanup()
-				}
+				handler := NewMoveUI(ctx.Output, ctx.Engine, ctx.Interactive)
 
 				// Run move action
 				return move.Action(ctx.Context, move.Deps{Engine: ctx.Engine, MutationDeps: actiondeps.Mutation(ctx)}, move.Options{

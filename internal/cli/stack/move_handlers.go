@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/getstackit/stackit/internal/actions/handler"
 	"github.com/getstackit/stackit/internal/actions/move"
 	"github.com/getstackit/stackit/internal/cli/common"
 	"github.com/getstackit/stackit/internal/engine"
@@ -14,23 +13,17 @@ import (
 	"github.com/getstackit/stackit/internal/tui/style"
 )
 
-// NewMoveUI creates a runner and handler pair for move operations.
-// The runner manages terminal state; the handler processes events.
-// Caller must defer runner.Cleanup() to restore terminal on exit.
-// Currently returns nil runner as there's no TUI component yet.
-func NewMoveUI(out output.Output, eng engine.Engine, interactive bool) (*tui.Runner, move.Handler) {
+// NewMoveUI selects the command handler.
+func NewMoveUI(out output.Output, eng engine.Engine, interactive bool) move.Handler {
 	if interactive {
-		return nil, NewInteractiveMoveHandler(out, eng)
+		return NewInteractiveMoveHandler(out, eng)
 	}
-	return nil, NewSimpleMoveHandler(out)
+	return NewSimpleMoveHandler(out)
 }
 
 // SimpleMoveHandler provides streaming text output for move operations
 type SimpleMoveHandler struct {
 	common.BaseHandler
-	sourceBranch string
-	oldParent    string
-	newParent    string
 }
 
 // NewSimpleMoveHandler creates a new SimpleMoveHandler
@@ -40,20 +33,6 @@ func NewSimpleMoveHandler(out output.Output) *SimpleMoveHandler {
 	}
 }
 
-// Start is called at the beginning of move
-func (h *SimpleMoveHandler) Start(move handler.Reparent) {
-	h.Lock()
-	defer h.Unlock()
-	h.sourceBranch = move.Branch
-	h.oldParent = move.OldParent
-	h.newParent = move.NewParent
-}
-
-// OnStep is called for each step in the move process
-func (h *SimpleMoveHandler) OnStep(_ move.Step, _ handler.StepStatus, _ string) {
-	// Steps are handled silently in simple handler
-}
-
 // OnRename is called when a branch is renamed due to scope change
 func (h *SimpleMoveHandler) OnRename(oldName, newName string) {
 	h.Lock()
@@ -61,11 +40,6 @@ func (h *SimpleMoveHandler) OnRename(oldName, newName string) {
 	h.Output.Info("Renamed branch %s to %s",
 		style.ColorBranchName(oldName),
 		style.ColorCurrentBranch(newName))
-}
-
-// Complete is called when move finishes
-func (h *SimpleMoveHandler) Complete(_ move.Result) {
-	// Output already handled by the action
 }
 
 // PromptRename returns false for simple handler (non-interactive)
@@ -156,37 +130,22 @@ func selectOntoInteractive(ctx context.Context, eng engine.Engine, out output.Ou
 
 	// Create validation function that checks for conflicts when moving to a branch.
 	validator := func(ontoBranch string) (*tui.MoveValidation, error) {
-		validation, commits, rebaseSpecs, err := selection.ValidateOnto(ctx, ontoBranch)
+		validation, rebaseSpecs, err := selection.ValidateOnto(ctx, ontoBranch)
 		if err != nil {
 			return nil, err
 		}
 
+		message := "Move will complete without conflicts"
 		if !validation.Success {
-			return &tui.MoveValidation{
-				Valid:          false,
-				Message:        fmt.Sprintf("Conflicts on %s: %s", validation.FailedBranch, validation.ErrorMessage),
-				Commits:        commits,
-				HasConflicts:   true,
-				ConflictBranch: validation.FailedBranch,
-				ConflictError:  validation.ErrorMessage,
-				RebaseSpecs:    rebaseSpecs,
-			}, nil
+			message = fmt.Sprintf("Conflicts on %s: %s", validation.FailedBranch, validation.ErrorMessage)
 		}
-
-		return &tui.MoveValidation{
-			Valid:       true,
-			Message:     "Move will complete without conflicts",
-			Commits:     commits,
-			RebaseSpecs: rebaseSpecs,
-		}, nil
+		return &tui.MoveValidation{Valid: validation.Success, Message: message, RebaseSpecs: rebaseSpecs}, nil
 	}
 
 	// Use the compact move model with selection + confirmation.
 	config := tui.MoveModelConfig{
 		SourceBranch: sourceBranch,
 		Descendants:  selection.Descendants(),
-		OldParent:    selection.OldParent(),
-		OldParentRev: selection.OldParentRev(),
 		Validator:    validator,
 	}
 

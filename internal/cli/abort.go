@@ -4,13 +4,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/getstackit/stackit/internal/app/actiondeps"
-	"github.com/getstackit/stackit/internal/term"
 
 	"github.com/getstackit/stackit/internal/actions/abort"
 	"github.com/getstackit/stackit/internal/actions/absorb"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
-	"github.com/getstackit/stackit/internal/cli/stack"
 	"github.com/getstackit/stackit/internal/config"
 )
 
@@ -59,10 +57,9 @@ Examples:
 				}
 
 				// Otherwise use the standard abort action
-				handler := stack.NewAbortUI(ctx.Output, term.IsInteractive())
 				return abort.Action(ctx.Context, abortDeps, abort.Options{
 					Force: force,
-				}, handler)
+				}, common.InteractivePrompts(ctx))
 			})
 		},
 	}

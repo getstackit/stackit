@@ -8,6 +8,7 @@ import (
 
 	mergeAction "github.com/getstackit/stackit/internal/actions/merge"
 	"github.com/getstackit/stackit/internal/app"
+	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/github"
 	"github.com/getstackit/stackit/internal/output"
@@ -267,16 +268,13 @@ func TestMergeNextUsesCreateMergePlan(t *testing.T) {
 		branchB := s.Engine.GetBranch("branch-b")
 		branchC := s.Engine.GetBranch("branch-c")
 
-		err := s.Engine.UpsertPrInfo(t.Context(), branchA, testhelpers.NewTestPrInfo(101).
-			WithURL("https://github.com/owner/repo/pull/101"))
+		err := s.Engine.UpsertPrInfo(t.Context(), branchA, &engine.PrInfo{Number: new(git.PRNumber(101)), State: git.PRStateOpen, URL: "https://github.com/owner/repo/pull/101"})
 		require.NoError(t, err)
 
-		err = s.Engine.UpsertPrInfo(t.Context(), branchB, testhelpers.NewTestPrInfo(102).
-			WithURL("https://github.com/owner/repo/pull/102"))
+		err = s.Engine.UpsertPrInfo(t.Context(), branchB, &engine.PrInfo{Number: new(git.PRNumber(102)), State: git.PRStateOpen, URL: "https://github.com/owner/repo/pull/102"})
 		require.NoError(t, err)
 
-		err = s.Engine.UpsertPrInfo(t.Context(), branchC, testhelpers.NewTestPrInfo(103).
-			WithURL("https://github.com/owner/repo/pull/103"))
+		err = s.Engine.UpsertPrInfo(t.Context(), branchC, &engine.PrInfo{Number: new(git.PRNumber(103)), State: git.PRStateOpen, URL: "https://github.com/owner/repo/pull/103"})
 		require.NoError(t, err)
 
 		// Switch to branch-c (top of stack)

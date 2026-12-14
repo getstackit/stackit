@@ -127,13 +127,13 @@ func hookEnv(ctx *app.Context, cmd *cobra.Command, phaseKey string) []string {
 				env = append(env, "STACKIT_PARENT="+parent.Name())
 			}
 			if pr, err := cur.PrInfo(); err == nil && pr != nil {
-				if n := pr.Number(); n != nil {
+				if n := pr.Number; n != nil {
 					env = append(env, fmt.Sprintf("STACKIT_PR_NUMBER=%d", *n))
 				}
-				if s := pr.State(); s != "" {
+				if s := pr.State; s != "" {
 					env = append(env, "STACKIT_PR_STATE="+string(s))
 				}
-				env = append(env, fmt.Sprintf("STACKIT_PR_DRAFT=%t", pr.IsDraft()))
+				env = append(env, fmt.Sprintf("STACKIT_PR_DRAFT=%t", pr.IsDraft))
 			}
 		}
 	}

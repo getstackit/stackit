@@ -26,15 +26,12 @@ func navigationDeps(ctx *app.Context) navigation.Deps {
 	}
 }
 
-// NewCheckoutUI creates a runner and handler pair for checkout operations.
-// The runner manages terminal state; the handler processes events.
-// Caller must defer runner.Cleanup() to restore terminal on exit.
-// Currently returns nil runner as interactive selection is handled inline.
-func NewCheckoutUI(appCtx *app.Context) (*tui.Runner, checkout.Handler) {
+// NewCheckoutUI selects the command handler.
+func NewCheckoutUI(appCtx *app.Context) checkout.Handler {
 	if term.IsInteractive() {
-		return nil, &InteractiveCheckoutHandler{app: appCtx}
+		return &InteractiveCheckoutHandler{app: appCtx}
 	}
-	return nil, &SimpleCheckoutHandler{}
+	return &SimpleCheckoutHandler{}
 }
 
 // InteractiveCheckoutHandler provides interactive TUI for TTY environments

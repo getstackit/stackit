@@ -147,7 +147,7 @@ func TestViewKeepsCapturedStateAcrossRebuild(t *testing.T) {
 	root := s.Engine.GetBranch("a")
 	require.NoError(t, s.Engine.SetScope(ctx, root, engine.NewScope("original")))
 	require.NoError(t, s.Engine.SetStackDescription(ctx, root, &git.StackDescription{Title: "first"}))
-	require.NoError(t, s.Engine.UpsertPrInfo(ctx, root, engine.NewPrInfo(engine.PrInfoFields{Number: new(git.PRNumber(42))})))
+	require.NoError(t, s.Engine.UpsertPrInfo(ctx, root, &engine.PrInfo{Number: new(git.PRNumber(42))}))
 	before, err := s.Engine.GetRevision(ctx, root)
 	require.NoError(t, err)
 
@@ -155,7 +155,7 @@ func TestViewKeepsCapturedStateAcrossRebuild(t *testing.T) {
 		s.Checkout("a").CommitChange("changed.txt", "new commit")
 		require.NoError(t, s.Engine.SetScope(ctx, root, engine.NewScope("changed")))
 		require.NoError(t, s.Engine.SetStackDescription(ctx, root, &git.StackDescription{Title: "second"}))
-		require.NoError(t, s.Engine.UpsertPrInfo(ctx, root, engine.NewPrInfo(engine.PrInfoFields{Number: new(git.PRNumber(77))})))
+		require.NoError(t, s.Engine.UpsertPrInfo(ctx, root, &engine.PrInfo{Number: new(git.PRNumber(77))}))
 		require.NoError(t, s.Engine.Rebuild(ctx, "main"))
 	}}
 	view, err := NewViewAssembler(s.Engine, gh, "origin", VisibilityPublic).Build(ctx)

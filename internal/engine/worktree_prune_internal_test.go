@@ -23,7 +23,7 @@ func (g *failingPruneRunner) PruneWorktrees(context.Context) error {
 func TestTemporaryWorktreePruneFailureIsRetried(t *testing.T) {
 	t.Parallel()
 	g := &failingPruneRunner{}
-	e := &engineImpl{git: g, tempWorktreeNeedsPrune: true}
+	e := &engineImpl{engineGit: bindGit(g), tempWorktreeNeedsPrune: true}
 
 	e.maybePruneTempWorktreesLocked(t.Context(), WorktreePruneAuto)
 	e.maybePruneTempWorktreesLocked(t.Context(), WorktreePruneAuto)

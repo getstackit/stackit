@@ -21,7 +21,7 @@ func NewFlattenUI(out output.Output, logger output.Logger) (*tui.Runner, flatten
 		model := flattenComponent.NewModel()
 		runner := tui.NewRunner(model, out, logger)
 		runner.Start()
-		return runner, NewInteractiveFlattenHandler(out, runner, model)
+		return runner, NewInteractiveFlattenHandler(out, runner)
 	}
 	return nil, NewSimpleFlattenHandler(out)
 }
@@ -75,15 +75,13 @@ func (h *SimpleFlattenHandler) PromptConfirmFlatten(_ flatten.Preview) (bool, er
 type InteractiveFlattenHandler struct {
 	SimpleFlattenHandler
 	runner *tui.Runner
-	model  *flattenComponent.Model
 }
 
 // NewInteractiveFlattenHandler creates a new InteractiveFlattenHandler
-func NewInteractiveFlattenHandler(out output.Output, runner *tui.Runner, model *flattenComponent.Model) *InteractiveFlattenHandler {
+func NewInteractiveFlattenHandler(out output.Output, runner *tui.Runner) *InteractiveFlattenHandler {
 	return &InteractiveFlattenHandler{
 		SimpleFlattenHandler: *NewSimpleFlattenHandler(out),
 		runner:               runner,
-		model:                model,
 	}
 }
 

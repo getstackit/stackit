@@ -78,7 +78,7 @@ the --to flag is used to specify a target branch to navigate towards.`,
 							// Try to find the child that leads to toBranch
 							var candidates []string
 							for _, child := range children {
-								upstack := graph.Range(child, engine.StackRange{RecursiveChildren: true})
+								upstack := graph.Upstack(child, engine.ExcludeCurrentBranch)
 								upstackNames := upstack.Names()
 								if child.Name() == toBranch || slices.Contains(upstackNames, toBranch) {
 									candidates = append(candidates, child.Name())

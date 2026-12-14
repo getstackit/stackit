@@ -39,21 +39,17 @@ func NewForeachUI(out output.Output, logger output.Logger, parallel bool) (*tui.
 // SimpleForeachHandler implements foreach.Handler with line-by-line output
 type SimpleForeachHandler struct {
 	common.BaseHandler
-	items         map[string]*foreachBranchItem
+	items         map[string]bool
 	started       bool
 	currentBranch string
 	parallel      bool
-}
-
-type foreachBranchItem struct {
-	name string
 }
 
 // NewSimpleForeachHandler creates a new simple foreach handler
 func NewSimpleForeachHandler(out output.Output, parallel bool) *SimpleForeachHandler {
 	return &SimpleForeachHandler{
 		BaseHandler: common.NewBaseHandler(out),
-		items:       make(map[string]*foreachBranchItem),
+		items:       make(map[string]bool),
 		parallel:    parallel,
 	}
 }
@@ -72,9 +68,7 @@ func (h *SimpleForeachHandler) OnEvent(e foreach.Event) {
 	case foreach.ExecutionStartEvent:
 		h.started = true
 		for _, branch := range ev.Branches {
-			h.items[branch.Name] = &foreachBranchItem{
-				name: branch.Name,
-			}
+			h.items[branch.Name] = true
 		}
 		if h.parallel {
 			h.Output.Print("Executing in parallel: ")
@@ -90,8 +84,7 @@ func (h *SimpleForeachHandler) OnEvent(e foreach.Event) {
 			return
 		}
 
-		item := h.items[ev.BranchName]
-		if item == nil {
+		if !h.items[ev.BranchName] {
 			return
 		}
 

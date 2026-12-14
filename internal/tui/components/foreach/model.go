@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -21,7 +20,6 @@ type Model struct {
 	Items          []Item
 	Renderer       *tree.StackTreeRenderer
 	RootBranch     string
-	spinner        spinner.Model // Use local spinner for custom style
 	Styles         Styles
 	GlobalMessage  string
 	Command        string
@@ -48,14 +46,11 @@ type ProgressCompleteMsg struct{}
 
 // NewModel creates a new foreach model
 func NewModel(items []Item) *Model {
-	s := spinner.New()
-	s.Spinner = spinner.Dot
-	s.Style = DefaultStyles().SpinnerStyle
-
+	styles := DefaultStyles()
 	return &Model{
-		Items:   items,
-		spinner: s,
-		Styles:  DefaultStyles(),
+		Items:     items,
+		BaseModel: core.NewBaseModel(styles.SpinnerStyle),
+		Styles:    styles,
 	}
 }
 
@@ -63,19 +58,11 @@ func NewModel(items []Item) *Model {
 func (m *Model) Init() tea.Cmd {
 	// Signal that the program is ready to receive messages via BaseModel
 	m.SignalReady()
-	return m.spinner.Tick
+	return m.Spinner.Tick
 }
 
 // Update handles messages and updates the model.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// Handle spinner ticks with our custom spinner BEFORE HandleCommonMsg
-	if tickMsg, ok := msg.(spinner.TickMsg); ok {
-		var cmd tea.Cmd
-		m.spinner, cmd = m.spinner.Update(tickMsg)
-		return m, cmd
-	}
-
-	// Handle common messages via BaseModel (key events, window resize)
 	if handled, cmd := m.HandleCommonMsg(msg); handled {
 		return m, cmd
 	}
@@ -106,7 +93,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				break
 			}
 		}
-		return m, m.spinner.Tick
+		return m, m.Spinner.Tick
 
 	case ProgressCompleteMsg:
 		m.MarkDone()
@@ -138,7 +125,7 @@ func (m *Model) View() tea.View {
 			// Update custom label for status
 			switch item.Status {
 			case core.StatusActive:
-				ann.CustomLabel = m.Styles.SpinnerStyle.Render(m.spinner.View() + " running...")
+				ann.CustomLabel = m.Styles.SpinnerStyle.Render(m.Spinner.View() + " running...")
 			case core.StatusDone:
 				ann.CustomLabel = m.Styles.DoneStyle.Render("✓")
 				if item.Output != "" {
@@ -171,7 +158,7 @@ func (m *Model) View() tea.View {
 				icon = m.Styles.DimStyle.Render("○")
 				status = m.Styles.DimStyle.Render("pending")
 			case core.StatusActive:
-				icon = m.spinner.View()
+				icon = m.Spinner.View()
 				status = m.Styles.SpinnerStyle.Render("running...")
 			case core.StatusDone:
 				icon = m.Styles.DoneStyle.Render("✓")

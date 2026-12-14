@@ -14,19 +14,17 @@ import (
 
 // MultiStackPRCreator handles creating the multi-stack PR
 type MultiStackPRCreator struct {
-	deps         Deps
-	worktreeEng  engine.Engine
-	worktreePath engine.WorktreePath
-	prGenerator  *PRContentGenerator
+	deps        Deps
+	worktreeEng engine.Engine
+	prGenerator *PRContentGenerator
 }
 
 // NewMultiStackPRCreator creates a new PR creator for multi-stack merge
-func NewMultiStackPRCreator(deps Deps, worktreeEng engine.Engine, worktreePath engine.WorktreePath) *MultiStackPRCreator {
+func NewMultiStackPRCreator(deps Deps, worktreeEng engine.Engine) *MultiStackPRCreator {
 	return &MultiStackPRCreator{
-		deps:         deps,
-		worktreeEng:  worktreeEng,
-		worktreePath: worktreePath,
-		prGenerator:  NewPRContentGenerator(worktreeEng),
+		deps:        deps,
+		worktreeEng: worktreeEng,
+		prGenerator: NewPRContentGenerator(worktreeEng),
 	}
 }
 

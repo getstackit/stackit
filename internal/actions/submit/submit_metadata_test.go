@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/getstackit/stackit/internal/actions/submit"
+	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
@@ -21,7 +22,7 @@ func TestPreparePRMetadata_DraftStatus(t *testing.T) {
 		s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
 		branchName := featureBranch
 
-		opts := submit.MetadataOptions{
+		opts := submit.Options{
 			Draft: true,
 		}
 
@@ -36,7 +37,7 @@ func TestPreparePRMetadata_DraftStatus(t *testing.T) {
 		s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
 		branchName := featureBranch
 
-		opts := submit.MetadataOptions{
+		opts := submit.Options{
 			Publish: true,
 		}
 
@@ -51,7 +52,7 @@ func TestPreparePRMetadata_DraftStatus(t *testing.T) {
 		s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
 		branchName := featureBranch
 
-		opts := submit.MetadataOptions{
+		opts := submit.Options{
 			// No draft or publish flag - should default to published
 		}
 
@@ -68,13 +69,10 @@ func TestPreparePRMetadata_DraftStatus(t *testing.T) {
 
 		// Create existing PR info with draft status
 		branch := s.Engine.GetBranch(branchName)
-		err := s.Engine.UpsertPrInfo(t.Context(), branch, testhelpers.NewTestPrInfoEmpty().
-			WithTitle("Existing PR").
-			WithBody("PR body").
-			WithIsDraft(true))
+		err := s.Engine.UpsertPrInfo(t.Context(), branch, &engine.PrInfo{Title: "Existing PR", Body: "PR body", IsDraft: true})
 		require.NoError(t, err)
 
-		opts := submit.MetadataOptions{
+		opts := submit.Options{
 			// No draft or publish flag
 		}
 
@@ -85,10 +83,7 @@ func TestPreparePRMetadata_DraftStatus(t *testing.T) {
 
 		// Test with non-draft existing PR
 		branch = s.Engine.GetBranch(branchName)
-		err = s.Engine.UpsertPrInfo(t.Context(), branch, testhelpers.NewTestPrInfoEmpty().
-			WithTitle("Existing PR").
-			WithBody("PR body").
-			WithIsDraft(false))
+		err = s.Engine.UpsertPrInfo(t.Context(), branch, &engine.PrInfo{Title: "Existing PR", Body: "PR body", IsDraft: false})
 		require.NoError(t, err)
 
 		metadata, err = submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), branch, opts, nil)
@@ -103,13 +98,10 @@ func TestPreparePRMetadata_DraftStatus(t *testing.T) {
 
 		// Create existing PR info with non-draft status
 		branch := s.Engine.GetBranch(branchName)
-		err := s.Engine.UpsertPrInfo(t.Context(), branch, testhelpers.NewTestPrInfoEmpty().
-			WithTitle("Existing PR").
-			WithBody("PR body").
-			WithIsDraft(false))
+		err := s.Engine.UpsertPrInfo(t.Context(), branch, &engine.PrInfo{Title: "Existing PR", Body: "PR body", IsDraft: false})
 		require.NoError(t, err)
 
-		opts := submit.MetadataOptions{
+		opts := submit.Options{
 			Draft: true,
 		}
 
@@ -126,13 +118,10 @@ func TestPreparePRMetadata_DraftStatus(t *testing.T) {
 
 		// Create existing PR info with draft status
 		branch := s.Engine.GetBranch(branchName)
-		err := s.Engine.UpsertPrInfo(t.Context(), branch, testhelpers.NewTestPrInfoEmpty().
-			WithTitle("Existing PR").
-			WithBody("PR body").
-			WithIsDraft(true))
+		err := s.Engine.UpsertPrInfo(t.Context(), branch, &engine.PrInfo{Title: "Existing PR", Body: "PR body", IsDraft: true})
 		require.NoError(t, err)
 
-		opts := submit.MetadataOptions{
+		opts := submit.Options{
 			Publish: true,
 		}
 
@@ -157,7 +146,7 @@ func TestPreparePRMetadata_InheritParentDraft(t *testing.T) {
 
 		// Child has no PR yet
 		childBranch := s.Engine.GetBranch("child")
-		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), childBranch, submit.MetadataOptions{}, nil)
+		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), childBranch, submit.Options{}, nil)
 		require.NoError(t, err)
 		require.True(t, metadata.IsDraft, "new PR should inherit draft status from parent PR")
 	})
@@ -172,7 +161,7 @@ func TestPreparePRMetadata_InheritParentDraft(t *testing.T) {
 		require.NoError(t, err)
 
 		childBranch := s.Engine.GetBranch("child")
-		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), childBranch, submit.MetadataOptions{}, nil)
+		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), childBranch, submit.Options{}, nil)
 		require.NoError(t, err)
 		require.False(t, metadata.IsDraft, "new PR should not be draft when parent PR is not draft")
 	})
@@ -187,7 +176,7 @@ func TestPreparePRMetadata_InheritParentDraft(t *testing.T) {
 		require.NoError(t, err)
 
 		childBranch := s.Engine.GetBranch("child")
-		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), childBranch, submit.MetadataOptions{Publish: true}, nil)
+		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), childBranch, submit.Options{Publish: true}, nil)
 		require.NoError(t, err)
 		require.False(t, metadata.IsDraft, "--publish should override parent draft status")
 	})
@@ -198,7 +187,7 @@ func TestPreparePRMetadata_InheritParentDraft(t *testing.T) {
 
 		// Parent has no PR info at all
 		childBranch := s.Engine.GetBranch("child")
-		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), childBranch, submit.MetadataOptions{}, nil)
+		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), childBranch, submit.Options{}, nil)
 		require.NoError(t, err)
 		require.False(t, metadata.IsDraft, "child should not be draft when parent has no PR")
 	})
@@ -213,7 +202,7 @@ func TestPreparePRMetadata_InheritParentDraft(t *testing.T) {
 		require.NoError(t, err)
 
 		childBranch := s.Engine.GetBranch("child")
-		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), childBranch, submit.MetadataOptions{ConfigDraft: true}, nil)
+		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), childBranch, submit.Options{ConfigDraft: true}, nil)
 		require.NoError(t, err)
 		require.True(t, metadata.IsDraft, "ConfigDraft should make PR draft even when parent is not draft")
 	})
@@ -224,7 +213,7 @@ func TestPreparePRMetadata_InheritParentDraft(t *testing.T) {
 
 		// Branch parented to trunk — no parent PR possible
 		branch := s.Engine.GetBranch("solo")
-		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), branch, submit.MetadataOptions{}, nil)
+		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), branch, submit.Options{}, nil)
 		require.NoError(t, err)
 		require.False(t, metadata.IsDraft, "trunk-parented branch should not be draft without config")
 	})
@@ -245,7 +234,7 @@ func TestPreparePRMetadata_NoEdit(t *testing.T) {
 		err := s.Engine.TrackBranch(t.Context(), branchName, "main")
 		require.NoError(t, err)
 
-		opts := submit.MetadataOptions{}
+		opts := submit.Options{}
 
 		branch := s.Engine.GetBranch(branchName)
 		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), branch, opts, nil)
@@ -270,7 +259,7 @@ func TestPreparePRMetadata_DefaultsFromCommits(t *testing.T) {
 		require.NoError(t, err)
 
 		branch := s.Engine.GetBranch(branchName)
-		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), branch, submit.MetadataOptions{}, nil)
+		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), branch, submit.Options{}, nil)
 		require.NoError(t, err)
 		require.Equal(t, "feat: commit 1", metadata.Title, "title should use the oldest commit subject")
 		require.Equal(t, "- feat: commit 1\n- feat: commit 2", metadata.Body, "body should list all commit subjects")

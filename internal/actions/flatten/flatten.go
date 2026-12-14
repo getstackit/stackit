@@ -264,11 +264,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	seenRestackBranches := make(map[string]bool)
 	for _, move := range filteredPlan.Moves {
 		moveBranch := eng.GetBranch(move.Branch)
-		descendants := graph.Range(moveBranch, engine.StackRange{
-			RecursiveChildren: true,
-			IncludeCurrent:    true,
-			RecursiveParents:  false,
-		})
+		descendants := graph.Upstack(moveBranch, engine.IncludeCurrentBranch)
 		for _, branch := range descendants {
 			name := branch.Name()
 			if seenRestackBranches[name] {
@@ -305,11 +301,7 @@ func collectAllBranchesToRestack(eng engine.BranchLookup, graph *engine.StackGra
 
 	for _, move := range moves {
 		moveBranch := eng.GetBranch(move.Branch)
-		descendants := graph.Range(moveBranch, engine.StackRange{
-			RecursiveChildren: true,
-			IncludeCurrent:    true,
-			RecursiveParents:  false,
-		})
+		descendants := graph.Upstack(moveBranch, engine.IncludeCurrentBranch)
 
 		for _, b := range descendants {
 			name := b.Name()
@@ -396,11 +388,7 @@ func filterPlanExcludingConflicts(plan *flattenPlan, conflicts map[string]string
 	// For each move, check if the branch or any of its descendants would conflict
 	for _, move := range plan.Moves {
 		moveBranch := eng.GetBranch(move.Branch)
-		descendants := graph.Range(moveBranch, engine.StackRange{
-			RecursiveChildren: true,
-			IncludeCurrent:    true,
-			RecursiveParents:  false,
-		})
+		descendants := graph.Upstack(moveBranch, engine.IncludeCurrentBranch)
 
 		for _, desc := range descendants {
 			descName := desc.Name()

@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/getstackit/stackit/internal/term"
-
 	"github.com/spf13/cobra"
 
 	"github.com/getstackit/stackit/internal/actions/submit"
@@ -16,137 +14,75 @@ import (
 	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/output"
+	"github.com/getstackit/stackit/internal/term"
 )
 
 type submitFlags struct {
-	branch               string
-	stack                bool
-	force                bool
-	dryRun               bool
-	confirm              bool
-	updateOnly           bool
-	always               bool
-	regenerate           bool
-	restack              bool
-	draft                bool
-	publish              bool
-	edit                 bool
-	editTitle            bool
-	editDescription      bool
-	noEdit               bool
-	noEditTitle          bool
-	noEditDescription    bool
-	reviewers            string
-	teamReviewers        string
-	mergeWhenReady       bool
-	rerequestReview      bool
-	view                 bool
-	web                  bool
-	comment              string
-	targetTrunk          string
-	ignoreOutOfSyncTrunk bool
-	cli                  bool
-	noLabels             bool
-	noAssignees          bool
-	jsonOutput           bool
-	verbose              bool
-	withNativeStack      bool
+	opts        submit.Options
+	stack       bool
+	regenerate  bool
+	cli         bool
+	noLabels    bool
+	noAssignees bool
+	jsonOutput  bool
+	verbose     bool
 }
 
 func addSubmitFlags(cmd *cobra.Command, f *submitFlags) {
-	cmd.Flags().StringVar(&f.branch, "branch", "", "Which branch to run this command from. Defaults to the current branch.")
+	cmd.Flags().StringVar(&f.opts.Branch, "branch", "", "Which branch to run this command from. Defaults to the current branch.")
 	cmd.Flags().BoolVarP(&f.stack, "stack", "s", false, "Submit descendants of the current branch in addition to its ancestors.")
-	cmd.Flags().BoolVarP(&f.force, "force", "f", false, "Force push: overwrites the remote branch with your local branch. Otherwise defaults to --force-with-lease.")
-	cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, "Reports the PRs that would be submitted and terminates. No branches are restacked or pushed and no PRs are opened or updated.")
-	cmd.Flags().BoolVarP(&f.confirm, "confirm", "c", false, "Reports the PRs that would be submitted and asks for confirmation before pushing branches and opening/updating PRs.")
-	cmd.Flags().BoolVarP(&f.updateOnly, "update-only", "u", false, "Only push branches and update PRs for branches that already have PRs open.")
-	cmd.Flags().BoolVar(&f.always, "always", false, "Always push updates, even if the branch has not changed.")
+	cmd.Flags().BoolVarP(&f.opts.Force, "force", "f", false, "Force push: overwrites the remote branch with your local branch. Otherwise defaults to --force-with-lease.")
+	cmd.Flags().BoolVar(&f.opts.DryRun, "dry-run", false, "Reports the PRs that would be submitted and terminates. No branches are restacked or pushed and no PRs are opened or updated.")
+	cmd.Flags().BoolVarP(&f.opts.Confirm, "confirm", "c", false, "Reports the PRs that would be submitted and asks for confirmation before pushing branches and opening/updating PRs.")
+	cmd.Flags().BoolVarP(&f.opts.UpdateOnly, "update-only", "u", false, "Only push branches and update PRs for branches that already have PRs open.")
+	cmd.Flags().BoolVar(&f.opts.Always, "always", false, "Always push updates, even if the branch has not changed.")
 	cmd.Flags().BoolVar(&f.regenerate, "regenerate", false, "Regenerate PR titles and descriptions from commits, overwriting existing text. Asks first when run in a terminal.")
-	cmd.Flags().BoolVar(&f.restack, "restack", false, "Restack branches before submitting.")
-	cmd.Flags().BoolVarP(&f.draft, "draft", "d", false, "If set, all new PRs will be created in draft mode.")
-	cmd.Flags().BoolVarP(&f.publish, "publish", "p", false, "If set, publishes all PRs being submitted.")
-	cmd.Flags().BoolVarP(&f.edit, "edit", "e", false, "Input metadata for all PRs interactively.")
-	cmd.Flags().BoolVar(&f.editTitle, "edit-title", false, "Input the PR title interactively.")
-	cmd.Flags().BoolVar(&f.editDescription, "edit-description", false, "Input the PR description interactively.")
-	cmd.Flags().BoolVarP(&f.noEdit, "no-edit", "n", false, "Don't edit any PR fields inline.")
-	cmd.Flags().BoolVar(&f.noEditTitle, "no-edit-title", false, "Don't prompt for the PR title.")
-	cmd.Flags().BoolVar(&f.noEditDescription, "no-edit-description", false, "Don't prompt for the PR description.")
-	cmd.Flags().StringVar(&f.reviewers, "reviewers", "", "If set without an argument, prompt to manually set reviewers. Alternatively, accepts a comma separated string of reviewers.")
-	cmd.Flags().StringVar(&f.teamReviewers, "team-reviewers", "", "Comma separated list of team slugs.")
-	cmd.Flags().BoolVar(&f.mergeWhenReady, "merge-when-ready", false, "If set, marks all PRs being submitted as merge when ready.")
-	cmd.Flags().BoolVar(&f.rerequestReview, "rerequest-review", false, "Rerequest review from current reviewers.")
-	cmd.Flags().BoolVarP(&f.view, "view", "v", false, "Open the PR in your browser after submitting.")
-	cmd.Flags().BoolVarP(&f.web, "web", "w", false, "Open a web browser to edit PR metadata.")
-	cmd.Flags().StringVar(&f.comment, "comment", "", "Add a comment on the PR with the given message.")
-	cmd.Flags().StringVarP(&f.targetTrunk, "target-trunk", "t", "", "Which trunk to open PRs against on remote.")
-	cmd.Flags().BoolVar(&f.ignoreOutOfSyncTrunk, "ignore-out-of-sync-trunk", false, "Perform the submit operation even if the trunk branch is out of sync with its upstream branch.")
+	cmd.Flags().BoolVar(&f.opts.Restack, "restack", false, "Restack branches before submitting.")
+	cmd.Flags().BoolVarP(&f.opts.Draft, "draft", "d", false, "If set, all new PRs will be created in draft mode.")
+	cmd.Flags().BoolVarP(&f.opts.Publish, "publish", "p", false, "If set, publishes all PRs being submitted.")
+	cmd.Flags().BoolVarP(&f.opts.Edit, "edit", "e", false, "Input metadata for all PRs interactively.")
+	cmd.Flags().BoolVar(&f.opts.EditTitle, "edit-title", false, "Input the PR title interactively.")
+	cmd.Flags().BoolVar(&f.opts.EditDescription, "edit-description", false, "Input the PR description interactively.")
+	cmd.Flags().BoolVarP(&f.opts.NoEdit, "no-edit", "n", false, "Don't edit any PR fields inline.")
+	cmd.Flags().BoolVar(&f.opts.NoEditTitle, "no-edit-title", false, "Don't prompt for the PR title.")
+	cmd.Flags().BoolVar(&f.opts.NoEditDescription, "no-edit-description", false, "Don't prompt for the PR description.")
+	cmd.Flags().StringVar(&f.opts.Reviewers, "reviewers", "", "If set without an argument, prompt to manually set reviewers. Alternatively, accepts a comma separated string of reviewers.")
+	cmd.Flags().StringVar(&f.opts.TeamReviewers, "team-reviewers", "", "Comma separated list of team slugs.")
+	cmd.Flags().BoolVar(&f.opts.MergeWhenReady, "merge-when-ready", false, "If set, marks all PRs being submitted as merge when ready.")
+	cmd.Flags().BoolVar(&f.opts.RerequestReview, "rerequest-review", false, "Rerequest review from current reviewers.")
+	cmd.Flags().BoolVarP(&f.opts.View, "view", "v", false, "Open the PR in your browser after submitting.")
+	cmd.Flags().BoolVarP(&f.opts.Web, "web", "w", false, "Open a web browser to edit PR metadata.")
+	cmd.Flags().StringVar(&f.opts.Comment, "comment", "", "Add a comment on the PR with the given message.")
+	cmd.Flags().StringVarP(&f.opts.TargetTrunk, "target-trunk", "t", "", "Which trunk to open PRs against on remote.")
+	cmd.Flags().BoolVar(&f.opts.IgnoreOutOfSyncTrunk, "ignore-out-of-sync-trunk", false, "Perform the submit operation even if the trunk branch is out of sync with its upstream branch.")
 	cmd.Flags().BoolVar(&f.cli, "cli", false, "Edit PR metadata via the CLI instead of on web.")
 	cmd.Flags().BoolVar(&f.noLabels, "no-labels", false, "Don't apply default labels from config.")
 	cmd.Flags().BoolVar(&f.noAssignees, "no-assignees", false, "Don't apply default assignees from config.")
 	cmd.Flags().BoolVar(&f.jsonOutput, "json", false, "Output the plan and per-branch results as JSON.")
 	cmd.Flags().BoolVar(&f.verbose, "verbose", false, "Show the full branch-by-branch submission plan and results.")
-	cmd.Flags().BoolVar(&f.withNativeStack, "with-native-stack", false, "Sync native GitHub Stack metadata once (or enable github.stack for eligible submits).")
+	cmd.Flags().BoolVar(&f.opts.CreateGitHubStack, "with-native-stack", false, "Sync native GitHub Stack metadata once (or enable github.stack for eligible submits).")
 }
 
 func executeSubmit(cmd *cobra.Command, f *submitFlags) error {
 	return common.Run(cmd, func(ctx *app.Context) error {
-		// Get config values
 		cfg, _ := config.LoadConfig(ctx.RepoRoot)
-		submitFooter := cfg.SubmitFooter()
-
-		// Run submit action
-		stackRange := engine.StackRangeDownstack(engine.IncludeCurrentBranch)
+		opts := f.opts
+		opts.StackRange = engine.StackRangeDownstack(engine.IncludeCurrentBranch)
 		if f.stack {
-			stackRange = engine.StackRangeFull()
+			opts.StackRange = engine.StackRangeFull()
 		}
-		// Get config labels/assignees, respecting --no-labels and --no-assignees flags
-		var configLabels []string
-		var configAssignees []string
+		opts.Confirm = opts.Confirm || regenerateNeedsConfirm(f, term.IsInteractive())
+		opts.Text = prTextSource(f.regenerate)
+		opts.SubmitFooter = cfg.SubmitFooter()
+		opts.ConfigDraft = cfg.SubmitDraft()
+		opts.ConfigGitHubStack = cfg.GitHubStack()
+		opts.ConfigWeb = cfg.SubmitWeb()
+		opts.ConfigReviewers = cfg.SubmitReviewers()
 		if !f.noLabels {
-			configLabels = cfg.SubmitLabels()
+			opts.ConfigLabels = cfg.SubmitLabels()
 		}
 		if !f.noAssignees {
-			configAssignees = cfg.SubmitAssignees()
-		}
-
-		opts := submit.Options{
-			Branch:               f.branch,
-			StackRange:           stackRange,
-			Force:                f.force,
-			DryRun:               f.dryRun,
-			Confirm:              f.confirm || regenerateNeedsConfirm(f, term.IsInteractive()),
-			UpdateOnly:           f.updateOnly,
-			Always:               f.always,
-			Text:                 prTextSource(f.regenerate),
-			Restack:              f.restack,
-			Draft:                f.draft,
-			Publish:              f.publish,
-			Edit:                 f.edit,
-			EditTitle:            f.editTitle,
-			EditDescription:      f.editDescription,
-			NoEdit:               f.noEdit,
-			NoEditTitle:          f.noEditTitle,
-			NoEditDescription:    f.noEditDescription,
-			Reviewers:            f.reviewers,
-			TeamReviewers:        f.teamReviewers,
-			MergeWhenReady:       f.mergeWhenReady,
-			RerequestReview:      f.rerequestReview,
-			View:                 f.view,
-			Web:                  f.web,
-			Comment:              f.comment,
-			TargetTrunk:          f.targetTrunk,
-			IgnoreOutOfSyncTrunk: f.ignoreOutOfSyncTrunk,
-			SubmitFooter:         submitFooter,
-			NoLabels:             f.noLabels,
-			NoAssignees:          f.noAssignees,
-			CreateGitHubStack:    f.withNativeStack,
-			// Config-driven options
-			ConfigDraft:       cfg.SubmitDraft(),
-			ConfigGitHubStack: cfg.GitHubStack(),
-			ConfigWeb:         cfg.SubmitWeb(),
-			ConfigLabels:      configLabels,
-			ConfigReviewers:   cfg.SubmitReviewers(),
-			ConfigAssignees:   configAssignees,
+			opts.ConfigAssignees = cfg.SubmitAssignees()
 		}
 
 		if f.jsonOutput {
@@ -171,7 +107,7 @@ func executeSubmit(cmd *cobra.Command, f *submitFlags) error {
 		// unconditionally no longer flashes the TUI when there's nothing to do.
 		verbosity := SubmitCompact
 		// Show the affected branches before asking for confirmation.
-		if f.verbose || f.dryRun || opts.Confirm {
+		if f.verbose || f.opts.DryRun || opts.Confirm {
 			verbosity = SubmitVerbose
 		}
 		runCtx, cancel := context.WithCancel(ctx.Context)
@@ -196,7 +132,7 @@ func prTextSource(regenerate bool) submit.PRTextSource {
 // terminal the replacement is shown and confirmed first. Dry runs and JSON
 // write nothing or cannot prompt; --no-interactive opts out.
 func regenerateNeedsConfirm(f *submitFlags, interactive bool) bool {
-	return f.regenerate && interactive && !f.dryRun && !f.jsonOutput
+	return f.regenerate && interactive && !f.opts.DryRun && !f.jsonOutput
 }
 
 // NewSubmitCmd creates the submit command

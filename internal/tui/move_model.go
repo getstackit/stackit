@@ -45,8 +45,6 @@ type MoveResult struct {
 type MoveModelConfig struct {
 	SourceBranch string          // Branch being moved
 	Descendants  []engine.Branch // Descendants that will be restacked
-	OldParent    *engine.Branch  // Current parent branch
-	OldParentRev string          // Current parent revision for rebase specs
 	Validator    MoveValidator   // Validation function for conflict checking
 }
 
@@ -55,19 +53,14 @@ type MoveValidator func(ontoBranch string) (*MoveValidation, error)
 
 // MoveValidation contains the result of validating a move
 type MoveValidation struct {
-	Valid          bool                // Whether the move is valid (no conflicts)
-	Message        string              // Status message
-	Commits        []string            // Commits that will be moved
-	HasConflicts   bool                // Whether conflicts were detected
-	ConflictBranch string              // Branch with conflicts
-	ConflictError  string              // Conflict error message
-	RebaseSpecs    []engine.RebaseSpec // Precomputed rebase specs for this selection
+	Valid       bool                // Whether the move is valid (no conflicts)
+	Message     string              // Status message
+	RebaseSpecs []engine.RebaseSpec // Precomputed rebase specs for this selection
 }
 
 // branchItem represents a selectable branch in the list
 type branchItem struct {
 	name          string
-	display       string   // Rendered display with tree characters (may be multi-line)
 	displayLines  []string // Pre-split display lines (cached to avoid repeated splits in View)
 	cursorLineIdx int      // Which line within display should have the cursor
 	isSource      bool     // Is this the branch being moved?
@@ -79,7 +72,6 @@ type MoveModel struct {
 	// Core state
 	state        moveState
 	sourceBranch string
-	oldParent    string
 
 	// Branch list
 	branches     []branchItem
@@ -91,7 +83,6 @@ type MoveModel struct {
 	validationPending bool
 	validationTag     int // For debouncing
 	validator         MoveValidator
-	rebaseSpecs       []engine.RebaseSpec
 
 	// Keybindings
 	keys moveKeyMap
@@ -142,12 +133,6 @@ func NewMoveModel(ctx context.Context, eng engine.Engine, config MoveModelConfig
 		nonSelectable[d.Name()] = true
 	}
 
-	// Determine old parent name
-	oldParentName := eng.Trunk().Name()
-	if config.OldParent != nil {
-		oldParentName = config.OldParent.Name()
-	}
-
 	// Build the branch list using the tree renderer for proper formatting
 	trunk := eng.Trunk().Name()
 
@@ -180,13 +165,8 @@ func NewMoveModel(ctx context.Context, eng engine.Engine, config MoveModelConfig
 		isSource := rb.Name == config.SourceBranch
 		selectable := !nonSelectable[rb.Name] && !isSource
 
-		// Join all lines for this branch (includes connector lines like ├──┴──┘)
-		// The cursor will be placed on the line at CursorLineIndex
-		display := strings.Join(rb.Lines, "\n")
-
 		branches = append(branches, branchItem{
 			name:          rb.Name,
-			display:       display,
 			displayLines:  rb.Lines, // Cache pre-split lines to avoid repeated splits in View
 			cursorLineIdx: rb.CursorLineIndex,
 			isSource:      isSource,
@@ -231,7 +211,6 @@ func NewMoveModel(ctx context.Context, eng engine.Engine, config MoveModelConfig
 	return &MoveModel{
 		state:        moveStateSelecting,
 		sourceBranch: config.SourceBranch,
-		oldParent:    oldParentName,
 		branches:     branches,
 		cursor:       cursor,
 		scrollOffset: scrollOffset,
@@ -253,13 +232,21 @@ type moveValidationTickMsg struct {
 
 // moveValidationResultMsg is sent when validation completes
 type moveValidationResultMsg struct {
-	branchName string
 	validation *MoveValidation
 	err        error
 }
 
 // Update handles messages and updates state
 func (m *MoveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if result, ok := msg.(moveValidationResultMsg); ok && (m.state == moveStateSelecting || m.state == moveStateConfirming) {
+		m.validationPending = false
+		m.validation = result.validation
+		if result.err != nil {
+			m.validation = &MoveValidation{Message: fmt.Sprintf("Error: %v", result.err)}
+		}
+		return m, nil
+	}
+
 	switch m.state {
 	case moveStateSelecting:
 		return m.updateSelecting(msg)
@@ -288,7 +275,7 @@ func (m *MoveModel) updateSelecting(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.cursor >= 0 && m.cursor < len(m.branches) && m.branches[m.cursor].selectable {
 				m.state = moveStateConfirming
 				m.validationPending = true
-				return m, m.runFullValidation()
+				return m, m.runValidation()
 			}
 
 		case key.Matches(msg, m.keys.Cancel):
@@ -300,23 +287,6 @@ func (m *MoveModel) updateSelecting(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.tag == m.validationTag {
 			return m, m.runValidation()
 		}
-
-	case moveValidationResultMsg:
-		m.validationPending = false
-		if msg.err != nil {
-			m.validation = &MoveValidation{
-				Valid:   false,
-				Message: fmt.Sprintf("Error: %v", msg.err),
-			}
-			m.rebaseSpecs = nil
-		} else {
-			m.validation = msg.validation
-			if msg.validation != nil {
-				m.rebaseSpecs = msg.validation.RebaseSpecs
-			} else {
-				m.rebaseSpecs = nil
-			}
-		}
 	}
 
 	return m, nil
@@ -324,8 +294,7 @@ func (m *MoveModel) updateSelecting(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // updateConfirming handles messages in the confirmation state
 func (m *MoveModel) updateConfirming(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	if msg, ok := msg.(tea.KeyPressMsg); ok {
 		switch {
 		case key.Matches(msg, m.keys.Confirm):
 			if m.validation != nil && m.validation.Valid {
@@ -338,23 +307,6 @@ func (m *MoveModel) updateConfirming(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.keys.Cancel):
 			m.state = moveStateCanceled
 			return m, tea.Quit
-		}
-
-	case moveValidationResultMsg:
-		m.validationPending = false
-		if msg.err != nil {
-			m.validation = &MoveValidation{
-				Valid:   false,
-				Message: fmt.Sprintf("Error: %v", msg.err),
-			}
-			m.rebaseSpecs = nil
-		} else {
-			m.validation = msg.validation
-			if msg.validation != nil {
-				m.rebaseSpecs = msg.validation.RebaseSpecs
-			} else {
-				m.rebaseSpecs = nil
-			}
 		}
 	}
 
@@ -417,16 +369,10 @@ func (m *MoveModel) runValidation() tea.Cmd {
 	return func() tea.Msg {
 		result, err := validator(branchName)
 		return moveValidationResultMsg{
-			branchName: branchName,
 			validation: result,
 			err:        err,
 		}
 	}
-}
-
-// runFullValidation runs validation for confirmation (same as runValidation but clearer intent)
-func (m *MoveModel) runFullValidation() tea.Cmd {
-	return m.runValidation()
 }
 
 // selectedBranch returns the currently selected branch name
@@ -558,9 +504,13 @@ func (m *MoveModel) viewConfirming() string {
 
 // Result returns the result of the move selection
 func (m *MoveModel) Result() MoveResult {
+	var specs []engine.RebaseSpec
+	if m.validation != nil {
+		specs = m.validation.RebaseSpecs
+	}
 	return MoveResult{
 		SelectedParent: m.selectedBranch(),
-		RebaseSpecs:    m.rebaseSpecs,
+		RebaseSpecs:    specs,
 		Canceled:       m.state == moveStateCanceled,
 	}
 }

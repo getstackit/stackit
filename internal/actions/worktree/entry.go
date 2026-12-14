@@ -250,10 +250,7 @@ func inspectWorktreeEntry(ctx context.Context, eng engine.Engine, wt engine.Work
 		children := graph.Children(anchorBranch)
 		entry.RootBranches = append(entry.RootBranches, children...)
 
-		descendants := graph.Range(anchorBranch, engine.StackRange{
-			RecursiveChildren: true,
-			IncludeCurrent:    false,
-		})
+		descendants := graph.Upstack(anchorBranch, engine.ExcludeCurrentBranch)
 		entry.StackSize = len(descendants)
 		entry.Lifecycle.Detach = LifecycleAllowed
 		if len(children) == 0 {
@@ -280,10 +277,7 @@ func inspectWorktreeEntry(ctx context.Context, eng engine.Engine, wt engine.Work
 		entry.StatusMessage = "legacy registration points at a real branch"
 		entry.RootBranches = []string{wt.AnchorBranch}
 
-		descendants := graph.Range(anchorBranch, engine.StackRange{
-			RecursiveChildren: true,
-			IncludeCurrent:    true,
-		})
+		descendants := graph.Upstack(anchorBranch, engine.IncludeCurrentBranch)
 		entry.StackSize = len(descendants)
 
 		if !entry.Lifecycle.Exists() {

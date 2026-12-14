@@ -196,8 +196,8 @@ func TestGetMetadataDiscovery(t *testing.T) {
 		prInfo, err := sh.Engine.GetPrInfo(sh.Engine.GetBranch("feature-y"))
 		require.NoError(t, err)
 		require.NotNil(t, prInfo, "get should record the PR it fetched")
-		require.NotNil(t, prInfo.Number())
-		require.Equal(t, git.PRNumber(77), *prInfo.Number())
+		require.NotNil(t, prInfo.Number)
+		require.Equal(t, git.PRNumber(77), *prInfo.Number)
 	})
 
 	t.Run("falls back to GitHub when ancestor metadata is missing", func(t *testing.T) {

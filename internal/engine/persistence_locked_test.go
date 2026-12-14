@@ -30,7 +30,7 @@ func TestPrInfoLockedPersistence(t *testing.T) {
 
 	// 2. Upsert PR info with lockReason="user"
 	prNumber := git.PRNumber(123)
-	prInfo := engine.NewPrInfo(engine.PrInfoFields{Number: &prNumber, Title: "Title", Body: "Body", State: "OPEN", Base: "main", URL: "http://url"}).WithLockReason(engine.LockReasonUser)
+	prInfo := &engine.PrInfo{Number: &prNumber, Title: "Title", Body: "Body", State: "OPEN", Base: "main", URL: "http://url", LockReason: engine.LockReasonUser}
 	err = eng.UpsertPrInfo(t.Context(), branch, prInfo)
 	require.NoError(t, err)
 
@@ -65,7 +65,7 @@ func TestPrInfoLockedPersistence(t *testing.T) {
 		// Check components of needsUpdate
 		prInfo, _ := branch.PrInfo()
 		parentBranch := eng.Trunk().Name()
-		baseChanged := prInfo.Base() != parentBranch
+		baseChanged := prInfo.Base != parentBranch
 		remoteStatus := eng.ReadBranchRemoteStatuses(t.Context(), engine.BranchesOf(branch)).ForBranch(branch)
 		branchChanged := !remoteStatus.Matches()
 		t.Logf("baseChanged: %v, branchChanged: %v, prInfo.IsLocked: %v, branch.IsLocked: %v", baseChanged, branchChanged, prInfo.IsLocked(), branch.IsLocked())

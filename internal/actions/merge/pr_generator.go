@@ -93,9 +93,9 @@ func (g *PRContentGenerator) collectMultiStackBranches(included []MultiStackInfo
 			branch := g.engine.GetBranch(branchName)
 			mb := pr.MergeBranch{Name: branchName}
 
-			if prInfo, err := branch.PrInfo(); err == nil && prInfo != nil && prInfo.Number() != nil {
-				mb.PRNumber = *prInfo.Number()
-				mb.PRTitle = prInfo.Title()
+			if prInfo, err := branch.PrInfo(); err == nil && prInfo != nil && prInfo.Number != nil {
+				mb.PRNumber = *prInfo.Number
+				mb.PRTitle = prInfo.Title
 			}
 
 			branches = append(branches, mb)
@@ -117,7 +117,7 @@ func (g *PRContentGenerator) convertBranchMergeInfo(branches []BranchMergeInfo) 
 		if branchInfo.PRNumber > 0 {
 			branch := g.engine.GetBranch(branchInfo.BranchName)
 			if prInfo, err := branch.PrInfo(); err == nil && prInfo != nil {
-				mb.PRTitle = prInfo.Title()
+				mb.PRTitle = prInfo.Title
 			}
 		}
 

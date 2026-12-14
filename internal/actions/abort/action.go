@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/getstackit/stackit/internal/actions"
+	"github.com/getstackit/stackit/internal/actions/handler"
 	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/output"
@@ -33,12 +34,7 @@ type Deps struct {
 }
 
 // Action cancels an in-progress operation
-func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error {
-	if handler == nil {
-		handler = &NullHandler{}
-	}
-	defer handler.Cleanup()
-
+func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirmer) error {
 	eng := deps.Engine
 	out := deps.Out
 
@@ -66,7 +62,12 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 
 	// Confirm unless force is used
 	if !opts.Force {
-		confirmed, err := handler.PromptConfirmAbort()
+		if prompt == nil {
+			out.Info("Use --force flag to abort without confirmation in non-interactive mode.")
+			out.Info("Abort canceled.")
+			return nil
+		}
+		confirmed, err := prompt.Confirm("Are you sure you want to abort the current operation? This will roll back the repository to its previous state.", false)
 		if err != nil {
 			return fmt.Errorf("failed to get confirmation: %w", err)
 		}

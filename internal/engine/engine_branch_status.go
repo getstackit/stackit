@@ -535,11 +535,11 @@ func (e *engineImpl) evaluateDeletionStatus(ctx context.Context, branchName stri
 	if meta != nil {
 		prInfo := NewPrInfoFromMeta(meta)
 		if prInfo != nil {
-			if prInfo.State() == git.PRStateClosed {
+			if prInfo.State == git.PRStateClosed {
 				return DeletionStatus{SafeToDelete: true, Reason: "closed on GitHub", Kind: DeletionReasonClosedPR}
 			}
-			if prInfo.State() == git.PRStateMerged {
-				base := prInfo.Base()
+			if prInfo.State == git.PRStateMerged {
+				base := prInfo.Base
 				if base == "" {
 					base = trunkName
 				}
@@ -609,11 +609,6 @@ func (e *engineImpl) evaluateDeletionStatus(ctx context.Context, branchName stri
 	}
 
 	return DeletionStatus{SafeToDelete: false, Reason: "", Kind: DeletionReasonNone}
-}
-
-// GetRemote returns the default remote name
-func (e *engineImpl) GetRemote(ctx context.Context) string {
-	return e.git.GetRemote(ctx)
 }
 
 // MissingRemoteBranches returns the subset of branchNames that no longer have a

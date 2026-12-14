@@ -25,38 +25,22 @@ import (
 	"github.com/getstackit/stackit/internal/tui/style"
 )
 
-// NewSplitUI creates a runner and handler pair for split operations.
-// The runner manages terminal state; the handler processes events.
-// Caller must defer runner.Cleanup() to restore terminal on exit.
-func NewSplitUI(out output.Output, logger output.Logger) (*tui.Runner, split.Handler) {
+// NewSplitUI selects the handler for the current terminal.
+func NewSplitUI(out output.Output) split.Handler {
+	h := &SimpleSplitHandler{BaseHandler: common.NewBaseHandler(out)}
 	if term.IsInteractive() {
-		handler := NewTUISplitHandler(out, logger)
-		return nil, handler
+		return &TUISplitHandler{SimpleSplitHandler: h}
 	}
-	return nil, NewSimpleSplitHandler(out)
+	return h
 }
 
 // SimpleSplitHandler provides streaming text output for split operations
 type SimpleSplitHandler struct {
 	common.BaseHandler
-	branchName  string
-	newBranches []string
 }
 
-// NewSimpleSplitHandler creates a new SimpleSplitHandler
-func NewSimpleSplitHandler(out output.Output) *SimpleSplitHandler {
-	return &SimpleSplitHandler{
-		BaseHandler: common.NewBaseHandler(out),
-	}
-}
-
-// Start is called at the beginning of split
-func (h *SimpleSplitHandler) Start(branchName string, _ split.Style) {
-	h.Lock()
-	defer h.Unlock()
-	h.branchName = branchName
-	h.newBranches = nil
-}
+// Start implements split.Handler.
+func (*SimpleSplitHandler) Start(string, split.Style) {}
 
 // OnStep is called for each step in the split process
 func (h *SimpleSplitHandler) OnStep(_ split.Step, _ handler.StepStatus, _ string) {
@@ -67,7 +51,6 @@ func (h *SimpleSplitHandler) OnStep(_ split.Step, _ handler.StepStatus, _ string
 func (h *SimpleSplitHandler) OnBranchCreated(branchName string) {
 	h.Lock()
 	defer h.Unlock()
-	h.newBranches = append(h.newBranches, branchName)
 	h.Output.Info("Created branch %s", style.ColorBranchName(branchName))
 }
 
@@ -89,30 +72,8 @@ func (h *SimpleSplitHandler) PromptCommitMessageWithContext(ctx split.CommitMess
 }
 
 // TUISplitHandler provides interactive TUI prompts for split operations.
-// It uses a unified model with state machine for type/direction selection,
-// and delegates to full-screen TUI components for hunk selection.
 type TUISplitHandler struct {
 	*SimpleSplitHandler
-	logger output.Logger
-	runner *tui.Runner
-	model  *splitcomp.Model
-}
-
-// NewTUISplitHandler creates a new TUISplitHandler
-func NewTUISplitHandler(out output.Output, logger output.Logger) *TUISplitHandler {
-	return &TUISplitHandler{
-		SimpleSplitHandler: NewSimpleSplitHandler(out),
-		logger:             logger,
-	}
-}
-
-// Cleanup restores terminal state
-func (h *TUISplitHandler) Cleanup() {
-	if h.runner != nil {
-		h.runner.Cleanup()
-		h.runner = nil
-	}
-	h.SimpleSplitHandler.Cleanup()
 }
 
 // IsInteractive returns true as this handler supports interactive prompts
@@ -121,8 +82,7 @@ func (h *TUISplitHandler) IsInteractive() bool {
 }
 
 // PromptSplitType asks the user to choose between available split types.
-// Uses the unified split model's type selection state.
-func (h *TUISplitHandler) PromptSplitType(ctx context.Context, availableTypes []split.TypeChoice) (split.Style, error) {
+func (h *TUISplitHandler) PromptSplitType(_ context.Context, availableTypes []split.TypeChoice) (split.Style, error) {
 	if !term.IsInteractive() {
 		return "", errors.ErrCanceled
 	}
@@ -138,11 +98,7 @@ func (h *TUISplitHandler) PromptSplitType(ctx context.Context, availableTypes []
 		}
 	}
 
-	// Create a model configured for type selection only
-	cfg := splitcomp.Config{
-		AvailableTypes: compTypes,
-	}
-	model := splitcomp.NewModel(ctx, cfg)
+	model := splitcomp.NewModel(compTypes)
 
 	// Run as standalone program (no alt screen to avoid flashing between views)
 	p := tea.NewProgram(model, tea.WithInput(os.Stdin), tea.WithOutput(os.Stdout))
@@ -156,9 +112,6 @@ func (h *TUISplitHandler) PromptSplitType(ctx context.Context, availableTypes []
 		if result.Canceled {
 			return "", errors.ErrCanceled
 		}
-		if result.Error != nil {
-			return "", result.Error
-		}
 		return split.Style(result.Style), nil
 	}
 
@@ -166,7 +119,6 @@ func (h *TUISplitHandler) PromptSplitType(ctx context.Context, availableTypes []
 }
 
 // PromptDirection asks the user where to place the new branch using an interactive tree view.
-// Uses the unified split model's direction selection state.
 func (h *TUISplitHandler) PromptDirection(ctx context.Context, dirCtx split.DirectionContext) (split.Direction, error) {
 	if !term.IsInteractive() {
 		return "", errors.ErrCanceled
@@ -191,16 +143,9 @@ func (h *TUISplitHandler) ShowHunkSummary(diff string) {
 }
 
 // PromptCommitMessage asks the user to enter or edit a commit message.
-// Uses Pause/Resume if a runner is active to release the terminal for the editor.
 func (h *TUISplitHandler) PromptCommitMessage(defaultMsg string) (string, error) {
 	if !term.IsInteractive() {
 		return defaultMsg, nil
-	}
-
-	// Pause TUI if running to release terminal for external editor
-	if h.runner != nil {
-		h.runner.Pause()
-		defer h.runner.Resume()
 	}
 
 	msg, err := editor.Open(defaultMsg, "COMMIT_EDITMSG-*")
@@ -257,12 +202,6 @@ func (h *TUISplitHandler) PromptBranchName(defaultName string, sessionNames []st
 		return defaultName, nil
 	}
 
-	// Pause TUI if running to release terminal for prompt
-	if h.runner != nil {
-		h.runner.Pause()
-		defer h.runner.Resume()
-	}
-
 	branchName, err := tui.PromptTextInput(
 		fmt.Sprintf("Enter branch name (default: %s):", defaultName),
 		defaultName,
@@ -304,12 +243,6 @@ func (h *TUISplitHandler) PromptContinueOrCancel() (bool, error) {
 		return false, nil
 	}
 
-	// Pause TUI if running to release terminal for prompt
-	if h.runner != nil {
-		h.runner.Pause()
-		defer h.runner.Resume()
-	}
-
 	options := []tui.SelectOption{
 		{Label: "Try again", Value: "continue"},
 		{Label: "Cancel split", Value: "cancel"},
@@ -329,12 +262,6 @@ func (h *TUISplitHandler) PromptEditCommitMessage() (bool, error) {
 		return false, nil
 	}
 
-	// Pause TUI if running to release terminal for prompt
-	if h.runner != nil {
-		h.runner.Pause()
-		defer h.runner.Resume()
-	}
-
 	return tui.PromptConfirm("Edit commit message?", true)
 }
 
@@ -345,49 +272,5 @@ func (h *TUISplitHandler) PromptSelectHunks(hunks []git.Hunk) ([]git.Hunk, error
 		return nil, errors.ErrCanceled
 	}
 
-	// Pause any parent TUI to release terminal
-	if h.runner != nil {
-		h.runner.Pause()
-		defer h.runner.Resume()
-	}
-
 	return tui.PromptSelectHunks(hunks)
-}
-
-// StartWizard initializes the unified split model for wizard mode.
-// This is called by the action layer when starting a wizard-based split.
-func (h *TUISplitHandler) StartWizard(ctx context.Context, eng engine.Engine, branch engine.Branch, preselectedStyle split.Style, preselectedDir split.Direction, availableTypes []split.TypeChoice) {
-	// Convert types to component format
-	compTypes := make([]splitcomp.TypeChoice, len(availableTypes))
-	for i, t := range availableTypes {
-		compTypes[i] = splitcomp.TypeChoice{
-			Style:       splitcomp.Style(t.Style),
-			Label:       t.Label,
-			Description: t.Description,
-			Available:   t.Available,
-		}
-	}
-
-	cfg := splitcomp.Config{
-		Engine:               eng,
-		Branch:               branch,
-		PreselectedStyle:     splitcomp.Style(preselectedStyle),
-		PreselectedDirection: splitcomp.Direction(preselectedDir),
-		AvailableTypes:       compTypes,
-	}
-
-	h.model = splitcomp.NewModel(ctx, cfg)
-
-	// Build existing branch names for validation
-	existingNames := make(map[string]bool)
-	for _, b := range eng.AllBranches() {
-		existingNames[b.Name()] = true
-	}
-	h.model.SetExistingBranchNames(existingNames)
-	h.model.SetOriginalBranchName(branch.Name())
-}
-
-// Model returns the underlying split model for testing/inspection
-func (h *TUISplitHandler) Model() *splitcomp.Model {
-	return h.model
 }

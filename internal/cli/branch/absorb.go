@@ -7,6 +7,7 @@ import (
 	"github.com/getstackit/stackit/internal/app/actiondeps"
 
 	"github.com/getstackit/stackit/internal/actions/absorb"
+	"github.com/getstackit/stackit/internal/actions/handler"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
 )
@@ -47,12 +48,10 @@ Use --show-conflict to see the current conflict state and what changes were bein
 					return absorb.ShowConflict(ctx.Context, deps)
 				}
 
-				// Create runner and handler
-				runner, handler := NewAbsorbUI(ctx.Output, ctx.Logger, ctx.Interactive)
-				if runner != nil {
-					defer runner.Cleanup()
+				var confirm handler.Confirmer
+				if ctx.Interactive {
+					confirm = ctx.Prompts()
 				}
-
 				// Run absorb action
 				return absorb.Action(ctx.Context, deps, absorb.Options{
 					All:     all,
@@ -61,7 +60,7 @@ Use --show-conflict to see the current conflict state and what changes were bein
 					Patch:   patch,
 					JSON:    jsonOutput,
 					Restack: absorb.RestackMode(restackMode),
-				}, handler)
+				}, confirm)
 			})
 		},
 	}

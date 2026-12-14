@@ -228,21 +228,6 @@ func (c *ProjectConfig) HasSubmitWeb() bool {
 	return c.Submit.Web != ""
 }
 
-// HasSubmitLabels returns true if default labels are configured
-func (c *ProjectConfig) HasSubmitLabels() bool {
-	return len(c.Submit.Labels) > 0
-}
-
-// HasSubmitReviewers returns true if default reviewers are configured
-func (c *ProjectConfig) HasSubmitReviewers() bool {
-	return len(c.Submit.Reviewers) > 0
-}
-
-// HasSubmitAssignees returns true if default assignees are configured
-func (c *ProjectConfig) HasSubmitAssignees() bool {
-	return len(c.Submit.Assignees) > 0
-}
-
 // HasMergeMethod returns true if a merge method is configured
 func (c *ProjectConfig) HasMergeMethod() bool {
 	return c.Merge.Method != ""

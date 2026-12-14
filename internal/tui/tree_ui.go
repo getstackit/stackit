@@ -101,8 +101,6 @@ type TreeModel struct {
 	// Options
 	altScreen         bool
 	style             string
-	showUntracked     bool
-	exclude           map[string]bool
 	nonSelectable     map[string]bool // Branches visible but cursor skips them
 	header            string          // Custom header text for selection mode
 	skipEnrichment    bool            // Skip background GitHub/git enrichment
@@ -195,8 +193,6 @@ func NewTreeModel(ctx context.Context, eng TreeEngine, ghClient github.Client, o
 		treeKeys:          keys.DefaultTree,
 		selectKeys:        keys.DefaultSelect,
 		style:             opts.Style,
-		showUntracked:     opts.ShowUntracked,
-		exclude:           opts.Exclude,
 		nonSelectable:     opts.NonSelectable,
 		header:            opts.Header,
 		skipEnrichment:    opts.SkipEnrichment,

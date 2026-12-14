@@ -1,16 +1,12 @@
 package github
 
 import (
-	"errors"
-
-	"github.com/getstackit/stackit/internal/xslices"
-
-	"github.com/getstackit/stackit/internal/git"
-
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/internal/xslices"
 )
 
 const pullRequestInfoFields = "number title body state url isDraft baseRefName headRefName"
@@ -85,21 +81,7 @@ func supplementPRInfoByNumberGraphQL(ctx context.Context, runner GitCommandRunne
 			prNumbers = append(prNumbers, number)
 		}
 	}
-	if len(prNumbers) == 0 {
-		return nil
-	}
-
-	query := buildPRNumberQuery(xslices.Unique(prNumbers), pullRequestInfoFields)
-	variables := map[string]any{
-		graphqlVarOwner: repo.Owner,
-		graphqlVarRepo:  repo.Name,
-	}
-	body, err := executeGraphQLQuery(ctx, runner, query, variables)
-	if err != nil {
-		return err
-	}
-
-	byNumber, err := parsePRInfoByNumberResponse(body, prNumbers)
+	byNumber, err := fetchPRsByNumber(ctx, runner, repo, prNumbers, pullRequestInfoFields, parsePRInfoByNumberResponse)
 	if err != nil {
 		return err
 	}
@@ -108,8 +90,8 @@ func supplementPRInfoByNumberGraphQL(ctx context.Context, runner GitCommandRunne
 }
 
 func parsePRInfoByNumberResponse(body []byte, prNumbers []git.PRNumber) (map[git.PRNumber]*PullRequestInfo, error) {
-	return parsePRNumberQueryResponse(body, prNumbers, func(prData map[string]any) (*PullRequestInfo, bool) {
-		return pullRequestInfoFromGraphQLNode(prData), true
+	return parsePRNumberQueryResponse(body, prNumbers, func(node *pullRequestNode) (*PullRequestInfo, bool) {
+		return node.info(), true
 	})
 }
 
@@ -129,49 +111,23 @@ func addPRInfoForKnownBranches(infos map[string]*PullRequestInfo, knownPRNumbers
 // matching the prior per-branch behavior where such branches kept their existing
 // local PR info.
 func parsePRInfoByBranchResponse(body []byte, branches []string) (map[string]*PullRequestInfo, error) {
-	var resp struct {
-		Data   map[string]any `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
+	repo, err := parseRepository(body)
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("failed to parse GraphQL response: %w", err)
-	}
-
-	repository, ok := resp.Data["repository"].(map[string]any)
-	if !ok {
-		// No repository payload at all is a hard failure (bad repo, auth, etc.).
-		// Per-ref nulls do not land here — ref() simply returns null for a
-		// missing branch without producing a top-level error.
-		if len(resp.Errors) > 0 {
-			return nil, fmt.Errorf("graphql error: %s", resp.Errors[0].Message)
-		}
-		return nil, errors.New("invalid GraphQL response format: missing repository")
-	}
-
+	type ref struct{ AssociatedPullRequests connection[*pullRequestNode] }
 	results := make(map[string]*PullRequestInfo, len(branches))
 	for i, name := range branches {
-		alias := fmt.Sprintf("b%d", i)
-		refData, ok := repository[alias].(map[string]any)
-		if !ok {
+		branch := decodeAlias[ref](repo, fmt.Sprintf("b%d", i))
+		if branch == nil {
 			continue
 		}
-		assoc, ok := refData["associatedPullRequests"].(map[string]any)
-		if !ok {
-			continue
-		}
-		nodes, ok := assoc["nodes"].([]any)
-		if !ok || len(nodes) == 0 {
-			continue
-		}
+		nodes := branch.AssociatedPullRequests.Nodes
 		infos := make([]*PullRequestInfo, 0, len(nodes))
-		for _, n := range nodes {
-			node, ok := n.(map[string]any)
-			if !ok {
-				continue
+		for _, node := range nodes {
+			if node != nil {
+				infos = append(infos, node.info())
 			}
-			infos = append(infos, pullRequestInfoFromGraphQLNode(node))
 		}
 		if selected := selectPullRequestInfo(infos); selected != nil {
 			results[name] = selected
@@ -225,35 +181,22 @@ func selectPullRequestInfo(infos []*PullRequestInfo) *PullRequestInfo {
 	return best
 }
 
-// pullRequestInfoFromGraphQLNode converts a single associatedPullRequests node
-// into a PullRequestInfo. State is normalized to upper case to match the REST
-// path (ToPullRequestInfo); the GraphQL PullRequestState enum is already upper
-// case (OPEN/CLOSED/MERGED).
-func pullRequestInfoFromGraphQLNode(node map[string]any) *PullRequestInfo {
-	info := &PullRequestInfo{}
-	if v, ok := node["number"].(float64); ok {
-		info.Number = git.PRNumber(v)
+type pullRequestNode struct {
+	Number                   git.PRNumber
+	Title, Body, State, URL  string
+	IsDraft                  bool
+	BaseRefName, HeadRefName string
+}
+
+func (n *pullRequestNode) info() *PullRequestInfo {
+	return &PullRequestInfo{
+		Number:  n.Number,
+		Title:   n.Title,
+		Body:    n.Body,
+		State:   git.PRState(strings.ToUpper(n.State)),
+		HTMLURL: n.URL,
+		Draft:   n.IsDraft,
+		Base:    n.BaseRefName,
+		Head:    n.HeadRefName,
 	}
-	if v, ok := node["title"].(string); ok {
-		info.Title = v
-	}
-	if v, ok := node["body"].(string); ok {
-		info.Body = v
-	}
-	if v, ok := node["state"].(string); ok {
-		info.State = git.PRState(strings.ToUpper(v))
-	}
-	if v, ok := node["url"].(string); ok {
-		info.HTMLURL = v
-	}
-	if v, ok := node["isDraft"].(bool); ok {
-		info.Draft = v
-	}
-	if v, ok := node["baseRefName"].(string); ok {
-		info.Base = v
-	}
-	if v, ok := node["headRefName"].(string); ok {
-		info.Head = v
-	}
-	return info
 }

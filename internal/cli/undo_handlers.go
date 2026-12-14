@@ -10,15 +10,12 @@ import (
 	"github.com/getstackit/stackit/internal/tui"
 )
 
-// NewUndoUI creates a runner and handler pair for undo operations.
-// The runner manages terminal state; the handler processes events.
-// Caller must defer runner.Cleanup() to restore terminal on exit.
-// Currently returns nil runner as interactive prompts are handled inline.
-func NewUndoUI(out output.Output, _ output.Logger) (*tui.Runner, undo.Handler) {
+// NewUndoUI selects the command handler.
+func NewUndoUI(out output.Output) undo.Handler {
 	if term.IsInteractive() {
-		return nil, NewInteractiveUndoHandler(out)
+		return NewInteractiveUndoHandler(out)
 	}
-	return nil, NewSimpleUndoHandler(out)
+	return NewSimpleUndoHandler(out)
 }
 
 // SimpleUndoHandler provides streaming text output for undo operations

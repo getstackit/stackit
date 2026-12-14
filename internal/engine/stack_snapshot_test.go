@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"slices"
 	"strconv"
 	"testing"
@@ -20,7 +21,7 @@ func TestStackSnapshot(t *testing.T) {
 		{Name: "tip", Parent: "a"},
 		{Name: "z", Parent: "main"},
 		{Name: "main"},
-		{Name: "a", Parent: "main", ExplicitScope: NewScope("scope"), pr: NewPrInfo(PrInfoFields{Number: new(git.PRNumber(42))})},
+		{Name: "a", Parent: "main", ExplicitScope: NewScope("scope"), pr: &PrInfo{Number: new(git.PRNumber(42))}},
 		{Name: "clear", Parent: "tip", ExplicitScope: NewScope("none")},
 		{Name: "orphan", Parent: "missing"},
 	}
@@ -31,8 +32,8 @@ func TestStackSnapshot(t *testing.T) {
 	s.RootBranches()[0] = "changed"
 	b, ok := s.Branch("a")
 	require.True(t, ok)
-	*b.PRInfo().Number() = 0
-	require.Equal(t, git.PRNumber(42), *b.PRInfo().Number())
+	*b.PRInfo().Number = 0
+	require.Equal(t, git.PRNumber(42), *b.PRInfo().Number)
 	require.Equal(t, "tip", s.BranchNames()[0])
 	require.Equal(t, BranchNames{"main", "orphan"}, s.RootBranches())
 	require.Equal(t, BranchNames{"a", "z"}, s.Children("main"))
@@ -96,7 +97,7 @@ func TestSnapshotStackSelectionAndDisplay(t *testing.T) {
 		{Name: "main"},
 		{Name: "other", Parent: "main"},
 		{Name: "anchor", Parent: "main", BranchType: git.BranchTypeWorktreeAnchor, ExplicitScope: NewScope("project")},
-		{Name: "a", Parent: "anchor", pr: NewPrInfo(PrInfoFields{Number: new(git.PRNumber(1))})},
+		{Name: "a", Parent: "anchor", pr: &PrInfo{Number: new(git.PRNumber(1))}},
 		{Name: "tip", Parent: "a"},
 		{Name: "empty", Parent: "main", BranchType: git.BranchTypeWorktreeAnchor},
 	}, SortStrategyAlphabetical)
@@ -132,4 +133,20 @@ func TestSnapshotStackSelectionAndDisplay(t *testing.T) {
 		require.ErrorContains(t, err, "stack root "+name+" not found")
 		require.Nil(t, got)
 	}
+}
+
+func TestPRInfoDetachedFromMetadata(t *testing.T) {
+	t.Parallel()
+	original := &PrInfo{Number: new(git.PRNumber(42)), Title: "Original", BaseSHA: "local", LockReason: LockReasonUser, MergeBranch: "merge"}
+	meta := mergePrInfoIntoMeta(git.NewMeta(), original)
+	*original.Number = 0
+	read := NewPrInfoFromMeta(meta)
+	require.Equal(t, git.PRNumber(42), *read.Number)
+	*read.Number = 1
+	read.Title = "Modified"
+	current := NewPrInfoFromMeta(meta)
+	require.Equal(t, "local", current.BaseSHA)
+	data, err := json.Marshal(current)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"number":42,"title":"Original","lock_reason":"user","merge_branch":"merge","is_draft":false}`, string(data))
 }

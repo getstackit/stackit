@@ -677,7 +677,7 @@ func TestRegenerateNeedsConfirm(t *testing.T) {
 	}{
 		{name: "interactive regenerate confirms", flags: submitFlags{regenerate: true}, interactive: true, want: true},
 		{name: "non-interactive regenerate does not prompt", flags: submitFlags{regenerate: true}, interactive: false, want: false},
-		{name: "dry run writes nothing", flags: submitFlags{regenerate: true, dryRun: true}, interactive: true, want: false},
+		{name: "dry run writes nothing", flags: submitFlags{regenerate: true, opts: submitAction.Options{DryRun: true}}, interactive: true, want: false},
 		{name: "json cannot prompt", flags: submitFlags{regenerate: true, jsonOutput: true}, interactive: true, want: false},
 		{name: "plain submit is unchanged", flags: submitFlags{}, interactive: true, want: false},
 	}

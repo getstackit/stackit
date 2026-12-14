@@ -42,43 +42,9 @@ func (e *engineImpl) worktreeRoot() WorktreePath {
 	return WorktreePath(e.repoRoot)
 }
 
-// AddWorktree adds a new worktree
-func (e *engineImpl) AddWorktree(ctx context.Context, path WorktreePath, branch string, detach git.WorktreeDetachMode) error {
-	return e.git.AddWorktree(ctx, path, branch, detach)
-}
-
-// RemoveWorktree removes a worktree
-func (e *engineImpl) RemoveWorktree(ctx context.Context, path WorktreePath) error {
-	return e.git.RemoveWorktree(ctx, path)
-}
-
-// ForceRemoveWorktree removes a worktree even if it contains uncommitted changes.
-func (e *engineImpl) ForceRemoveWorktree(ctx context.Context, path WorktreePath) error {
-	return e.git.ForceRemoveWorktree(ctx, path)
-}
-
-// WorktreeHasUncommittedChanges reports whether the worktree at worktreePath has
-// staged, unstaged, or untracked changes.
-func (e *engineImpl) WorktreeHasUncommittedChanges(ctx context.Context, worktreePath WorktreePath) (bool, error) {
-	return e.git.WorktreeHasUncommittedChanges(ctx, worktreePath)
-}
-
-// WorktreeHasTrackedChanges reports whether the worktree at worktreePath has
-// staged or unstaged changes to tracked files, ignoring untracked ones. Use this
-// when the question is "would a hard reset destroy something", which untracked
-// files never answer yes to.
-func (e *engineImpl) WorktreeHasTrackedChanges(ctx context.Context, worktreePath WorktreePath) (bool, error) {
-	return e.git.WorktreeHasTrackedChanges(ctx, worktreePath)
-}
-
 // WorktreeRebaseInProgress checks the target worktree's own git directory.
 func (e *engineImpl) WorktreeRebaseInProgress(ctx context.Context, worktreePath WorktreePath) bool {
 	return git.NewRunnerWithPath(worktreePath.String(), nil).IsRebaseInProgress(ctx)
-}
-
-// ListIgnoredFiles returns every ignored, untracked file in a worktree.
-func (e *engineImpl) ListIgnoredFiles(ctx context.Context, worktreePath WorktreePath) ([]string, error) {
-	return e.git.ListIgnoredFiles(ctx, worktreePath)
 }
 
 // PruneWorktrees removes stale worktree entries from .git/worktrees.

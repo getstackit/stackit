@@ -80,14 +80,14 @@ func OpenBranch(deps Deps, branchName string) error {
 	if err != nil {
 		return fmt.Errorf("reading pull request info for %q: %w", branchName, err)
 	}
-	if prInfo == nil || prInfo.URL() == "" {
+	if prInfo == nil || prInfo.URL == "" {
 		return fmt.Errorf("%q has no associated pull request; run 'stackit submit' first", branchName)
 	}
 
-	deps.Out.Info("Opening %s", prInfo.URL())
+	deps.Out.Info("Opening %s", prInfo.URL)
 	// Best-effort: environments without a browser (SSH, headless CI) still get
 	// the URL printed above, mirroring submit's --web behavior.
-	if err := openBrowser(prInfo.URL()); err != nil {
+	if err := openBrowser(prInfo.URL); err != nil {
 		deps.Out.Debug("Failed to open browser: %v", err)
 	}
 	return nil

@@ -157,10 +157,10 @@ func createGitHubStackMetadata(ctx context.Context, deps Deps, branches engine.B
 	pullRequests := make([]git.PRNumber, 0, len(branches))
 	for _, branch := range branches {
 		pr, err := branch.PrInfo()
-		if err != nil || pr == nil || pr.Number() == nil {
+		if err != nil || pr == nil || pr.Number == nil {
 			return nil, nil, "", fmt.Errorf("branch %q has no submitted pull request", branch.Name())
 		}
-		pullRequests = append(pullRequests, *pr.Number())
+		pullRequests = append(pullRequests, *pr.Number)
 	}
 
 	client, err := deps.requireGitHub()

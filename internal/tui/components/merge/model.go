@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
@@ -35,7 +34,6 @@ const (
 
 // StepItem represents a step in the merge process
 type StepItem struct {
-	StepIndex   int
 	Description string
 	Status      StepStatus
 	Error       error
@@ -51,8 +49,7 @@ type Model struct {
 	Groups            []Group
 	Steps             []StepItem
 	CurrentIdx        int
-	spinner           spinner.Model // lowercase for custom style
-	Quitting          bool          // unique to merge, used in View()
+	Quitting          bool // unique to merge, used in View()
 	styles            styles
 	EstimatedDuration time.Duration
 	Summary           string
@@ -95,8 +92,7 @@ type PlanLoadedMsg struct {
 
 // StepStartMsg indicates a step has started
 type StepStartMsg struct {
-	StepIndex   int
-	Description string
+	StepIndex int
 }
 
 // StepCompleteMsg indicates a step has completed
@@ -130,15 +126,11 @@ type CompleteMsg struct {
 func NewModel() *Model {
 	styles := newStyles()
 
-	s := spinner.New()
-	s.Spinner = spinner.Dot
-	s.Style = styles.spinnerStyle
-
 	return &Model{
 		Groups:     []Group{},
 		Steps:      []StepItem{},
 		CurrentIdx: 0,
-		spinner:    s,
+		BaseModel:  core.NewBaseModel(styles.spinnerStyle),
 		styles:     styles,
 	}
 }
@@ -147,31 +139,16 @@ func NewModel() *Model {
 func (m *Model) Init() tea.Cmd {
 	// Signal that the program is ready to receive messages via BaseModel
 	m.SignalReady()
-	return m.spinner.Tick
+	return m.Spinner.Tick
 }
 
 // Update handles message updates for the bubbletea model
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// Handle quit keys first to set Quitting flag (unique to merge component)
-	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
-		if keyMsg.String() == core.KeyCtrlC || keyMsg.String() == core.KeyQuit {
+	if handled, cmd := m.HandleCommonMsg(msg); handled {
+		if _, quit := msg.(tea.KeyPressMsg); quit && !m.Canceling {
 			m.Quitting = true
-			return m, tea.Quit
 		}
-	}
-
-	// Handle spinner ticks with our custom spinner BEFORE HandleCommonMsg
-	if tickMsg, ok := msg.(spinner.TickMsg); ok {
-		var cmd tea.Cmd
-		m.spinner, cmd = m.spinner.Update(tickMsg)
 		return m, cmd
-	}
-
-	// Handle window resize via BaseModel (key events already handled above)
-	if sizeMsg, ok := msg.(tea.WindowSizeMsg); ok {
-		m.Width = sizeMsg.Width
-		m.Height = sizeMsg.Height
-		return m, nil
 	}
 
 	switch msg := msg.(type) {
@@ -180,7 +157,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.Steps = make([]StepItem, len(msg.StepDescriptions))
 		for i, desc := range msg.StepDescriptions {
 			m.Steps[i] = StepItem{
-				StepIndex:   i,
 				Description: desc,
 				Status:      StatusPending,
 			}
@@ -264,7 +240,7 @@ func (m *Model) View() tea.View {
 		if m.Done {
 			b.WriteString(header + m.styles.doneStyle.Render("  Complete"))
 		} else {
-			b.WriteString(header + "  " + m.spinner.View() + " " + m.styles.dimStyle.Render("Initializing..."))
+			b.WriteString(header + "  " + m.Spinner.View() + " " + m.styles.dimStyle.Render("Initializing..."))
 		}
 		b.WriteString("\n")
 		if m.Summary != "" {
@@ -395,7 +371,7 @@ func (m *Model) View() tea.View {
 				line.WriteString(m.styles.errorStyle.Render("→ " + runningGroupInfo.failedStep.Error.Error()))
 			}
 		} else {
-			fmt.Fprintf(&line, "  %s %s ", m.spinner.View(), lipgloss.NewStyle().Bold(true).Render(group.Label))
+			fmt.Fprintf(&line, "  %s %s ", m.Spinner.View(), lipgloss.NewStyle().Bold(true).Render(group.Label))
 
 			if runningGroupInfo.activeStep != nil {
 				if runningGroupInfo.activeStep.Status == StatusWaiting {

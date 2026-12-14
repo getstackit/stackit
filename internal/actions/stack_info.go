@@ -44,11 +44,7 @@ func QueryStackInfo(ctx context.Context, eng engine.Engine) (StackInfoResult, er
 	}
 
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-	stackBranches := graph.Range(*current, engine.StackRange{
-		RecursiveParents:  true,
-		IncludeCurrent:    true,
-		RecursiveChildren: true,
-	})
+	stackBranches := graph.FullStack(*current)
 
 	// Read each per-branch concern the projection needs as its own batched value
 	// map — commits, diff stats, changed-file counts, PR status, and restack
@@ -100,7 +96,7 @@ func QueryStackInfo(ctx context.Context, eng engine.Engine) (StackInfoResult, er
 		if prStatus := prStatuses[name]; prStatus.PRNumber != nil {
 			info.PRNumber = prStatus.PRNumber
 			if prStatus.PRInfo != nil {
-				info.PRURL = prStatus.PRInfo.URL()
+				info.PRURL = prStatus.PRInfo.URL
 			}
 		}
 

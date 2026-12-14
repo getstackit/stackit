@@ -87,9 +87,9 @@ func splitByHunkWithHandler(ctx context.Context, deps Deps, branchToSplit engine
 	splog.Info("Splitting %s into multiple single-commit branches.", output.CurrentBranch(branchToSplit.Name()))
 	branch := eng.GetBranch(branchToSplit.Name())
 	prInfo, _ := branch.PrInfo()
-	if prInfo != nil && prInfo.Number() != nil {
+	if prInfo != nil && prInfo.Number != nil {
 		splog.Info("If any of the new branches keeps the name %s, it will be linked to PR #%d.",
-			output.CurrentBranch(branchToSplit.Name()), *prInfo.Number())
+			output.CurrentBranch(branchToSplit.Name()), *prInfo.Number)
 	}
 	splog.Info("")
 	splog.Info("For each branch you'd like to create:")
@@ -232,11 +232,7 @@ func splitByHunkWithHandler(ctx context.Context, deps Deps, branchToSplit engine
 	}
 
 	// Get upstack branches (children)
-	upstackRng := engine.StackRange{
-		RecursiveParents:  false,
-		IncludeCurrent:    false,
-		RecursiveChildren: true,
-	}
+	upstackRng := engine.StackRangeUpstack(engine.ExcludeCurrentBranch)
 	upstackGraph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
 	upstackBranches := upstackGraph.Range(branchToSplit, upstackRng)
 

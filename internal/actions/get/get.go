@@ -417,7 +417,7 @@ func Action(ctx context.Context, deps Deps, branchOrPR string, opts Options, han
 	targetBranchObj := eng.GetBranch(targetBranch)
 	if !opts.Downstack && targetBranchObj.IsTracked() {
 		graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-		upstack := graph.Range(targetBranchObj, engine.StackRange{RecursiveChildren: true})
+		upstack := graph.Upstack(targetBranchObj, engine.ExcludeCurrentBranch)
 		for _, b := range upstack {
 			targets.appendBranches(b.Name())
 		}
@@ -521,7 +521,7 @@ func Action(ctx context.Context, deps Deps, branchOrPR string, opts Options, han
 				// for this round trip, and without it the branch lands with no
 				// PR metadata at all, so `tree full` renders no GitHub state
 				// until the next sync repeats the same fetch.
-				info := engine.NewPrInfo(engine.PrInfoFields{Number: &prNum, Title: pr.Title, Body: pr.Body, State: pr.State, Base: pr.Base, URL: pr.HTMLURL, IsDraft: pr.Draft})
+				info := actions.PRFromGitHub(pr)
 				mu.Lock()
 				targets.prByBranch[branchName] = &prNum
 				targets.prInfoByBranch[branchName] = info
@@ -910,7 +910,7 @@ func (targets *syncTargets) staleAfterReanchor(ctx context.Context, eng Engine, 
 		// Mark the branch itself first: a branch that failed to track has no
 		// place in the graph, and it is still the one carrying landed commits.
 		mark(r.Branch, hasAnchor)
-		for _, b := range graph.Range(eng.GetBranch(r.Branch), engine.StackRange{RecursiveChildren: true}) {
+		for _, b := range graph.Upstack(eng.GetBranch(r.Branch), engine.ExcludeCurrentBranch) {
 			mark(b.Name(), hasAnchor)
 		}
 	}
@@ -1031,7 +1031,7 @@ func (targets *syncTargets) crawlAncestorsViaGitHub(ctx context.Context, gh gith
 		}
 		prNum := pr.Number
 		targets.prByBranch[current] = &prNum
-		targets.prInfoByBranch[current] = engine.NewPrInfo(engine.PrInfoFields{Number: &prNum, Title: pr.Title, Body: pr.Body, State: pr.State, Base: pr.Base, URL: pr.HTMLURL, IsDraft: pr.Draft})
+		targets.prInfoByBranch[current] = actions.PRFromGitHub(pr)
 
 		base := pr.Base
 		if base == "" || base == trunk {

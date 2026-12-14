@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/getstackit/stackit/internal/actions/merge"
+	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
@@ -39,9 +40,7 @@ func TestExecuteInWorktree(t *testing.T) {
 		// Add PR info to engine
 		prA := git.PRNumber(101)
 		branchA := s.Engine.GetBranch("branch-a")
-		err := s.Engine.UpsertPrInfo(t.Context(), branchA, testhelpers.NewTestPrInfo(prA).
-			WithBase("main").
-			WithURL("https://github.com/owner/repo/pull/101"))
+		err := s.Engine.UpsertPrInfo(t.Context(), branchA, &engine.PrInfo{Number: &prA, State: git.PRStateOpen, Base: "main", URL: "https://github.com/owner/repo/pull/101"})
 		require.NoError(t, err)
 
 		// Create a remote
@@ -115,9 +114,7 @@ func TestExecuteInWorktree(t *testing.T) {
 		// Add PR info to engine
 		prA := git.PRNumber(101)
 		branchA := s.Engine.GetBranch("branch-a")
-		err := s.Engine.UpsertPrInfo(t.Context(), branchA, testhelpers.NewTestPrInfo(prA).
-			WithBase("main").
-			WithURL("https://github.com/owner/repo/pull/101"))
+		err := s.Engine.UpsertPrInfo(t.Context(), branchA, &engine.PrInfo{Number: &prA, State: git.PRStateOpen, Base: "main", URL: "https://github.com/owner/repo/pull/101"})
 		require.NoError(t, err)
 
 		// Create a remote

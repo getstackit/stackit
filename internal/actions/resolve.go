@@ -35,5 +35,5 @@ func PRNumberForBranch(eng engine.BranchReader, branchName string) *git.PRNumber
 	if err != nil || prInfo == nil {
 		return nil
 	}
-	return prInfo.Number()
+	return prInfo.Number
 }

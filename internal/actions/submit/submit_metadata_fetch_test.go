@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/getstackit/stackit/internal/actions/submit"
+	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
@@ -23,10 +24,7 @@ func TestPreparePRMetadata_FetchFromGitHub(t *testing.T) {
 
 		// 1. Setup branch with PR info but EMPTY body in local metadata
 		branch := s.Engine.GetBranch(branchName)
-		err := s.Engine.UpsertPrInfo(t.Context(), branch, testhelpers.NewTestPrInfoEmpty().
-			WithNumber(&prNumber).
-			WithTitle("Existing Title").
-			WithBody("")) // Empty locally
+		err := s.Engine.UpsertPrInfo(t.Context(), branch, &engine.PrInfo{Number: &prNumber, Title: "Existing Title", Body: ""}) // Empty locally
 		require.NoError(t, err)
 
 		// 2. Setup Mock GitHub Client
@@ -45,7 +43,7 @@ func TestPreparePRMetadata_FetchFromGitHub(t *testing.T) {
 		s.Context.GitHubClient = mockClient
 
 		// 3. Prepare metadata without editing
-		opts := submit.MetadataOptions{}
+		opts := submit.Options{}
 
 		metadata, err := submit.PreparePRMetadata(s.Context.Context, submit.DepsFrom(s.Context), branch, opts, nil)
 		require.NoError(t, err)

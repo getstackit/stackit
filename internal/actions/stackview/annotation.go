@@ -105,7 +105,7 @@ func MinimalAnnotation(eng AnnotationReader, branch engine.Branch, worktrees *Wo
 	}
 	if !branch.IsTrunk() {
 		if pr, _ := branch.PrInfo(); pr != nil {
-			ann.PRNumber, ann.PRState, ann.IsDraft = pr.Number(), pr.State(), pr.IsDraft()
+			ann.PRNumber, ann.PRState, ann.IsDraft = pr.Number, pr.State, pr.IsDraft
 		}
 	}
 	worktrees.apply(eng, branch, &ann)
@@ -150,10 +150,10 @@ func BaseAnnotation(ctx context.Context, eng ScopeReader, branch engine.Branch, 
 	}
 
 	if prInfo, _ := branch.PrInfo(); prInfo != nil {
-		ann.PRNumber = prInfo.Number()
-		ann.PRState = prInfo.State()
-		ann.IsDraft = prInfo.IsDraft()
-		ann.PRURL = prInfo.URL()
+		ann.PRNumber = prInfo.Number
+		ann.PRState = prInfo.State
+		ann.IsDraft = prInfo.IsDraft
+		ann.PRURL = prInfo.URL
 	}
 
 	// Commit messages for the detailed view; otherwise the batched count.

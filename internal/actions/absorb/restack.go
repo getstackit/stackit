@@ -44,10 +44,10 @@ func selectRestackBranches(graph *engine.StackGraph, eng engine.Engine, mode Res
 
 	switch mode {
 	case RestackAll:
-		return graph.Range(eng.GetBranch(oldestModifiedBranch), engine.StackRange{RecursiveChildren: true})
+		return graph.Upstack(eng.GetBranch(oldestModifiedBranch), engine.ExcludeCurrentBranch)
 	case RestackCurrent:
 		current := eng.GetBranch(currentBranchName)
-		branches := graph.Range(current, engine.StackRange{RecursiveChildren: true, IncludeCurrent: true})
+		branches := graph.Upstack(current, engine.IncludeCurrentBranch)
 		if oldestModifiedBranch == currentBranchName {
 			filtered := make([]engine.Branch, 0, len(branches))
 			for _, branch := range branches {
@@ -64,7 +64,7 @@ func selectRestackBranches(graph *engine.StackGraph, eng engine.Engine, mode Res
 			return selectRestackBranches(graph, eng, RestackCurrent, currentBranchName, oldestModifiedBranch, currentScope)
 		}
 
-		branches := graph.Range(eng.GetBranch(oldestModifiedBranch), engine.StackRange{RecursiveChildren: true})
+		branches := graph.Upstack(eng.GetBranch(oldestModifiedBranch), engine.ExcludeCurrentBranch)
 		filtered := make([]engine.Branch, 0, len(branches))
 		for _, branch := range branches {
 			if branch.Scope().Equal(currentScope) {

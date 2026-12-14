@@ -35,47 +35,21 @@ This is separate from shell completions. You likely want both:
 `,
 	}
 
-	cmd.AddCommand(newShellZshCmd())
-	cmd.AddCommand(newShellBashCmd())
-	cmd.AddCommand(newShellFishCmd())
-
+	cmd.AddCommand(shellCommand("zsh", shIntegration), shellCommand("bash", shIntegration), shellCommand("fish", fishIntegration))
 	return cmd
 }
 
-func newShellZshCmd() *cobra.Command {
+func shellCommand(name, script string) *cobra.Command {
 	return &cobra.Command{
-		Use:   "zsh",
-		Short: "Output zsh shell integration",
+		Use: name, Short: "Output " + name + " shell integration",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, _ = fmt.Fprint(cmd.OutOrStdout(), zshIntegration)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "# stackit shell integration for %s%s", name, script)
 			return nil
 		},
 	}
 }
 
-func newShellBashCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "bash",
-		Short: "Output bash shell integration",
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, _ = fmt.Fprint(cmd.OutOrStdout(), bashIntegration)
-			return nil
-		},
-	}
-}
-
-func newShellFishCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "fish",
-		Short: "Output fish shell integration",
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, _ = fmt.Fprint(cmd.OutOrStdout(), fishIntegration)
-			return nil
-		},
-	}
-}
-
-const zshIntegration = `# stackit shell integration for zsh
+const shIntegration = `
 # This wraps the stackit command to enable auto-cd into worktrees
 
 __stackit_wrap() {
@@ -119,51 +93,7 @@ stackit() { __stackit_wrap "$@"; }
 st() { __stackit_wrap "$@"; }
 `
 
-const bashIntegration = `# stackit shell integration for bash
-# This wraps the stackit command to enable auto-cd into worktrees
-
-__stackit_wrap() {
-    local exit_code cd_path rerun_line rerun_args directive_file
-
-    # Create temp file for directives (preserves TTY for interactive commands)
-    directive_file=$(mktemp)
-
-    # Run the real stackit command with full TTY access
-    # Set env vars so stackit knows shell integration is available
-    STACKIT_SHELL_INTEGRATION=1 STACKIT_DIRECTIVE_FILE="$directive_file" command stackit "$@"
-    exit_code=$?
-
-    # Read directives from temp file
-    if [[ -f "$directive_file" ]]; then
-        cd_path=$(grep '^__STACKIT_CD__:' "$directive_file" 2>/dev/null | head -1 | cut -d: -f2-)
-        rerun_line=$(grep '^__STACKIT_RERUN__' "$directive_file" 2>/dev/null | head -1)
-        rm -f "$directive_file"
-    fi
-
-    # Change directory if path was found and exists
-    if [[ -n "$cd_path" && -d "$cd_path" ]]; then
-        cd "$cd_path"
-        # Run follow-up command if requested (-q suppresses redundant "already on branch" messages)
-        if [[ -n "$rerun_line" ]]; then
-            rerun_args="${rerun_line#__STACKIT_RERUN__}"
-            rerun_args="${rerun_args#:}"
-            if [[ -n "$rerun_args" ]]; then
-                eval "STACKIT_SHELL_INTEGRATION=1 STACKIT_DIRECTIVE_FILE='' command stackit -q $rerun_args"
-            else
-                STACKIT_SHELL_INTEGRATION=1 STACKIT_DIRECTIVE_FILE="" command stackit -q "$@"
-            fi
-        fi
-    fi
-
-    return $exit_code
-}
-
-# Create wrapper functions for stackit and st
-stackit() { __stackit_wrap "$@"; }
-st() { __stackit_wrap "$@"; }
-`
-
-const fishIntegration = `# stackit shell integration for fish
+const fishIntegration = `
 # This wraps the stackit command to enable auto-cd into worktrees
 
 function __stackit_wrap --description 'stackit wrapper with auto-cd support'

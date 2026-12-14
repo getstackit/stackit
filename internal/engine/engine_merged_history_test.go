@@ -62,7 +62,7 @@ func TestRestackBranch_CapturesMergedHistory(t *testing.T) {
 		// Set PR info on branch1
 		branch1 := s.Engine.GetBranch("branch1")
 		prNum := git.PRNumber(99)
-		prInfo := engine.NewPrInfo(engine.PrInfoFields{Number: &prNum, Title: "Fix bug", Body: "Body", State: prStateMerged, Base: "main", URL: "https://github.com/test/99"})
+		prInfo := &engine.PrInfo{Number: &prNum, Title: "Fix bug", Body: "Body", State: prStateMerged, Base: "main", URL: "https://github.com/test/99"}
 		err := s.Engine.UpsertPrInfo(t.Context(), branch1, prInfo)
 		require.NoError(t, err)
 

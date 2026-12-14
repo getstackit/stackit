@@ -142,11 +142,7 @@ Examples:
 				branchPattern := cfg.GetBranchPattern()
 				hunkSelector := cfg.SplitHunkSelector()
 
-				// Create runner and handler
-				runner, handler := NewSplitUI(ctx.Output, ctx.Logger)
-				if runner != nil {
-					defer runner.Cleanup()
-				}
+				handler := NewSplitUI(ctx.Output)
 
 				// Determine if we should use wizard mode
 				// Use wizard when: no style specified, or style is hunk with no direction

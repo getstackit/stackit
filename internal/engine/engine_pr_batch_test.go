@@ -84,9 +84,9 @@ func TestBatchUpsertPrInfo(t *testing.T) {
 		eng := s.Engine
 
 		updates := map[string]*engine.PrInfo{
-			"P":  testhelpers.NewTestPrInfoWithTitle(101, "PR for P").WithMergeBranch("consolidation"),
-			"C1": testhelpers.NewTestPrInfoWithTitle(102, "PR for C1").WithMergeBranch("consolidation"),
-			"C2": testhelpers.NewTestPrInfoWithTitle(103, "PR for C2").WithMergeBranch("consolidation"),
+			"P":  {Number: new(git.PRNumber(101)), State: git.PRStateOpen, Title: "PR for P", MergeBranch: "consolidation"},
+			"C1": {Number: new(git.PRNumber(102)), State: git.PRStateOpen, Title: "PR for C1", MergeBranch: "consolidation"},
+			"C2": {Number: new(git.PRNumber(103)), State: git.PRStateOpen, Title: "PR for C2", MergeBranch: "consolidation"},
 		}
 
 		require.NoError(t, eng.BatchUpsertPrInfo(t.Context(), updates))
@@ -95,8 +95,8 @@ func TestBatchUpsertPrInfo(t *testing.T) {
 			got, err := eng.GetBranch(name).PrInfo()
 			require.NoError(t, err)
 			require.NotNil(t, got, "branch %s should have PR info", name)
-			require.Equal(t, want.Title(), got.Title(), "branch %s title", name)
-			require.Equal(t, want.MergeBranch(), got.MergeBranch(), "branch %s merge branch", name)
+			require.Equal(t, want.Title, got.Title, "branch %s title", name)
+			require.Equal(t, want.MergeBranch, got.MergeBranch, "branch %s merge branch", name)
 		}
 	})
 
@@ -116,14 +116,15 @@ func TestBatchUpsertPrInfo(t *testing.T) {
 		// Batch upsert only updates MergeBranch; other fields should be preserved
 		prInfo, err := branch.PrInfo()
 		require.NoError(t, err)
+		prInfo.MergeBranch = "my-consolidation"
 		require.NoError(t, eng.BatchUpsertPrInfo(t.Context(), map[string]*engine.PrInfo{
-			"A": prInfo.WithMergeBranch("my-consolidation"),
+			"A": prInfo,
 		}))
 
 		got, err := branch.PrInfo()
 		require.NoError(t, err)
-		require.Equal(t, "original title", got.Title())
-		require.Equal(t, "my-consolidation", got.MergeBranch())
+		require.Equal(t, "original title", got.Title)
+		require.Equal(t, "my-consolidation", got.MergeBranch)
 	})
 
 	t.Run("no-op on empty map", func(t *testing.T) {

@@ -56,7 +56,7 @@ func prepareBranchesForSubmit(ctx context.Context, deps Deps, branches engine.Br
 			continue
 		}
 		info, _ := branch.PrInfo()
-		if info != nil && info.Number() != nil && (info.Title() == "" || info.Body() == "") {
+		if info != nil && info.Number != nil && (info.Title == "" || info.Body == "") {
 			missingContent = append(missingContent, branch.Name())
 		}
 	}
@@ -89,23 +89,8 @@ func prepareBranchesForSubmit(ctx context.Context, deps Deps, branches engine.Br
 		}
 
 		// Prepare metadata
-		metadataOpts := MetadataOptions{
-			Text:            opts.Text,
-			EditTitle:       opts.editTitle(),
-			EditBody:        opts.editBody(),
-			Draft:           opts.Draft,
-			Publish:         opts.Publish,
-			Reviewers:       opts.Reviewers,
-			ReviewersPrompt: opts.Reviewers == "" && opts.Edit,
-			// Config-driven options
-			ConfigDraft:     opts.ConfigDraft,
-			ConfigReviewers: opts.ConfigReviewers,
-			ConfigLabels:    opts.ConfigLabels,
-			ConfigAssignees: opts.ConfigAssignees,
-		}
-
 		facts, _ := topology.Branch(branchName)
-		metadata, err := preparePRMetadata(ctx, deps, branch, metadataOpts, current, facts.Scope)
+		metadata, err := preparePRMetadata(ctx, deps, branch, opts, current, facts.Scope)
 		if err != nil {
 			return nil, fmt.Errorf("failed to prepare metadata for %s: %w", branchName, err)
 		}
@@ -135,7 +120,7 @@ func prepareBranchesForSubmit(ctx context.Context, deps Deps, branches engine.Br
 		}
 		previousBase := ""
 		if action == engine.SubmitActionUpdate && status.PRInfo != nil {
-			previousBase = status.PRInfo.Base()
+			previousBase = status.PRInfo.Base
 		}
 		handler.OnEvent(BranchPlanEvent{
 			Base:         parentBranchName,
@@ -168,7 +153,7 @@ func prepareBranchesForSubmit(ctx context.Context, deps Deps, branches engine.Br
 // effectiveSubmitAction treats a closed or merged PR as a new PR creation. This
 // allows recovery when a PR was closed (e.g., due to deleted base branch).
 func effectiveSubmitAction(status engine.PRSubmissionStatus) (engine.SubmitAction, *git.PRNumber) {
-	if info := status.PRInfo; info != nil && (info.State() == git.PRStateClosed || info.State() == git.PRStateMerged) {
+	if info := status.PRInfo; info != nil && (info.State == git.PRStateClosed || info.State == git.PRStateMerged) {
 		return engine.SubmitActionCreate, nil
 	}
 	return status.Action, status.PRNumber

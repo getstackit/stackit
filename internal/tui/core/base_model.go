@@ -63,6 +63,18 @@ type BaseModel struct {
 	Height    int
 }
 
+// NewBaseModel sets the spinner style without starting the animation.
+func NewBaseModel(style lipgloss.Style) BaseModel {
+	return BaseModel{Spinner: styledSpinner(style)}
+}
+
+func styledSpinner(style lipgloss.Style) spinner.Model {
+	s := spinner.New()
+	s.Spinner = spinner.Dot
+	s.Style = style
+	return s
+}
+
 // SetReadyChan implements ReadySignaler.
 // This is called by the Runner before starting the program.
 func (b *BaseModel) SetReadyChan(ch chan struct{}) {
@@ -115,9 +127,7 @@ func (b *BaseModel) HandleCommonMsg(msg tea.Msg) (bool, tea.Cmd) {
 // InitSpinner initializes the spinner with default settings.
 // Call this from Init() after SignalReady().
 func (b *BaseModel) InitSpinner() tea.Cmd {
-	b.Spinner = spinner.New()
-	b.Spinner.Spinner = spinner.Dot
-	b.Spinner.Style = lipgloss.NewStyle().Foreground(lipgloss.Color("205"))
+	b.Spinner = styledSpinner(lipgloss.NewStyle().Foreground(lipgloss.Color("205")))
 	return b.Spinner.Tick
 }
 

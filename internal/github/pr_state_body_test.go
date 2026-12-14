@@ -11,7 +11,7 @@ import (
 func TestBuildPRStateBodyQuery(t *testing.T) {
 	t.Parallel()
 
-	query := buildPRStateBodyQuery([]git.PRNumber{42, 99})
+	query := buildPRNumberQuery([]git.PRNumber{42, 99}, "state body")
 
 	require.Contains(t, query, "pr_42: pullRequest(number: 42) { state body }")
 	require.Contains(t, query, "pr_99: pullRequest(number: 99) { state body }")

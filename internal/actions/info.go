@@ -128,12 +128,12 @@ func buildBranchInfoResult(ctx context.Context, eng engine.Engine, branchName st
 		prInfo, _ := branch.PrInfo()
 		if prInfo != nil {
 			result.PR = &BranchInfoPR{
-				Number:  prInfo.Number(),
-				Title:   prInfo.Title(),
-				State:   prInfo.State(),
-				IsDraft: prInfo.IsDraft(),
-				URL:     prInfo.URL(),
-				Body:    prInfo.Body(),
+				Number:  prInfo.Number,
+				Title:   prInfo.Title,
+				State:   prInfo.State,
+				IsDraft: prInfo.IsDraft,
+				URL:     prInfo.URL,
+				Body:    prInfo.Body,
 			}
 		}
 	}

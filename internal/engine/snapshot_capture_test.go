@@ -20,7 +20,7 @@ func TestStackSnapshotCapture(t *testing.T) {
 	require.NoError(t, s.Engine.SetScope(ctx, b, engine.NewScope("original")))
 	_, err := s.Engine.SetFrozen(ctx, engine.BranchesOf(b), engine.BranchFrozen)
 	require.NoError(t, err)
-	require.NoError(t, s.Engine.UpsertPrInfo(ctx, b, engine.NewPrInfo(engine.PrInfoFields{Number: new(git.PRNumber(42))})))
+	require.NoError(t, s.Engine.UpsertPrInfo(ctx, b, &engine.PrInfo{Number: new(git.PRNumber(42))}))
 
 	eng := newEngineWithMode(t, s.Scene.Dir, engine.LoadModeBranchesOnly)
 	old := eng.StackSnapshot(ctx, engine.SortStrategySmart)
@@ -44,7 +44,7 @@ func TestStackSnapshotCapture(t *testing.T) {
 	require.True(t, original.Frozen)
 	require.Equal(t, "original", original.ExplicitScope.String())
 	require.NotEmpty(t, original.ParentBranchRevision)
-	require.Equal(t, git.PRNumber(42), *original.PRInfo().Number())
+	require.Equal(t, git.PRNumber(42), *original.PRInfo().Number)
 }
 
 // Pause the first display read after resolving its tips. The watcher must

@@ -31,34 +31,87 @@ type Deps struct {
 	Submit submit.Deps
 }
 
-// Action locks the specified branch and all branches downstack of it
+// Handler supplies interactive prompts and progress for the optional nested submit.
+type Handler interface {
+	PromptSubmitBeforeLock() (bool, error)
+	PromptUnlockDownstack([]string) (bool, error)
+	SubmitHandler() submit.Handler
+}
+
+// Action locks the specified branch and its downstack.
 func Action(ctx context.Context, deps Deps, branchName string, handler Handler) error {
-	if handler == nil {
-		handler = &NullHandler{}
-	}
-	defer handler.Cleanup()
+	return setLock(ctx, deps, branchName, handler, engine.LockReasonUser)
+}
 
-	eng := deps.Engine
-	out := deps.Out
+// Unlock unlocks the specified branch and its upstack.
+func Unlock(ctx context.Context, deps Deps, branchName string, handler Handler) error {
+	return setLock(ctx, deps, branchName, handler, engine.LockReasonNone)
+}
 
+func setLock(ctx context.Context, deps Deps, branchName string, h Handler, reason engine.LockReason) error {
+	eng, out := deps.Engine, deps.Out
 	branch := eng.GetBranch(branchName)
-	if branch.IsTrunk() {
+	if reason.IsLocked() && branch.IsTrunk() {
 		return fmt.Errorf("cannot lock trunk branch %s", branchName)
 	}
-
 	if !branch.IsTracked() {
 		return fmt.Errorf("branch %s is not tracked by stackit", branchName)
 	}
 
-	// Build StackGraph for efficient traversals
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
+	var branches engine.Branches
+	verb, state, done := "lock", "locked", "Locked"
+	if reason.IsLocked() {
+		branches = graph.Downstack(branch, engine.IncludeCurrentBranch)
+		if h != nil {
+			if err := offerSubmit(ctx, deps, branchName, h, branches); err != nil {
+				return err
+			}
+		}
+	} else {
+		verb, state, done = "unlock", "unlocked", "Unlocked"
+		branches = graph.Upstack(branch, engine.IncludeCurrentBranch)
+		if h != nil {
+			locked := graph.Downstack(branch, engine.ExcludeCurrentBranch).WithoutTrunk().Filter(engine.Branch.IsLocked)
+			if len(locked) > 0 {
+				if yes, err := h.PromptUnlockDownstack(locked.Names()); err == nil && yes {
+					branches = branches.Concat(locked)
+				}
+			}
+		}
+	}
 
-	// Get downstack (ancestors including current)
-	branches := graph.Range(branch, engine.StackRange{
-		RecursiveParents: true,
-		IncludeCurrent:   true,
+	changes := branches.WithoutTrunk().Filter(func(b engine.Branch) bool {
+		if b.IsLocked() != reason.IsLocked() {
+			return true
+		}
+		out.Info("Branch %s is already %s.", output.Branch(b.Name(), b.Name() == branchName), state)
+		return false
 	})
+	if len(changes) == 0 {
+		return nil
+	}
+	res, err := eng.SetLocked(ctx, changes, reason)
+	if err != nil {
+		for name, branchErr := range res.Errors {
+			out.Warn("Failed to %s %s: %v", verb, name, branchErr)
+		}
+		return fmt.Errorf("failed to %s branches: %w", verb, err)
+	}
+	for _, name := range res.AffectedBranches {
+		out.Info("%s %s.", done, output.Branch(name, name == branchName))
+	}
 
+	// Locks are shared state. Push metadata and refresh PRs immediately so
+	// collaborators see the change and CI reruns without waiting for sync.
+	if err := deps.PRSync.PushAndSync(ctx, res.AffectedBranches); err != nil {
+		out.Debug("Failed to push metadata changes: %v", err)
+	}
+	return nil
+}
+
+func offerSubmit(ctx context.Context, deps Deps, branchName string, handler Handler, branches engine.Branches) error {
+	eng, out := deps.Engine, deps.Out
 	// Check for unpushed commits
 	unpushedBranches := []string{}
 	remoteCtx, cancelRemote := git.WithRemoteOperationTimeout(ctx)
@@ -66,147 +119,24 @@ func Action(ctx context.Context, deps Deps, branchName string, handler Handler) 
 	cancelRemote()
 	for _, b := range branches.WithoutTrunk() {
 		status := remoteStatuses[b.Name()]
-		if !status.Matches() {
-			if status.Ahead() || status.MissingRemote() || status.Diverged() {
-				unpushedBranches = append(unpushedBranches, b.Name())
-			}
+		if !status.Matches() && (status.Ahead() || status.MissingRemote() || status.Diverged()) {
+			unpushedBranches = append(unpushedBranches, b.Name())
 		}
 	}
 
-	if len(unpushedBranches) > 0 && handler.IsInteractive() {
-		out.Warn("The following branches have unpushed commits:")
-		for _, b := range unpushedBranches {
-			out.Warn("  - %s", b)
-		}
-		confirm, err := handler.PromptSubmitBeforeLock(unpushedBranches)
-		if err == nil && confirm {
-			submitOpts := submit.Options{
-				Branch:     branchName,
-				StackRange: engine.StackRangeDownstack(engine.IncludeCurrentBranch),
-				Confirm:    false,
-			}
-			submitHandler := handler.SubmitHandler()
-			if err := submit.Action(ctx, deps.Submit, submitOpts, submitHandler); err != nil {
-				return fmt.Errorf("failed to submit before locking: %w", err)
-			}
+	if len(unpushedBranches) == 0 {
+		return nil
+	}
+	out.Warn("The following branches have unpushed commits:")
+	for _, b := range unpushedBranches {
+		out.Warn("  - %s", b)
+	}
+	// A canceled submit prompt skips submission and still locks the branches.
+	if confirm, err := handler.PromptSubmitBeforeLock(); err == nil && confirm {
+		opts := submit.Options{Branch: branchName, StackRange: engine.StackRangeDownstack(engine.IncludeCurrentBranch)}
+		if err := submit.Action(ctx, deps.Submit, opts, handler.SubmitHandler()); err != nil {
+			return fmt.Errorf("failed to submit before locking: %w", err)
 		}
 	}
-
-	affectedBranches := []string{}
-	branchesToLock := engine.Branches{}
-	for _, b := range branches.WithoutTrunk() {
-		if b.IsLocked() {
-			out.Info("Branch %s is already locked.", output.Branch(b.Name(), b.Name() == branchName))
-			continue
-		}
-		branchesToLock = branchesToLock.Append(b)
-	}
-
-	if len(branchesToLock) > 0 {
-		res, err := eng.SetLocked(ctx, branchesToLock, engine.LockReasonUser)
-		if err != nil {
-			// Report specific errors if some failed
-			for name, branchErr := range res.Errors {
-				out.Warn("Failed to lock %s: %v", name, branchErr)
-			}
-			return fmt.Errorf("failed to lock branches: %w", err)
-		}
-
-		for _, name := range res.AffectedBranches {
-			out.Info("Locked %s.", output.Branch(name, name == branchName))
-			affectedBranches = append(affectedBranches, name)
-		}
-	}
-
-	// Lock/unlock intentionally sync GitHub PRs immediately instead of using the
-	// mark-and-sync pattern (see .claude/rules/safety-invariants.md, "GitHub Writes
-	// Only During Sync"). A lock is shared state: it must reflect for other
-	// collaborators and re-trigger PR CI right away, not on this user's next sync.
-	// Do not convert this to MarkBranchesForPRBodyUpdate + PushMetadataOnly.
-	if err := deps.PRSync.PushAndSync(ctx, affectedBranches); err != nil {
-		out.Debug("Failed to push metadata changes: %v", err)
-	}
-
-	return nil
-}
-
-// Unlock unlocks the specified branch and all branches upstack of it
-func Unlock(ctx context.Context, deps Deps, branchName string, handler Handler) error {
-	if handler == nil {
-		handler = &NullHandler{}
-	}
-	defer handler.Cleanup()
-
-	eng := deps.Engine
-	out := deps.Out
-
-	branch := eng.GetBranch(branchName)
-	if !branch.IsTracked() {
-		return fmt.Errorf("branch %s is not tracked by stackit", branchName)
-	}
-
-	// Build StackGraph for efficient traversals
-	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-
-	// Get upstack (descendants including current)
-	branches := graph.Range(branch, engine.StackRange{
-		IncludeCurrent:    true,
-		RecursiveChildren: true,
-	})
-
-	// Check if downstack has locked branches and prompt to unlock them if interactive
-	downstack := graph.Range(branch, engine.StackRange{
-		RecursiveParents: true,
-	})
-
-	lockedDownstack := downstack.WithoutTrunk().Filter(func(b engine.Branch) bool {
-		return b.IsLocked()
-	})
-
-	if len(lockedDownstack) > 0 && handler.IsInteractive() {
-		// Collect branch names for the prompt
-		lockedNames := lockedDownstack.Names()
-
-		confirm, err := handler.PromptUnlockDownstack(lockedNames)
-		if err == nil && confirm {
-			branches = branches.Concat(lockedDownstack)
-		}
-	}
-
-	affectedBranches := []string{}
-	branchesToUnlock := engine.Branches{}
-	for _, b := range branches.WithoutTrunk() {
-		if !b.IsLocked() {
-			out.Info("Branch %s is already unlocked.", output.Branch(b.Name(), b.Name() == branchName))
-			continue
-		}
-		branchesToUnlock = branchesToUnlock.Append(b)
-	}
-
-	if len(branchesToUnlock) > 0 {
-		res, err := eng.SetLocked(ctx, branchesToUnlock, engine.LockReasonNone)
-		if err != nil {
-			// Report specific errors if some failed
-			for name, branchErr := range res.Errors {
-				out.Warn("Failed to unlock %s: %v", name, branchErr)
-			}
-			return fmt.Errorf("failed to unlock branches: %w", err)
-		}
-
-		for _, name := range res.AffectedBranches {
-			out.Info("Unlocked %s.", output.Branch(name, name == branchName))
-			affectedBranches = append(affectedBranches, name)
-		}
-	}
-
-	// Lock/unlock intentionally sync GitHub PRs immediately instead of using the
-	// mark-and-sync pattern (see .claude/rules/safety-invariants.md, "GitHub Writes
-	// Only During Sync"). A lock is shared state: it must reflect for other
-	// collaborators and re-trigger PR CI right away, not on this user's next sync.
-	// Do not convert this to MarkBranchesForPRBodyUpdate + PushMetadataOnly.
-	if err := deps.PRSync.PushAndSync(ctx, affectedBranches); err != nil {
-		out.Debug("Failed to push metadata changes: %v", err)
-	}
-
 	return nil
 }

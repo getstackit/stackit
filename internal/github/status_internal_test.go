@@ -1,13 +1,14 @@
 package github
 
 import (
-	"github.com/getstackit/stackit/internal/git"
-
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/git"
 )
 
 func TestParseCheckRollup_DeduplicatesByName(t *testing.T) {
@@ -40,7 +41,7 @@ func TestParseCheckRollup_DeduplicatesByName(t *testing.T) {
 		},
 	}
 
-	status := parseCheckRollup(rollup, "APPROVED", "author")
+	status := statusFromRollup(t, rollup)
 
 	require.NotNil(t, status)
 	require.True(t, status.Passing, "should use the newer successful run, not the older failed one")
@@ -79,7 +80,7 @@ func TestParseCheckRollup_KeepsLatestByFinishedAt(t *testing.T) {
 		},
 	}
 
-	status := parseCheckRollup(rollup, "APPROVED", "author")
+	status := statusFromRollup(t, rollup)
 
 	require.NotNil(t, status)
 	require.True(t, status.Passing, "should use the check that finished last")
@@ -122,7 +123,7 @@ func TestParseCheckRollup_FiltersStackitChecks(t *testing.T) {
 		},
 	}
 
-	status := parseCheckRollup(rollup, "APPROVED", "author")
+	status := statusFromRollup(t, rollup)
 
 	require.NotNil(t, status)
 	require.True(t, status.Passing, "should ignore stackit checks and report passing")
@@ -157,7 +158,7 @@ func TestParseBranchStatus_ExtractsPRState(t *testing.T) {
 				},
 			}
 
-			status := parseBranchStatus(data)
+			status := statusFromBranch(t, data)
 			require.NotNil(t, status)
 			require.Equal(t, tt.expectedState, status.State)
 		})
@@ -171,7 +172,7 @@ func TestParseBranchStatus_NoPRReturnsNil(t *testing.T) {
 		"nodes": []any{},
 	}
 
-	status := parseBranchStatus(data)
+	status := statusFromBranch(t, data)
 	require.Nil(t, status)
 }
 
@@ -206,7 +207,7 @@ func TestParseCheckRollup_MultipleDistinctChecks(t *testing.T) {
 		},
 	}
 
-	status := parseCheckRollup(rollup, "APPROVED", "author")
+	status := statusFromRollup(t, rollup)
 
 	require.NotNil(t, status)
 	require.True(t, status.Passing)
@@ -232,7 +233,7 @@ func TestParseCheckRollup_ChecksSortedByName(t *testing.T) {
 
 	// Map iteration order is random, so repeat to make an unsorted result fail.
 	for range 20 {
-		status := parseCheckRollup(rollup, "APPROVED", "author")
+		status := statusFromRollup(t, rollup)
 		got := make([]string, len(status.Checks))
 		for i, check := range status.Checks {
 			got[i] = check.Name
@@ -280,4 +281,24 @@ func TestParsePRStatusResponse_MapsAliasesByIndex(t *testing.T) {
 	require.NotNil(t, results.Get("feat/a"))
 	require.Equal(t, ReviewDecisionApproved, results.Get("feat/a").ReviewDecision)
 	require.Equal(t, git.PRStateOpen, results.Get("feat/a").State)
+}
+
+func statusFromRollup(t *testing.T, rollup map[string]any) *CheckStatus {
+	t.Helper()
+	data, err := json.Marshal(rollup)
+	require.NoError(t, err)
+	var r checkRollup
+	require.NoError(t, json.Unmarshal(data, &r))
+	status := &CheckStatus{}
+	r.apply(status)
+	return status
+}
+
+func statusFromBranch(t *testing.T, data map[string]any) *CheckStatus {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"data": map[string]any{"repository": map[string]any{"b0": data}}})
+	require.NoError(t, err)
+	result, err := parsePRStatusResponse(body, []string{"branch"})
+	require.NoError(t, err)
+	return result["branch"]
 }

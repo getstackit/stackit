@@ -30,23 +30,9 @@ func refreshPRInfo(ctx context.Context, deps Deps, branches []string) (bool, err
 		var mu sync.Mutex
 		updates := make(map[string]*engine.PrInfo)
 		if err := github.SyncPrInfo(remoteCtx, deps.GHRunner, branches, github.Repo{Owner: repo.Owner, Name: repo.Name}, func(name string, prInfo *github.PullRequestInfo) {
-			branch := eng.GetBranch(name)
-
-			lockReason := engine.LockReasonNone
-			if existing, err := branch.PrInfo(); err == nil && existing != nil {
-				lockReason = existing.LockReason()
-			}
-
+			info := actions.RefreshedPR(eng.GetBranch(name), prInfo)
 			mu.Lock()
-			updates[name] = engine.NewPrInfo(engine.PrInfoFields{
-				Number:  &prInfo.Number,
-				Title:   prInfo.Title,
-				Body:    prInfo.Body,
-				State:   prInfo.State,
-				Base:    prInfo.Base,
-				URL:     prInfo.HTMLURL,
-				IsDraft: prInfo.Draft,
-			}).WithLockReason(lockReason)
+			updates[name] = info
 			mu.Unlock()
 		}); err != nil {
 			// Non-fatal, continue
@@ -166,7 +152,7 @@ func warnMergedOrClosedBranches(branches []string, eng engine.BranchReader, out 
 		if err != nil {
 			continue
 		}
-		if prInfo != nil && (prInfo.State() == git.PRStateMerged || prInfo.State() == git.PRStateClosed) {
+		if prInfo != nil && (prInfo.State == git.PRStateMerged || prInfo.State == git.PRStateClosed) {
 			mergedOrClosedBranches = append(mergedOrClosedBranches, branchName)
 		}
 	}

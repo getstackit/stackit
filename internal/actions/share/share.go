@@ -118,9 +118,9 @@ func shareLeaf(branch engine.Branch, depth int, currentName, marker string) stri
 		prTitle, prURL string
 	)
 	if prInfo, err := branch.PrInfo(); err == nil && prInfo != nil {
-		prNumber = prInfo.Number()
-		prTitle = prInfo.Title()
-		prURL = prInfo.URL()
+		prNumber = prInfo.Number
+		prTitle = prInfo.Title
+		prURL = prInfo.URL
 	}
 
 	indent := strings.Repeat("    ", depth)

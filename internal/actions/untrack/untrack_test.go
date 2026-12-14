@@ -14,7 +14,6 @@ import (
 type testUntrackHandler struct {
 	confirmResult       bool
 	confirmErr          error
-	isInteractive       bool
 	promptConfirmCalled bool
 	lastBranchName      string
 	lastDescendantCount int
@@ -26,10 +25,6 @@ func (h *testUntrackHandler) PromptConfirmUntrackDescendants(branchName string, 
 	h.lastDescendantCount = descendantCount
 	return h.confirmResult, h.confirmErr
 }
-
-func (h *testUntrackHandler) Cleanup() {}
-
-func (h *testUntrackHandler) IsInteractive() bool { return h.isInteractive }
 
 func TestUntrackAction(t *testing.T) {
 	t.Parallel()
@@ -79,14 +74,13 @@ func TestUntrackAction(t *testing.T) {
 		require.True(t, s.Engine.GetBranch("child").IsTracked())
 
 		handler := &testUntrackHandler{
-			isInteractive: true,
 			confirmResult: false, // Would decline if asked
 		}
 
 		err := untrack.Action(t.Context(), deps(s), untrack.Options{
 			BranchName: "feature",
 			Force:      true,
-		}, handler)
+		}, handler.PromptConfirmUntrackDescendants)
 		require.NoError(t, err)
 		require.False(t, handler.promptConfirmCalled) // Force bypasses prompt
 		require.False(t, s.Engine.GetBranch("feature").IsTracked())
@@ -106,13 +100,12 @@ func TestUntrackAction(t *testing.T) {
 			Checkout("feature")
 
 		handler := &testUntrackHandler{
-			isInteractive: true,
 			confirmResult: true, // Confirm untrack
 		}
 
 		err := untrack.Action(t.Context(), deps(s), untrack.Options{
 			BranchName: "feature",
-		}, handler)
+		}, handler.PromptConfirmUntrackDescendants)
 		require.NoError(t, err)
 		require.True(t, handler.promptConfirmCalled)
 		require.Equal(t, "feature", handler.lastBranchName)
@@ -134,13 +127,12 @@ func TestUntrackAction(t *testing.T) {
 			Checkout("feature")
 
 		handler := &testUntrackHandler{
-			isInteractive: true,
 			confirmResult: false, // Decline untrack
 		}
 
 		err := untrack.Action(t.Context(), deps(s), untrack.Options{
 			BranchName: "feature",
-		}, handler)
+		}, handler.PromptConfirmUntrackDescendants)
 		require.NoError(t, err)
 		require.True(t, handler.promptConfirmCalled)
 		// Branches should still be tracked
@@ -160,12 +152,10 @@ func TestUntrackAction(t *testing.T) {
 			TrackBranch("child", "feature").
 			Checkout("feature")
 
-		// nil handler uses NullHandler which returns false (cancel)
 		err := untrack.Action(t.Context(), deps(s), untrack.Options{
 			BranchName: "feature",
 		}, nil)
 		require.NoError(t, err)
-		// Branches should still be tracked because NullHandler cancels
 		require.True(t, s.Engine.GetBranch("feature").IsTracked())
 		require.True(t, s.Engine.GetBranch("child").IsTracked())
 	})
@@ -190,13 +180,12 @@ func TestUntrackAction(t *testing.T) {
 			Checkout("feature")
 
 		handler := &testUntrackHandler{
-			isInteractive: true,
 			confirmResult: true,
 		}
 
 		err := untrack.Action(t.Context(), deps(s), untrack.Options{
 			BranchName: "feature",
-		}, handler)
+		}, handler.PromptConfirmUntrackDescendants)
 		require.NoError(t, err)
 		require.True(t, handler.promptConfirmCalled)
 		require.Equal(t, 3, handler.lastDescendantCount) // child1, child2, grandchild

@@ -1064,10 +1064,10 @@ func TestUpsertPrInfo(t *testing.T) {
 		retrieved, err := branch.PrInfo()
 		require.NoError(t, err)
 		require.NotNil(t, retrieved)
-		require.Equal(t, git.PRNumber(123), *retrieved.Number())
-		require.Equal(t, "Test PR", retrieved.Title())
-		require.Equal(t, "Test body", retrieved.Body())
-		require.False(t, retrieved.IsDraft())
+		require.Equal(t, git.PRNumber(123), *retrieved.Number)
+		require.Equal(t, "Test PR", retrieved.Title)
+		require.Equal(t, "Test body", retrieved.Body)
+		require.False(t, retrieved.IsDraft)
 	})
 
 	t.Run("updates existing PR info", func(t *testing.T) {
@@ -1077,15 +1077,14 @@ func TestUpsertPrInfo(t *testing.T) {
 				"branch1": "main",
 			})
 
-		prInfo := testhelpers.NewTestPrInfoWithTitle(123, "Original Title").
-			WithMergeBranch("stackit-merge-branch")
+		prInfo := &engine.PrInfo{Number: new(git.PRNumber(123)), State: git.PRStateOpen, Title: "Original Title", MergeBranch: "stackit-merge-branch"}
 
 		branch := s.Engine.GetBranch("branch1")
 		err := s.Engine.UpsertPrInfo(t.Context(), branch, prInfo)
 		require.NoError(t, err)
 
 		// Update PR info
-		prInfo = prInfo.WithTitleAndBody("Updated Title", "Updated body")
+		prInfo.Title, prInfo.Body = "Updated Title", "Updated body"
 		err = s.Engine.UpsertPrInfo(t.Context(), branch, prInfo)
 		require.NoError(t, err)
 
@@ -1093,9 +1092,9 @@ func TestUpsertPrInfo(t *testing.T) {
 		retrieved, err := branch.PrInfo()
 		require.NoError(t, err)
 		require.NotNil(t, retrieved)
-		require.Equal(t, "Updated Title", retrieved.Title())
-		require.Equal(t, "Updated body", retrieved.Body())
-		require.Equal(t, "stackit-merge-branch", retrieved.MergeBranch())
+		require.Equal(t, "Updated Title", retrieved.Title)
+		require.Equal(t, "Updated body", retrieved.Body)
+		require.Equal(t, "stackit-merge-branch", retrieved.MergeBranch)
 	})
 }
 

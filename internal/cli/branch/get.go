@@ -48,11 +48,7 @@ Examples:
 					branchOrPR = args[0]
 				}
 
-				// Create runner (manages terminal state) and handler (processes events)
-				runner, handler := NewGetUI(ctx.Output, ctx.Logger)
-				if runner != nil {
-					defer runner.Cleanup()
-				}
+				handler := NewSimpleGetHandler(ctx.Output)
 
 				return get.Action(ctx.Context, getDeps(ctx), branchOrPR, get.Options{
 					Downstack: downstack,

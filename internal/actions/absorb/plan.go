@@ -108,7 +108,7 @@ func buildStackNodes(ctx context.Context, eng engine.Engine, currentBranch strin
 	}
 
 	// Get the path from trunk to current branch
-	branches := graph.Range(current, engine.StackRange{RecursiveParents: true, IncludeCurrent: true})
+	branches := graph.Downstack(current, engine.IncludeCurrentBranch)
 
 	// Also include trunk
 	trunk := eng.Trunk()

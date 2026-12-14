@@ -38,7 +38,7 @@ func TestTraverseUpwardSkipsWorktreeAnchors(t *testing.T) {
 	require.NoError(t, err)
 
 	graph := engine.BuildStackGraph(t.Context(), s.Engine, engine.SortStrategyAlphabetical, nil)
-	target, err := traverseUpward("main", s.Context.Engine, s.Context.Output, graph, &NullHandler{})
+	target, err := traverseUpward("main", s.Context.Engine, s.Context.Output, graph, nil)
 	require.NoError(t, err)
 	require.Equal(t, "feature", target)
 }
@@ -61,7 +61,7 @@ func TestTraverseUpwardSkipsNestedWorktreeAnchors(t *testing.T) {
 	require.NoError(t, err)
 
 	graph := engine.BuildStackGraph(t.Context(), s.Engine, engine.SortStrategyAlphabetical, nil)
-	target, err := traverseUpward("main", s.Context.Engine, s.Context.Output, graph, &NullHandler{})
+	target, err := traverseUpward("main", s.Context.Engine, s.Context.Output, graph, nil)
 	require.NoError(t, err)
 	require.Equal(t, "feature", target)
 }
@@ -80,7 +80,7 @@ func TestTraverseUpwardReturnsCurrentWhenOnlyChildIsAnchorWithNoDescendants(t *t
 	require.NoError(t, err)
 
 	graph := engine.BuildStackGraph(t.Context(), s.Engine, engine.SortStrategyAlphabetical, nil)
-	target, err := traverseUpward("main", s.Context.Engine, s.Context.Output, graph, &NullHandler{})
+	target, err := traverseUpward("main", s.Context.Engine, s.Context.Output, graph, nil)
 	require.NoError(t, err)
 	require.Equal(t, "main", target)
 }
@@ -145,7 +145,7 @@ func TestSwitchBranchActionTopSkipsWorktreeAnchors(t *testing.T) {
 	require.NoError(t, err)
 
 	s.Checkout("main")
-	result, err := SwitchBranchAction(t.Context(), deps(s), DirectionTop, &NullHandler{})
+	result, err := SwitchBranchAction(t.Context(), deps(s), DirectionTop, nil)
 	require.NoError(t, err)
 	// Should successfully target "tip" without erroring on the anchor
 	require.Empty(t, result.WorktreeSwitchPath)
@@ -167,7 +167,7 @@ func TestSwitchBranchActionBottomSkipsWorktreeAnchors(t *testing.T) {
 	require.NoError(t, err)
 
 	s.Checkout("tip")
-	result, err := SwitchBranchAction(t.Context(), deps(s), DirectionBottom, &NullHandler{})
+	result, err := SwitchBranchAction(t.Context(), deps(s), DirectionBottom, nil)
 	require.NoError(t, err)
 	require.Empty(t, result.WorktreeSwitchPath)
 }

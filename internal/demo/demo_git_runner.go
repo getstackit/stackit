@@ -9,17 +9,15 @@ import (
 
 // demoGitRunner implements git.Runner with simulated data for demo mode.
 type demoGitRunner struct {
-	trunk         string
 	currentBranch string
-	branches      []Branch
+	branches      []demoBranch
 }
 
 // NewDemoGitRunner creates a new demo git runner with simulated data.
 func NewDemoGitRunner() git.Runner {
 	return &demoGitRunner{
-		trunk:         demoTrunkBranch,
 		currentBranch: demoTrunkBranch,
-		branches:      demoBranches,
+		branches:      demoBranches(),
 	}
 }
 
@@ -116,7 +114,7 @@ func (d *demoGitRunner) CheckoutBranchForce(_ context.Context, branchName string
 }
 
 func (d *demoGitRunner) CreateAndCheckoutBranch(_ context.Context, branchName string) error {
-	d.branches = append(d.branches, Branch{Name: branchName})
+	d.branches = append(d.branches, demoBranch{Name: branchName})
 	d.currentBranch = branchName
 	return nil
 }
@@ -291,7 +289,7 @@ func (d *demoGitRunner) CreateBranch(_ context.Context, _, _ string) error {
 }
 
 func (d *demoGitRunner) CreateBranchForce(_ context.Context, branchName, _ string) error {
-	d.branches = append(d.branches, Branch{Name: branchName})
+	d.branches = append(d.branches, demoBranch{Name: branchName})
 	return nil
 }
 

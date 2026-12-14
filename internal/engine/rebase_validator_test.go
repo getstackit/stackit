@@ -769,7 +769,7 @@ func TestRestackBranchesWithValidatedPlanRejectsForkInLinearMode(t *testing.T) {
 	// base two children, middle and child.
 	pr := git.PRNumber(42)
 	require.NoError(t, eng.UpsertPrInfo(t.Context(), eng.GetBranch("middle"),
-		engine.NewPrInfo(engine.PrInfoFields{Number: &pr, State: prStateMerged, Base: "base"})))
+		&engine.PrInfo{Number: &pr, State: prStateMerged, Base: "base"}))
 	plan, err := eng.PlanRestack(t.Context(), engine.BranchesOf(child))
 	require.NoError(t, err)
 	require.True(t, plan.Items()["child"].Reparented)

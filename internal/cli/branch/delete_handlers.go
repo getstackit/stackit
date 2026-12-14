@@ -5,19 +5,8 @@ import (
 	"github.com/getstackit/stackit/internal/cli/common"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
-	"github.com/getstackit/stackit/internal/tui"
 	"github.com/getstackit/stackit/internal/tui/style"
 )
-
-// NewDeleteUI creates a runner and handler pair for delete operations.
-// The runner manages terminal state; the handler processes events.
-// Caller must defer runner.Cleanup() to restore terminal on exit.
-// Currently returns nil runner as there's no TUI component yet.
-func NewDeleteUI(out output.Output, _ output.Logger) (*tui.Runner, delete.Handler) {
-	// TODO: Add interactive TUI handler when needed
-	// For now, use simple handler for both TTY and non-TTY
-	return nil, NewSimpleDeleteHandler(out)
-}
 
 // SimpleDeleteHandler provides streaming text output for delete operations
 type SimpleDeleteHandler struct {

@@ -5,8 +5,6 @@ import "charm.land/lipgloss/v2"
 // StatusStyles contains styles for status indicators used across TUI components.
 // This provides a consistent look for pending, active, done, and error states.
 type StatusStyles struct {
-	// Pending style for items not yet started
-	Pending lipgloss.Style
 	// Active style for items currently in progress
 	Active lipgloss.Style
 	// Done style for successfully completed items
@@ -17,34 +15,13 @@ type StatusStyles struct {
 	Warning lipgloss.Style
 }
 
-// StatusIcons contains icon characters for status indicators.
-type StatusIcons struct {
-	Pending string
-	Active  string
-	Done    string
-	Error   string
-	Warning string
-}
-
 // DefaultStatusStyles returns the standard status styles for stackit TUIs.
 func DefaultStatusStyles() StatusStyles {
 	return StatusStyles{
-		Pending: lipgloss.NewStyle().Foreground(lipgloss.Color(ColorPending)),
 		Active:  lipgloss.NewStyle().Foreground(lipgloss.Color(ColorPrimary)),
 		Done:    lipgloss.NewStyle().Foreground(lipgloss.Color(ColorSuccess)),
 		Error:   lipgloss.NewStyle().Foreground(lipgloss.Color(ColorError)),
 		Warning: lipgloss.NewStyle().Foreground(lipgloss.Color(ColorWarning)),
-	}
-}
-
-// DefaultStatusIcons returns the standard status icons for stackit TUIs.
-func DefaultStatusIcons() StatusIcons {
-	return StatusIcons{
-		Pending: "○",
-		Active:  "◐",
-		Done:    "✓",
-		Error:   "✗",
-		Warning: "⚠",
 	}
 }
 
@@ -58,8 +35,6 @@ type CommonStyles struct {
 	Subtle lipgloss.Style
 	// Branch style for branch names
 	Branch lipgloss.Style
-	// URL style for links
-	URL lipgloss.Style
 	// Spinner style for animated spinners
 	Spinner lipgloss.Style
 }
@@ -71,7 +46,6 @@ func DefaultCommonStyles() CommonStyles {
 		Dim:     DimStyle(),
 		Subtle:  SubtleStyle(),
 		Branch:  BranchStyle(BranchStyleOpts{}),
-		URL:     DimStyle(),
 		Spinner: lipgloss.NewStyle().Foreground(lipgloss.Color(ColorPrimary)),
 	}
 }
@@ -80,18 +54,12 @@ func DefaultCommonStyles() CommonStyles {
 type HeaderStyles struct {
 	// Title is bold magenta for primary headers
 	Title lipgloss.Style
-	// Subtitle is for secondary headers with top margin
-	Subtitle lipgloss.Style
-	// Help is gray for help text
-	Help lipgloss.Style
 }
 
 // DefaultHeaderStyles returns the standard header styles for stackit TUIs.
 func DefaultHeaderStyles() HeaderStyles {
 	return HeaderStyles{
-		Title:    lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(ColorPrimary)),
-		Subtitle: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(ColorPrimary)).MarginTop(1),
-		Help:     lipgloss.NewStyle().Foreground(lipgloss.Color(ColorDimValue)),
+		Title: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(ColorPrimary)),
 	}
 }
 
@@ -99,10 +67,6 @@ func DefaultHeaderStyles() HeaderStyles {
 type LayoutStyles struct {
 	// Container is the standard container with margins
 	Container lipgloss.Style
-	// Compact is minimal spacing
-	Compact lipgloss.Style
-	// Spacious is extra spacing
-	Spacious lipgloss.Style
 }
 
 // Standard margin values for consistent layout.
@@ -115,8 +79,6 @@ const (
 func DefaultLayoutStyles() LayoutStyles {
 	return LayoutStyles{
 		Container: lipgloss.NewStyle().Margin(MarginVertical, MarginHorizontal),
-		Compact:   lipgloss.NewStyle().Margin(0, 1),
-		Spacious:  lipgloss.NewStyle().Margin(2, 3),
 	}
 }
 

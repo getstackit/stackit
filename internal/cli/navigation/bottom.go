@@ -3,13 +3,10 @@ package navigation
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/getstackit/stackit/internal/term"
-
 	"github.com/getstackit/stackit/internal/actions/checkout"
 	"github.com/getstackit/stackit/internal/actions/navigation"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
-	"github.com/getstackit/stackit/internal/cli/stack"
 	"github.com/getstackit/stackit/internal/engine"
 )
 
@@ -34,8 +31,7 @@ it reaches the first branch that has trunk as its parent (or trunk itself).`,
 				opts.EngineLoadMode = new(engine.LoadModeBranchesOnly)
 			}
 			return common.RunWithOptions(cmd, opts, func(ctx *app.Context) error {
-				handler := stack.NewNavigationUI(ctx.Output, term.IsInteractive())
-				result, err := navigation.SwitchBranchAction(ctx.Context, navigationDeps(ctx), navigation.DirectionBottom, handler)
+				result, err := navigation.SwitchBranchAction(ctx.Context, navigationDeps(ctx), navigation.DirectionBottom, nil)
 				if err != nil {
 					return err
 				}

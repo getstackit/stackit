@@ -14,6 +14,7 @@ import { useTheme } from "@/components/providers/theme-provider";
 import { commitUrl } from "@/lib/github";
 import { formatTimeAgo } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { DiffPaneSkeleton, FileListSkeleton } from "./diff-skeleton";
 
 type TreeGitStatus = "added" | "deleted" | "modified" | "renamed";
 
@@ -464,42 +465,10 @@ export function BranchDiff({ branchName, revision, commits, onExit }: BranchDiff
       {loading && (
         <div className={contentLayoutClass}>
           <aside className={explorerClass}>
-            <div className="px-3 py-2 text-xs font-medium text-muted-foreground">
-              Files
-            </div>
-            <div className="p-2 space-y-1.5">
-              {[0, 1, 2, 3, 4].map((i) => (
-                <div key={i} className="flex items-center gap-2 px-1.5 py-1">
-                  <div className="h-3 w-3 shrink-0 rounded bg-muted animate-pulse" />
-                  <div
-                    className="h-3 rounded bg-muted animate-pulse"
-                    style={{ width: `${60 + (i * 17) % 30}%` }}
-                  />
-                </div>
-              ))}
-            </div>
+            <FileListSkeleton />
           </aside>
           <div className={cn(diffPaneClass, "flex-1 space-y-3")}>
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="rounded-md border bg-card/60 overflow-hidden">
-                <div className="flex items-center gap-2 border-b px-3 py-2">
-                  <div className="h-3 w-3 rounded bg-muted animate-pulse" />
-                  <div
-                    className="h-3 rounded bg-muted animate-pulse"
-                    style={{ width: `${100 + (i * 37) % 80}px` }}
-                  />
-                </div>
-                <div className="p-3 space-y-2">
-                  {[0, 1, 2, 3].map((j) => (
-                    <div
-                      key={j}
-                      className="h-3 rounded bg-muted/60 animate-pulse"
-                      style={{ width: `${40 + ((i + j) * 23) % 55}%` }}
-                    />
-                  ))}
-                </div>
-              </div>
-            ))}
+            <DiffPaneSkeleton />
           </div>
         </div>
       )}

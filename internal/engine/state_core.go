@@ -230,10 +230,6 @@ func (state *BranchState) applyMetadata(meta *git.Meta) {
 	state.BranchType = meta.GetBranchType()
 	state.stackID = getStringValue(meta.GetStackID())
 	state.pr = NewPrInfoFromMeta(meta)
-	if state.pr != nil && state.pr.number != nil {
-		// The metadata store exposes the number through a pointer.
-		state.pr.number = new(*state.pr.number)
-	}
 }
 
 func (s *stateCore) updateBranchStateFromLocalMeta(branch string, meta *git.LocalMeta) {

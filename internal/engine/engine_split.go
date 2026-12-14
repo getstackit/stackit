@@ -109,13 +109,13 @@ func (e *engineImpl) ApplySplitToCommits(ctx context.Context, opts ApplySplitOpt
 		// Preserve PR info if applicable
 		if prInfo != nil {
 			newMeta = newMeta.WithPrInfo(&git.PrInfoPersistence{
-				Number:  prInfo.Number(),
-				Title:   stringPtr(prInfo.Title()),
-				Body:    stringPtr(prInfo.Body()),
-				IsDraft: new(prInfo.IsDraft()),
-				State:   stringPtr(prInfo.State()),
-				Base:    stringPtr(prInfo.Base()),
-				URL:     stringPtr(prInfo.URL()),
+				Number:  prInfo.Number,
+				Title:   stringPtr(prInfo.Title),
+				Body:    stringPtr(prInfo.Body),
+				IsDraft: new(prInfo.IsDraft),
+				State:   stringPtr(prInfo.State),
+				Base:    stringPtr(prInfo.Base),
+				URL:     stringPtr(prInfo.URL),
 			})
 		}
 

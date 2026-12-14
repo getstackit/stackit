@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/getstackit/stackit/internal/actions"
-	basehandler "github.com/getstackit/stackit/internal/actions/handler"
 	"github.com/getstackit/stackit/internal/actions/validation"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
@@ -45,18 +44,22 @@ type Deps struct {
 	actions.MutationDeps
 }
 
+// Preview contains information about the planned pluck for confirmation
+type Preview struct {
+	SourceBranch   string   // Branch being plucked
+	OldParent      string   // Current parent of source
+	NewParent      string   // Target parent for source
+	Children       []string // Direct children that will be reparented
+	ChildNewParent string   // Where children will be reparented (grandparent)
+	Commits        []string // Commit subjects on the source branch
+}
+
 // Action performs the pluck operation.
 // Pluck extracts a single branch from its current position and moves it to a new parent.
 // Unlike move, pluck does NOT bring descendants along - they are reparented to the
 // grandparent (the plucked branch's former parent).
-func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error {
+func Action(ctx context.Context, deps Deps, opts Options, confirm func(Preview) (bool, error)) error {
 	eng, out := deps.Engine, deps.Out
-
-	// Use null handler if none provided
-	if handler == nil {
-		handler = &NullHandler{}
-	}
-	defer handler.Cleanup()
 
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
 
@@ -116,7 +119,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	}
 
 	// Prompt for confirmation in interactive mode
-	if handler.IsInteractive() && !opts.SkipConfirm {
+	if confirm != nil && !opts.SkipConfirm {
 		commitsData, _ := eng.GetAllCommits(ctx, sourceBranch)
 		commits := commitsData.Subjects()
 
@@ -129,7 +132,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 			Commits:        commits,
 		}
 
-		confirmed, err := handler.PromptConfirmPluck(preview)
+		confirmed, err := confirm(preview)
 		if err != nil {
 			return fmt.Errorf("failed to prompt for confirmation: %w", err)
 		}
@@ -195,10 +198,8 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	})
 
 	// Validate rebases before modifying any state
-	handler.OnStep(StepValidating, basehandler.StatusStarted, "Validating rebases...")
 	validation, err := eng.ValidateRebases(ctx, rebaseSpecs, engine.ValidateRebasesOpts{})
 	if err != nil {
-		handler.OnStep(StepValidating, basehandler.StatusFailed, err.Error())
 		return fmt.Errorf("failed to validate rebases: %w", err)
 	}
 	if !validation.Success {
@@ -206,13 +207,8 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		if len(validation.ConflictingFiles) > 0 {
 			deps.Log.Debug("conflict detected during pluck validation branch=%v files=%v", validation.FailedBranch, validation.ConflictingFiles)
 		}
-		handler.OnStep(StepValidating, basehandler.StatusFailed, errorMsg)
 		return fmt.Errorf("pluck would cause conflicts: %s on branch %s", errorMsg, validation.FailedBranch)
 	}
-	handler.OnStep(StepValidating, basehandler.StatusCompleted, "Validation passed")
-
-	// Start the operation
-	handler.Start(basehandler.Reparent{Branch: source, OldParent: oldParentName, NewParent: onto})
 
 	// Steps 1 and 2 both change parents, and they are applied as a single
 	// batch. Reparenting the children and then moving the source passes
@@ -225,33 +221,16 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	}
 	moves = append(moves, engine.BranchParentMove{Branch: source, NewParent: onto})
 
-	if len(children) > 0 {
-		handler.OnStep(StepReparentingChild, basehandler.StatusStarted, "Reparenting children...")
-	} else {
-		handler.OnStep(StepReparentingChild, basehandler.StatusSkipped, "No children to reparent")
-	}
-	handler.OnStep(StepMovingSource, basehandler.StatusStarted, "Moving source branch...")
-
 	if err := eng.ReparentBranchesToParents(ctx, moves, engine.ReparentOpts{}); err != nil {
-		if len(children) > 0 {
-			handler.OnStep(StepReparentingChild, basehandler.StatusFailed, err.Error())
-		}
-		handler.OnStep(StepMovingSource, basehandler.StatusFailed, err.Error())
 		return fmt.Errorf("failed to set parent: %w", err)
 	}
 
 	// Step 1: children are now on the grandparent.
-	var reparentedChildren []string
-	if len(children) > 0 {
-		for _, child := range children {
-			handler.OnChildReparented(basehandler.Reparent{Branch: child.Name(), OldParent: source, NewParent: grandparentBranch.Name()})
-			reparentedChildren = append(reparentedChildren, child.Name())
-			out.Info("Reparented %s from %s to %s.",
-				output.BranchName(child.Name()),
-				output.BranchName(source),
-				output.BranchName(grandparentBranch.Name()))
-		}
-		handler.OnStep(StepReparentingChild, basehandler.StatusCompleted, "Children reparented")
+	for _, child := range children {
+		out.Info("Reparented %s from %s to %s.",
+			output.BranchName(child.Name()),
+			output.BranchName(source),
+			output.BranchName(grandparentBranch.Name()))
 	}
 
 	// Step 2: the source is now on its new parent.
@@ -265,10 +244,8 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		output.CurrentBranch(source),
 		output.BranchName(oldParentName),
 		output.BranchName(onto))
-	handler.OnStep(StepMovingSource, basehandler.StatusCompleted, "Source branch moved")
 
 	// Step 3: Restack all affected branches
-	handler.OnStep(StepRestackingOrphans, basehandler.StatusStarted, "Restacking branches...")
 
 	// Rebuild graph after parent changes
 	graph = eng.Graph(ctx, engine.SortStrategyAlphabetical)
@@ -280,11 +257,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 
 	for _, child := range children {
 		childBranch := eng.GetBranch(child.Name())
-		childDescendants := graph.Range(childBranch, engine.StackRange{
-			RecursiveChildren: true,
-			IncludeCurrent:    true,
-			RecursiveParents:  false,
-		})
+		childDescendants := graph.Upstack(childBranch, engine.IncludeCurrentBranch)
 		branchesToRestack = branchesToRestack.Concat(childDescendants)
 	}
 
@@ -293,17 +266,8 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	branchesToRestack = branchesToRestack.Append(sourceBranch)
 
 	if err := deps.Restack.Restack(ctx, branchesToRestack); err != nil {
-		handler.OnStep(StepRestackingOrphans, basehandler.StatusFailed, err.Error())
 		return fmt.Errorf("failed to restack branches: %w", err)
 	}
-	handler.OnStep(StepRestackingOrphans, basehandler.StatusCompleted, "Branches restacked")
-
-	handler.Complete(Result{
-		SourceBranch:       source,
-		OldParent:          oldParentName,
-		NewParent:          onto,
-		ReparentedChildren: reparentedChildren,
-	})
 
 	return nil
 }
@@ -312,10 +276,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 // source itself and all of its descendants.
 func InvalidOntoTargets(ctx context.Context, eng engine.StackView, source string) map[string]bool {
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-	descendants := graph.Range(eng.GetBranch(source), engine.StackRange{
-		RecursiveChildren: true,
-		IncludeCurrent:    true,
-	})
+	descendants := graph.Upstack(eng.GetBranch(source), engine.IncludeCurrentBranch)
 	excluded := make(map[string]bool, len(descendants))
 	for _, d := range descendants {
 		excluded[d.Name()] = true

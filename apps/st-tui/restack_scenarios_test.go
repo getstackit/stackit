@@ -46,7 +46,7 @@ func TestRestackScenarioInteractiveOutcomes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			runner := tui.NewMockRunner()
-			handler := stack.NewInteractiveSyncHandler(runner, syncComponent.NewModel(), output.NewNullOutput(), output.NewNullLogger())
+			handler := stack.NewInteractiveSyncHandler(runner, output.NewNullOutput(), output.NewNullLogger())
 			restackScenarios[name].Replay(handler, 0)
 			var summary string
 			for _, msg := range runner.Messages() {

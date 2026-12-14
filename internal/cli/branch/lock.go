@@ -1,6 +1,8 @@
 package branch
 
 import (
+	"context"
+
 	"github.com/spf13/cobra"
 
 	"github.com/getstackit/stackit/internal/app/actiondeps"
@@ -31,17 +33,7 @@ top of a colleague's PR), use 'st freeze' instead.
 This operation can be undone with 'st unlock'.`,
 		SilenceUsage: true,
 		Args:         cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return common.Run(cmd, func(ctx *app.Context) error {
-				branchName, err := common.ResolveBranchArg(ctx, args, errors.ErrNotOnBranchNoBranchSpecified)
-				if err != nil {
-					return err
-				}
-
-				handler := NewLockUI(ctx.Output, term.IsInteractive())
-				return lock.Action(ctx.Context, lockDeps(ctx), branchName, handler)
-			})
-		},
+		RunE:         runLock(lock.Action),
 	}
 
 	return cmd
@@ -61,17 +53,23 @@ If the branch is also frozen locally, you will still need to run 'st unfreeze'
 to enable modifications.`,
 		SilenceUsage: true,
 		Args:         cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return common.Run(cmd, func(ctx *app.Context) error {
-				branchName, err := common.ResolveBranchArg(ctx, args, errors.ErrNotOnBranchNoBranchSpecified)
-				if err != nil {
-					return err
-				}
+		RunE:         runLock(lock.Unlock),
+	}
+}
 
-				handler := NewLockUI(ctx.Output, term.IsInteractive())
-				return lock.Unlock(ctx.Context, lockDeps(ctx), branchName, handler)
-			})
-		},
+func runLock(action func(context.Context, lock.Deps, string, lock.Handler) error) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		return common.Run(cmd, func(ctx *app.Context) error {
+			branch, err := common.ResolveBranchArg(ctx, args, errors.ErrNotOnBranchNoBranchSpecified)
+			if err != nil {
+				return err
+			}
+			var h lock.Handler
+			if term.IsInteractive() {
+				h = &lockPrompts{out: ctx.Output}
+			}
+			return action(ctx.Context, lockDeps(ctx), branch, h)
+		})
 	}
 }
 

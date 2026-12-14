@@ -27,22 +27,6 @@ func (e *engineImpl) ResetHard(ctx context.Context, revision string) error {
 	return e.git.HardReset(ctx, revision)
 }
 
-// SoftReset moves HEAD to the given revision, keeping the index and working
-// tree intact (git reset --soft).
-func (e *engineImpl) SoftReset(ctx context.Context, revision string) error {
-	return e.git.SoftReset(ctx, revision)
-}
-
-// RebaseAbort aborts an in-progress rebase, restoring the pre-rebase HEAD.
-func (e *engineImpl) RebaseAbort(ctx context.Context) error {
-	return e.git.RebaseAbort(ctx)
-}
-
-// MergeAbort aborts an in-progress merge, restoring the pre-merge state.
-func (e *engineImpl) MergeAbort(ctx context.Context) error {
-	return e.git.MergeAbort(ctx)
-}
-
 // Merge merges a revision into the current branch
 func (e *engineImpl) Merge(ctx context.Context, revision string, opts MergeOptions) error {
 	return e.git.MergeBranches(ctx, []string{revision}, git.MergeOptions{
@@ -94,17 +78,6 @@ func (e *engineImpl) FetchRemote(ctx context.Context, req RemoteFetchRequest) er
 	}
 
 	return e.git.FetchRefs(ctx, remote, refspecs...)
-}
-
-// InteractiveRebase starts an interactive rebase
-func (e *engineImpl) InteractiveRebase(ctx context.Context, onto string) error {
-	return e.git.InteractiveRebase(ctx, onto)
-}
-
-// PushBranches pushes multiple branches to the remote in a single git
-// invocation, returning a per-branch result map (nil entry = success).
-func (e *engineImpl) PushBranches(ctx context.Context, remote string, specs []git.PushSpec, opts git.PushOptions) git.PushResults {
-	return e.git.PushBranches(ctx, remote, specs, opts)
 }
 
 // RemoteTipsWithSameTree finds remote tips that differ from the local branch
@@ -392,11 +365,6 @@ func (e *engineImpl) CheckoutBranch(ctx context.Context, branch Branch) error {
 	e.currentBranch = branchName
 	e.mu.Unlock()
 	return nil
-}
-
-// UpdateBranchRef updates a branch reference to point to a new revision
-func (e *engineImpl) UpdateBranchRef(ctx context.Context, branchName, revision string) error {
-	return e.git.UpdateBranchRef(ctx, branchName, revision)
 }
 
 // CreateAndCheckoutBranch creates and checks out a new branch

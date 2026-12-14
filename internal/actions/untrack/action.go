@@ -29,12 +29,7 @@ type Deps struct {
 }
 
 // Action performs the untrack operation
-func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error {
-	if handler == nil {
-		handler = &NullHandler{}
-	}
-	defer handler.Cleanup()
-
+func Action(ctx context.Context, deps Deps, opts Options, prompt func(branch string, descendants int) (bool, error)) error {
 	eng, out := deps.Engine, deps.Out
 	branchName := opts.BranchName
 
@@ -46,11 +41,15 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 
 	// Find descendants
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-	descendants := graph.Range(branch, engine.StackRange{RecursiveChildren: true})
+	descendants := graph.Upstack(branch, engine.ExcludeCurrentBranch)
 
 	// If there are descendants and not forced, prompt for confirmation
 	if len(descendants) > 0 && !opts.Force {
-		confirmed, err := handler.PromptConfirmUntrackDescendants(branchName, len(descendants))
+		var confirmed bool
+		var err error
+		if prompt != nil {
+			confirmed, err = prompt(branchName, len(descendants))
+		}
 		if err != nil {
 			return err
 		}

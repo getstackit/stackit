@@ -1494,10 +1494,8 @@ func TestGitConfigSubmitWithProjectConfig(t *testing.T) {
 		err = cfg.AddSubmitLabel("my-label")
 		require.NoError(t, err)
 
-		labels := cfg.SubmitLabels()
-		require.Contains(t, labels, "my-label")
-		require.Contains(t, labels, "team-label")
-		require.Contains(t, labels, "priority-high")
+		require.NoError(t, cfg.AddSubmitLabel("priority-high"))
+		require.Equal(t, []string{"my-label", "priority-high", "team-label"}, cfg.SubmitLabels())
 	})
 
 	t.Run("web falls back to project config", func(t *testing.T) {

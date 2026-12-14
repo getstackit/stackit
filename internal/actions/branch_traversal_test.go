@@ -3,11 +3,11 @@ package actions_test
 import (
 	"testing"
 
-	"github.com/getstackit/stackit/internal/app/actiondeps"
-
 	"github.com/stretchr/testify/require"
 
+	"github.com/getstackit/stackit/internal/actions/handler"
 	"github.com/getstackit/stackit/internal/actions/navigation"
+	"github.com/getstackit/stackit/internal/app/actiondeps"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
@@ -16,22 +16,19 @@ import (
 type testNavigationHandler struct {
 	branchToReturn     string
 	selectErr          error
-	isInteractive      bool
 	promptSelectCalled bool
 	lastMessage        string
 	lastBranches       []string
 }
 
-func (h *testNavigationHandler) PromptSelectBranch(message string, branches []string) (string, error) {
+func (h *testNavigationHandler) Select(message string, branches []handler.SelectOption, _ int) (string, error) {
 	h.promptSelectCalled = true
 	h.lastMessage = message
-	h.lastBranches = branches
+	for _, b := range branches {
+		h.lastBranches = append(h.lastBranches, b.Value)
+	}
 	return h.branchToReturn, h.selectErr
 }
-
-func (h *testNavigationHandler) Cleanup() {}
-
-func (h *testNavigationHandler) IsInteractive() bool { return h.isInteractive }
 
 func navigationDeps(s *scenario.Scenario) navigation.Deps {
 	return navigation.Deps{
@@ -150,13 +147,8 @@ func TestSwitchBranchAction(t *testing.T) {
 		// Switch to branch1 (has two children)
 		s.Checkout("branch1")
 
-		// Non-interactive handler
-		handler := &testNavigationHandler{
-			isInteractive: false,
-		}
-
 		// Should return error because multiple children and non-interactive
-		_, err := navigation.SwitchBranchAction(t.Context(), navigationDeps(s), navigation.DirectionTop, handler)
+		_, err := navigation.SwitchBranchAction(t.Context(), navigationDeps(s), navigation.DirectionTop, nil)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "multiple branches found")
 		require.Contains(t, err.Error(), "non-interactive")
@@ -176,7 +168,6 @@ func TestSwitchBranchAction(t *testing.T) {
 
 		// Interactive handler that selects child1
 		handler := &testNavigationHandler{
-			isInteractive:  true,
 			branchToReturn: "child1",
 		}
 
@@ -207,7 +198,6 @@ func TestSwitchBranchAction(t *testing.T) {
 
 		// Interactive handler that selects child1 (which has grandchild)
 		handler := &testNavigationHandler{
-			isInteractive:  true,
 			branchToReturn: "child1",
 		}
 

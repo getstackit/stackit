@@ -29,22 +29,18 @@ func NewPrInfoFromMeta(meta *git.Meta) *PrInfo {
 		return nil
 	}
 
-	lockReason := ""
-	if prInfo.LockReason != nil {
-		lockReason = string(*prInfo.LockReason)
+	return &PrInfo{
+		Number:      clonePRNumber(prInfo.Number),
+		Title:       getStringValue(prInfo.Title),
+		Body:        getStringValue(prInfo.Body),
+		State:       getStringValue(prInfo.State),
+		Base:        getStringValue(prInfo.Base),
+		URL:         getStringValue(prInfo.URL),
+		IsDraft:     getBoolValue(prInfo.IsDraft),
+		LockReason:  getStringValue(prInfo.LockReason),
+		MergeBranch: getStringValue(prInfo.MergeBranch),
+		BaseSHA:     getStringValue(prInfo.BaseSHA),
 	}
-
-	return NewPrInfo(PrInfoFields{
-		Number:  prInfo.Number,
-		Title:   getStringValue(prInfo.Title),
-		Body:    getStringValue(prInfo.Body),
-		State:   getStringValue(prInfo.State),
-		Base:    getStringValue(prInfo.Base),
-		URL:     getStringValue(prInfo.URL),
-		IsDraft: getBoolValue(prInfo.IsDraft),
-	}).WithLockReason(LockReason(lockReason)).
-		WithMergeBranch(getStringValue(prInfo.MergeBranch)).
-		WithBaseSHA(getStringValue(prInfo.BaseSHA))
 }
 
 // GetMergedDownstack returns the merged downstack history for a branch
@@ -117,30 +113,30 @@ func mergePrInfoIntoMeta(meta *git.Meta, prInfo *PrInfo) *git.Meta {
 		existing = &git.PrInfoPersistence{}
 	}
 
-	if prInfo.Number() != nil {
-		existing.Number = prInfo.Number()
+	if prInfo.Number != nil {
+		existing.Number = new(*prInfo.Number)
 	}
-	if prInfo.Title() != "" {
-		existing.Title = new(prInfo.Title())
+	if prInfo.Title != "" {
+		existing.Title = new(prInfo.Title)
 	}
-	if prInfo.Body() != "" {
-		existing.Body = new(prInfo.Body())
+	if prInfo.Body != "" {
+		existing.Body = new(prInfo.Body)
 	}
-	existing.IsDraft = new(prInfo.IsDraft())
-	if prInfo.State() != "" {
-		existing.State = new(prInfo.State())
+	existing.IsDraft = new(prInfo.IsDraft)
+	if prInfo.State != "" {
+		existing.State = new(prInfo.State)
 	}
-	if prInfo.Base() != "" {
-		existing.Base = new(prInfo.Base())
+	if prInfo.Base != "" {
+		existing.Base = new(prInfo.Base)
 	}
-	if prInfo.BaseSHA() != "" {
-		existing.BaseSHA = new(prInfo.BaseSHA())
+	if prInfo.BaseSHA != "" {
+		existing.BaseSHA = new(prInfo.BaseSHA)
 	}
-	if prInfo.URL() != "" {
-		existing.URL = new(prInfo.URL())
+	if prInfo.URL != "" {
+		existing.URL = new(prInfo.URL)
 	}
-	existing.LockReason = new(prInfo.LockReason())
-	existing.MergeBranch = new(prInfo.MergeBranch())
+	existing.LockReason = new(prInfo.LockReason)
+	existing.MergeBranch = new(prInfo.MergeBranch)
 
 	return meta.WithPrInfo(existing)
 }
@@ -162,7 +158,7 @@ func (e *engineImpl) BatchGetPRSubmissionStatus(ctx context.Context, branches Br
 		remoteStatuses = BranchRemoteStatuses{}
 		for _, branch := range branches {
 			prInfo := NewPrInfoFromMeta(metas[branch.Name()])
-			if prInfo != nil && prInfo.Number() != nil {
+			if prInfo != nil && prInfo.Number != nil {
 				remoteStatuses = e.ReadBranchRemoteStatuses(ctx, branches)
 				break
 			}
@@ -214,7 +210,7 @@ func (e *engineImpl) prSubmissionStatus(branch Branch, meta *git.Meta, localMeta
 		parentBranchName = parentBranch.Name()
 	}
 
-	if prInfo == nil || prInfo.Number() == nil {
+	if prInfo == nil || prInfo.Number == nil {
 		return PRSubmissionStatus{
 			Action:      SubmitActionCreate,
 			NeedsUpdate: true,
@@ -223,7 +219,7 @@ func (e *engineImpl) prSubmissionStatus(branch Branch, meta *git.Meta, localMeta
 	}
 
 	// It's an update
-	baseChanged := prInfo.Base() != parentBranchName
+	baseChanged := prInfo.Base != parentBranchName
 	branchMatches := remoteStatus.Matches()
 
 	// Check if PR title needs update due to scope changes
@@ -232,7 +228,7 @@ func (e *engineImpl) prSubmissionStatus(branch Branch, meta *git.Meta, localMeta
 	// The lock on the branch (set by `lock`) differs from the lock last
 	// recorded with the PR, so the PR body's lock notice is stale. Merge-branch
 	// changes need no check here: consolidation syncs the PRs itself.
-	lockStatusChanged := meta.GetLockReason() != prInfo.LockReason()
+	lockStatusChanged := meta.GetLockReason() != prInfo.LockReason
 
 	// A previous submit pushed this branch but failed before its PR write
 	// landed. The push alone makes every signal above read as up to date, so
@@ -250,19 +246,19 @@ func (e *engineImpl) prSubmissionStatus(branch Branch, meta *git.Meta, localMeta
 		Action:      SubmitActionUpdate,
 		NeedsUpdate: needsUpdate,
 		Reason:      reason,
-		PRNumber:    prInfo.Number(),
+		PRNumber:    prInfo.Number,
 		PRInfo:      prInfo,
 	}
 }
 
 // prTitleNeedsUpdate checks if the PR title needs to be updated due to scope changes
 func (e *engineImpl) prTitleNeedsUpdate(branch Branch, prInfo *PrInfo) bool {
-	if prInfo == nil || prInfo.Title() == "" {
+	if prInfo == nil || prInfo.Title == "" {
 		return false
 	}
 
 	scope := e.GetScope(branch)
-	return scope.TitleNeedsUpdate(prInfo.Title())
+	return scope.TitleNeedsUpdate(prInfo.Title)
 }
 
 // GetNavigationCommentID returns the cached navigation comment ID for a branch.

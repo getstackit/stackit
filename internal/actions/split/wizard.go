@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/getstackit/stackit/internal/actions"
 	handlerBase "github.com/getstackit/stackit/internal/actions/handler"
 	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/engine"
@@ -17,8 +16,6 @@ type WizardOptions struct {
 	Style Style
 	// Direction is pre-selected direction (empty = prompt user)
 	Direction Direction
-	// BranchName is a pre-selected branch name (empty = prompt or auto-generate)
-	BranchName string
 	// HunkSelector specifies which hunk selection method to use
 	HunkSelector HunkSelector
 	// BranchPattern is the resolved branch.pattern used to suggest a default
@@ -34,39 +31,9 @@ func RunWizard(ctx context.Context, deps Deps, handler InteractiveHandler, opts 
 
 	out.Debug("split wizard: starting with opts=%+v", opts)
 
-	// Get current branch
-	currentBranch := eng.CurrentBranch(ctx)
-	if currentBranch == nil {
-		return errors.ErrNotOnBranch
-	}
-
-	if err := currentBranch.EnsureCanModify(); err != nil {
-		return err
-	}
-	// The wizard is the default `stackit split` path, so Action returns here
-	// before reaching its own ownership guard. Splitting rewrites the branch's
-	// commits, which is only safe in the worktree that owns it — guard before
-	// the snapshot below, so a refusal is a no-op.
-	if err := actions.EnsureCanModify(ctx, deps.Engine, deps.Here, *currentBranch); err != nil {
-		return err
-	}
-
-	// Check for uncommitted tracked changes
-	hasUnstaged, err := eng.HasUnstagedChanges(ctx)
+	currentBranch, err := prepareSplit(ctx, deps)
 	if err != nil {
-		return fmt.Errorf("failed to check unstaged changes: %w", err)
-	}
-	if hasUnstaged {
-		return errors.New("cannot split: you have uncommitted tracked changes")
-	}
-
-	// Ensure branch is tracked
-	currentBranchObj := eng.GetBranch(currentBranch.Name())
-	if !currentBranchObj.IsTracked() {
-		parentName := currentBranch.ParentOrTrunk()
-		if err := eng.TrackBranch(ctx, currentBranch.Name(), parentName); err != nil {
-			return fmt.Errorf("failed to track branch: %w", err)
-		}
+		return err
 	}
 
 	// Get commit count to determine available options
@@ -145,15 +112,8 @@ func RunWizard(ctx context.Context, deps Deps, handler InteractiveHandler, opts 
 
 	// Take snapshot before any modifications
 	snapshotArgs := []string{string(style), string(direction)}
-	if err := eng.TakeSnapshot(ctx, engine.SnapshotOptions{
-		Command: "split",
-		// split stages and commits whatever is in the working tree as it
-		// rebuilds the branch (git add -A), untracked files included, so
-		// uncommitted changes are its input too.
-		Capture: engine.WorktreeCaptureUntracked,
-		Args:    snapshotArgs,
-	}); err != nil {
-		return fmt.Errorf("failed to take snapshot: %w", err)
+	if err := snapshotSplit(ctx, eng, snapshotArgs); err != nil {
+		return err
 	}
 
 	// Execute the appropriate split based on style
@@ -227,28 +187,7 @@ func RunWizard(ctx context.Context, deps Deps, handler InteractiveHandler, opts 
 			return err
 		}
 
-		// Restack upstack branches if needed (not needed for --above since splitByFileAbove handles it)
-		if direction != DirectionAbove {
-			rng := engine.StackRange{
-				RecursiveParents:  false,
-				IncludeCurrent:    false,
-				RecursiveChildren: true,
-			}
-			graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
-			upstackBranches := graph.Range(*currentBranch, rng)
-			if len(upstackBranches) > 0 {
-				if err := deps.Restack.Restack(ctx, upstackBranches); err != nil {
-					return fmt.Errorf("failed to restack upstack branches: %w", err)
-				}
-			}
-		}
-
-		handler.Complete(ActionResult{
-			OriginalBranch: currentBranch.Name(),
-			NewBranches:    fileResult.BranchNames,
-			Style:          style,
-		})
-		return nil
+		return finishFileSplit(ctx, deps, handler, *currentBranch, direction, fileResult)
 
 	case StyleCommit:
 		// Commit split doesn't use direction in the same way

@@ -42,7 +42,7 @@ func (partialReplayGit) ReadDiffs(_ context.Context, _ git.DiffReadMode, ranges 
 
 func TestReplayInputsExcludeFailedReadsButKeepEmptyDiffs(t *testing.T) {
 	t.Parallel()
-	eng := &engineImpl{git: partialReplayGit{}}
+	eng := &engineImpl{engineGit: bindGit(partialReplayGit{})}
 	inputs := eng.readReplayInputs(t.Context(), []RebaseSpec{
 		{Branch: "bad-log", OldUpstream: "base"},
 		{Branch: "bad-diff", OldUpstream: "base"},
@@ -130,7 +130,7 @@ func TestTryConflictFreeReplaySingleCommitUsesMergeTreeWithExplicitMergeBase(t *
 			"feature-commit": {"feature.txt"},
 		},
 	}
-	eng := &engineImpl{git: fakeGit}
+	eng := &engineImpl{engineGit: bindGit(fakeGit)}
 
 	newSHA, ok := eng.tryConflictFreeReplay(t.Context(), RebaseSpec{
 		Branch:      "feature",
@@ -172,7 +172,7 @@ func TestTryConflictFreeReplayUsesFastPathWhenParentChangedNoFiles(t *testing.T)
 			"feature-commit": {"feature.txt"},
 		},
 	}
-	eng := &engineImpl{git: fakeGit}
+	eng := &engineImpl{engineGit: bindGit(fakeGit)}
 
 	newSHA, ok := eng.tryConflictFreeReplay(t.Context(), RebaseSpec{
 		Branch:      "feature",
@@ -201,7 +201,7 @@ func TestTryConflictFreeReplayMultiCommitChainsEachCommit(t *testing.T) {
 			"c3":         {"a.txt", "b.txt", "c.txt"},
 		},
 	}
-	eng := &engineImpl{git: fakeGit}
+	eng := &engineImpl{engineGit: bindGit(fakeGit)}
 
 	newSHA, ok := eng.tryConflictFreeReplay(t.Context(), RebaseSpec{
 		Branch:      "feature",

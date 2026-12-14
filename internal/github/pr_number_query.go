@@ -1,13 +1,30 @@
 package github
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/getstackit/stackit/internal/xslices"
+
 	"github.com/getstackit/stackit/internal/git"
 )
+
+func fetchPRsByNumber[T any](ctx context.Context, runner GitCommandRunner, repo Repo, numbers []git.PRNumber, fields string, parse func([]byte, []git.PRNumber) (map[git.PRNumber]T, error)) (map[git.PRNumber]T, error) {
+	if len(numbers) == 0 {
+		return make(map[git.PRNumber]T), nil
+	}
+	unique := xslices.Unique(numbers)
+	query := buildPRNumberQuery(unique, fields)
+	variables := map[string]any{graphqlVarOwner: repo.Owner, graphqlVarRepo: repo.Name}
+	body, err := executeGraphQLQuery(ctx, runner, query, variables)
+	if err != nil {
+		return nil, err
+	}
+	return parse(body, unique)
+}
 
 func buildPRNumberQuery(prNumbers []git.PRNumber, fields string) string {
 	var b strings.Builder
@@ -21,37 +38,48 @@ func buildPRNumberQuery(prNumbers []git.PRNumber, fields string) string {
 	return b.String()
 }
 
-func parsePRNumberQueryResponse[T any](body []byte, prNumbers []git.PRNumber, decode func(map[string]any) (T, bool)) (map[git.PRNumber]T, error) {
+// Decode aliases separately so a null or malformed result cannot discard its siblings.
+type repositoryAliases map[string]json.RawMessage
+
+func parseRepository(body []byte) (repositoryAliases, error) {
 	var resp struct {
-		Data   map[string]any `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
+		Data   struct{ Repository repositoryAliases }
+		Errors []struct{ Message string }
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, fmt.Errorf("failed to parse GraphQL response: %w", err)
 	}
-
-	repository, ok := resp.Data["repository"].(map[string]any)
-	if !ok {
+	if resp.Data.Repository == nil {
 		if len(resp.Errors) > 0 {
 			return nil, fmt.Errorf("graphql error: %s", resp.Errors[0].Message)
 		}
 		return nil, errors.New("invalid GraphQL response format: missing repository")
 	}
+	return resp.Data.Repository, nil
+}
 
-	results := make(map[git.PRNumber]T, len(prNumbers))
+func decodeAlias[T any](repo repositoryAliases, alias string) *T {
+	var node *T
+	if raw := repo[alias]; len(raw) == 0 || json.Unmarshal(raw, &node) != nil {
+		return nil
+	}
+	return node
+}
+
+type connection[T any] struct{ Nodes []T }
+
+func parsePRNumberQueryResponse[T, V any](body []byte, prNumbers []git.PRNumber, decode func(*T) (V, bool)) (map[git.PRNumber]V, error) {
+	repo, err := parseRepository(body)
+	if err != nil {
+		return nil, err
+	}
+	results := make(map[git.PRNumber]V, len(prNumbers))
 	for _, n := range prNumbers {
-		alias := fmt.Sprintf("pr_%d", n)
-		data, ok := repository[alias]
-		if !ok || data == nil {
+		node := decodeAlias[T](repo, fmt.Sprintf("pr_%d", n))
+		if node == nil {
 			continue
 		}
-		prData, ok := data.(map[string]any)
-		if !ok {
-			continue
-		}
-		if value, ok := decode(prData); ok {
+		if value, ok := decode(node); ok {
 			results[n] = value
 		}
 	}

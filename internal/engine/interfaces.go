@@ -10,6 +10,7 @@ import (
 
 // StackNavigator handles stack relationship queries
 type StackNavigator interface {
+	gitRepository
 	AllBranches() Branches
 	BranchNames() *BranchSet
 	CurrentBranch(ctx context.Context) *Branch
@@ -24,6 +25,15 @@ type StackNavigator interface {
 	BranchesDepthFirst(startBranch Branch) iter.Seq2[Branch, int]
 	SortBranchesTopologically(ctx context.Context, branches Branches) Branches
 	FindBranchesForCommits(ctx context.Context, commitSHAs []string) CommitBranchMap
+	// FindNearestNonExcludedAncestor walks the parent chain from startParent
+	// and returns the first ancestor for which isExcluded returns false. Falls
+	// back to trunk if every ancestor up the chain is excluded.
+	FindNearestNonExcludedAncestor(startParent string, isExcluded func(name string) bool) string
+	ValidateOnBranch(ctx context.Context) (string, error)
+	GetScope(branch Branch) Scope
+}
+
+type gitRepository interface {
 	// RefDecorations returns local branch and tag refs grouped by the commit SHA
 	// they point at (annotated tags dereferenced), for git-log-style annotations.
 	RefDecorations(ctx context.Context) (map[string][]git.RefDecoration, error)
@@ -31,12 +41,6 @@ type StackNavigator interface {
 	// not tracked by stackit. Used by diagnostics that must see untracked or
 	// orphaned branches.
 	GetAllBranchNames(ctx context.Context) ([]string, error)
-	// FindNearestNonExcludedAncestor walks the parent chain from startParent
-	// and returns the first ancestor for which isExcluded returns false. Falls
-	// back to trunk if every ancestor up the chain is excluded.
-	FindNearestNonExcludedAncestor(startParent string, isExcluded func(name string) bool) string
-	ValidateOnBranch(ctx context.Context) (string, error)
-	GetScope(branch Branch) Scope
 	GetRemote(ctx context.Context) string
 	GetRepoInfo(ctx context.Context) (git.RemoteRepository, error)
 	RepoRoot() string
@@ -124,8 +128,12 @@ type BranchInfo interface {
 
 // GitDiffer handles diff and merge operations
 type GitDiffer interface {
-	GetMergeBase(ctx context.Context, rev1, rev2 string) (string, error)
+	gitDiff
 	GetChangedFiles(ctx context.Context, rr git.RevRange) ([]string, error)
+}
+
+type gitDiff interface {
+	GetMergeBase(ctx context.Context, rev1, rev2 string) (string, error)
 	ShowDiff(ctx context.Context, rr git.RevRange, format git.DiffFormat) (string, error)
 	ShowCommits(ctx context.Context, rr git.RevRange, format git.CommitLogFormat) (string, error)
 	IsAncestor(ctx context.Context, ancestor, descendant string) (bool, error)
@@ -135,18 +143,23 @@ type GitDiffer interface {
 
 // WorkingTree handles worktree and staging area operations
 type WorkingTree interface {
-	HasStagedChanges(ctx context.Context) (bool, error)
-	HasUnstagedChanges(ctx context.Context) (bool, error)
-	GetUntrackedFiles(ctx context.Context) ([]string, error)
+	gitWorkingTree
 	// GetWorkingTreeStatus returns all three working-tree flags in one git call.
 	// Prefer this over calling Has* individually when multiple flags are needed.
 	GetWorkingTreeStatus(ctx context.Context) (git.WorktreeStatus, error)
+	GetUntrackedFileHunks(ctx context.Context) ([]git.Hunk, error)
+	StashList(ctx context.Context) (string, error)
+}
+
+type gitWorkingTree interface {
+	HasStagedChanges(ctx context.Context) (bool, error)
+	HasUnstagedChanges(ctx context.Context) (bool, error)
+	GetUntrackedFiles(ctx context.Context) ([]string, error)
 	GetUnstagedDiff(ctx context.Context, files ...string) (string, error)
 	// GetUnstagedDiffBinary is like GetUnstagedDiff but includes full binary
 	// content (`git diff --binary`) so the result can be reapplied with
 	// `git apply`.
 	GetUnstagedDiffBinary(ctx context.Context, files ...string) (string, error)
-	GetUntrackedFileHunks(ctx context.Context) ([]git.Hunk, error)
 	GetCommitTemplate(ctx context.Context) (string, error)
 	GetUnmergedFiles(ctx context.Context) ([]string, error)
 	ParseStagedHunks(ctx context.Context) ([]git.Hunk, error)
@@ -156,7 +169,6 @@ type WorkingTree interface {
 	GetRebaseHead(ctx context.Context) (string, error)
 	HasUncommittedChanges(ctx context.Context) bool
 	CheckoutPaths(ctx context.Context, branch string, pathspecs []string) error
-	StashList(ctx context.Context) (string, error)
 }
 
 // StackView is the narrow read surface for consumers that display or analyze
@@ -263,17 +275,21 @@ type BranchTracking interface {
 
 // BranchMutations handles branch lifecycle operations
 type BranchMutations interface {
+	gitBranchChanges
 	RenameBranch(ctx context.Context, oldBranch, newBranch Branch) error
 	DeleteBranch(ctx context.Context, branch Branch) error
 	DeleteBranches(ctx context.Context, branches Branches) ([]string, error)
 	CheckoutBranch(ctx context.Context, branch Branch) error
 	CreateAndCheckoutBranch(ctx context.Context, branch Branch) error
-	UpdateBranchRef(ctx context.Context, branchName, revision string) error
 	CreateBranch(ctx context.Context, branchName string, startPoint string) error
 	ResetHard(ctx context.Context, revision string) error
-	SoftReset(ctx context.Context, revision string) error
 	Merge(ctx context.Context, revision string, opts MergeOptions) error
 	MergeMultiple(ctx context.Context, branches []string, opts MergeOptions) error
+}
+
+type gitBranchChanges interface {
+	UpdateBranchRef(ctx context.Context, branchName, revision string) error
+	SoftReset(ctx context.Context, revision string) error
 	InteractiveRebase(ctx context.Context, onto string) error
 	RebaseAbort(ctx context.Context) error
 	MergeAbort(ctx context.Context) error
@@ -281,7 +297,11 @@ type BranchMutations interface {
 
 // CommitOperations handles staging and committing
 type CommitOperations interface {
+	gitStaging
 	Commit(ctx context.Context, opts git.CommitOptions) error
+}
+
+type gitStaging interface {
 	StageAll(ctx context.Context) error
 	StagePatch(ctx context.Context) error
 	StageHunks(ctx context.Context, hunks []git.Hunk) error
@@ -297,15 +317,10 @@ type CommitOperations interface {
 
 // WorktreeOperations handles worktree management
 type WorktreeOperations interface {
-	AddWorktree(ctx context.Context, path WorktreePath, branch string, detach git.WorktreeDetachMode) error
-	RemoveWorktree(ctx context.Context, path WorktreePath) error
-	ForceRemoveWorktree(ctx context.Context, path WorktreePath) error
-	WorktreeHasUncommittedChanges(ctx context.Context, worktreePath WorktreePath) (bool, error)
-	WorktreeHasTrackedChanges(ctx context.Context, worktreePath WorktreePath) (bool, error)
+	gitWorktrees
 	UntrackedCollision(ctx context.Context, branchName string, worktreePath WorktreePath) (collides, known bool)
 	// WorktreeRebaseInProgress reports whether a rebase is active in worktreePath.
 	WorktreeRebaseInProgress(ctx context.Context, worktreePath WorktreePath) bool
-	ListIgnoredFiles(ctx context.Context, worktreePath WorktreePath) ([]string, error)
 	// CreateTemporaryWorktree creates a detached temporary worktree. Pass
 	// WorktreePruneSkip when creating several in parallel after calling
 	// PruneWorktrees once, to avoid racing on the prune.
@@ -313,6 +328,15 @@ type WorktreeOperations interface {
 	PruneWorktrees(ctx context.Context) error
 	// PruneOrphanedWorktreePathRefs removes stale reverse registration refs.
 	PruneOrphanedWorktreePathRefs(ctx context.Context) (int, error)
+}
+
+type gitWorktrees interface {
+	AddWorktree(ctx context.Context, path WorktreePath, branch string, detach git.WorktreeDetachMode) error
+	RemoveWorktree(ctx context.Context, path WorktreePath) error
+	ForceRemoveWorktree(ctx context.Context, path WorktreePath) error
+	WorktreeHasUncommittedChanges(ctx context.Context, worktreePath WorktreePath) (bool, error)
+	WorktreeHasTrackedChanges(ctx context.Context, worktreePath WorktreePath) (bool, error)
+	ListIgnoredFiles(ctx context.Context, worktreePath WorktreePath) ([]string, error)
 }
 
 // WorktreeName identifies a Stackit-managed worktree's user-facing name. It

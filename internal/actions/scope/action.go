@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/getstackit/stackit/internal/actions/handler"
+
 	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/errors"
@@ -37,12 +39,7 @@ type Deps struct {
 }
 
 // Action implements the stackit scope command
-func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error {
-	if handler == nil {
-		handler = &NullHandler{}
-	}
-	defer handler.Cleanup()
-
+func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirmer) error {
 	eng, out := deps.Engine, deps.Out
 
 	// Get current branch
@@ -116,15 +113,13 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		out.Info("Set scope for branch %s to: %s", output.BranchName(currentBranch), output.Dim(opts.Scope))
 
 		// Rename prompt - only if scope changed and branch name contains old scope
-		if oldScope.IsDefined() && !oldScope.Equal(newScope) && strings.Contains(currentBranch, oldScope.String()) {
-			confirmed, err := handler.PromptConfirmRename(currentBranch, oldScope.String(), opts.Scope)
-			if err == nil && confirmed {
-				newName := strings.Replace(currentBranch, oldScope.String(), opts.Scope, 1)
-				if err := eng.RenameBranch(ctx, eng.GetBranch(currentBranch), eng.GetBranch(newName)); err != nil {
-					out.Info("Warning: failed to rename branch: %v", err)
-				} else {
-					out.Info("Renamed branch %s to %s.", output.BranchName(currentBranch), output.CurrentBranch(newName))
-				}
+		if oldScope.IsDefined() && !oldScope.Equal(newScope) && strings.Contains(currentBranch, oldScope.String()) &&
+			confirmRename(out, prompt, oldScope.String(), opts.Scope) {
+			newName := strings.Replace(currentBranch, oldScope.String(), opts.Scope, 1)
+			if err := eng.RenameBranch(ctx, currentBranchObj, eng.GetBranch(newName)); err != nil {
+				out.Info("Warning: failed to rename branch: %v", err)
+			} else {
+				out.Info("Renamed branch %s to %s.", output.BranchName(currentBranch), output.CurrentBranch(newName))
 			}
 		}
 	}
@@ -136,4 +131,14 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	}
 
 	return nil
+}
+
+func confirmRename(out output.Output, prompt handler.Confirmer, oldScope, newScope string) bool {
+	message := fmt.Sprintf("Branch name contains '%s', but its scope is now '%s'.", oldScope, newScope)
+	if prompt == nil {
+		out.Info("%s Use interactive mode to rename.", message)
+		return false
+	}
+	confirmed, err := prompt.Confirm(message+" Would you like to rename the branch?", true)
+	return err == nil && confirmed
 }

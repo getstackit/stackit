@@ -17,11 +17,10 @@ import (
 
 // GitHubSyncResult holds the results from GitHub PR info sync (network operation)
 type GitHubSyncResult struct {
-	BranchNames []string
-	RepoOwner   string
-	RepoName    string
-	PRInfos     map[string]*github.PullRequestInfo
-	mu          sync.Mutex
+	RepoOwner string
+	RepoName  string
+	PRInfos   map[string]*github.PullRequestInfo
+	mu        sync.Mutex
 }
 
 // syncGitHubPRInfo fetches PR info from GitHub (network operation only)
@@ -42,10 +41,10 @@ func syncGitHubPRInfo(remoteCtx context.Context, deps Deps) (*GitHubSyncResult, 
 	deps.Log.Info("github sync setup completed durationMs=%v branchCount=%v", time.Since(setupStart).Milliseconds(), len(branchNames))
 
 	result := &GitHubSyncResult{
-		BranchNames: branchNames,
-		RepoOwner:   repo.Owner,
-		RepoName:    repo.Name,
-		PRInfos:     make(map[string]*github.PullRequestInfo),
+
+		RepoOwner: repo.Owner,
+		RepoName:  repo.Name,
+		PRInfos:   make(map[string]*github.PullRequestInfo),
 	}
 
 	if !repo.IsHosted() {
@@ -58,10 +57,10 @@ func syncGitHubPRInfo(remoteCtx context.Context, deps Deps) (*GitHubSyncResult, 
 	knownPRNumbers := make(map[string]git.PRNumber)
 	for _, branch := range allBranches {
 		prInfo, err := branch.PrInfo()
-		if err != nil || prInfo == nil || prInfo.Number() == nil || *prInfo.Number() <= 0 {
+		if err != nil || prInfo == nil || prInfo.Number == nil || *prInfo.Number <= 0 {
 			continue
 		}
-		knownPRNumbers[branch.Name()] = *prInfo.Number()
+		knownPRNumbers[branch.Name()] = *prInfo.Number
 	}
 
 	// Sync PR info from GitHub (this is already parallelized internally)
@@ -90,22 +89,7 @@ func processGitHubSyncResult(ctx context.Context, deps Deps, result *GitHubSyncR
 	// Collect into a map first so we can write all updates in one atomic batch.
 	updates := make(map[string]*engine.PrInfo, len(result.PRInfos))
 	for name, prInfo := range result.PRInfos {
-		branch := eng.GetBranch(name)
-
-		lockReason := engine.LockReasonNone
-		if existing, err := branch.PrInfo(); err == nil && existing != nil {
-			lockReason = existing.LockReason()
-		}
-
-		updates[name] = engine.NewPrInfo(engine.PrInfoFields{
-			Number:  &prInfo.Number,
-			Title:   prInfo.Title,
-			Body:    prInfo.Body,
-			State:   prInfo.State,
-			Base:    prInfo.Base,
-			URL:     prInfo.HTMLURL,
-			IsDraft: prInfo.Draft,
-		}).WithLockReason(lockReason)
+		updates[name] = actions.RefreshedPR(eng.GetBranch(name), prInfo)
 	}
 
 	if err := eng.BatchUpsertPrInfo(ctx, updates); err != nil {

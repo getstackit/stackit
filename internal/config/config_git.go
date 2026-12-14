@@ -732,154 +732,51 @@ func (c *GitConfig) SetSubmitWeb(web string) error {
 	return c.store.Set(KeySubmitWeb, web)
 }
 
+// submitList keeps personal values first, then adds any new project defaults.
+func (c *GitConfig) submitList(key string, defaults func(SubmitConfig) []string) []string {
+	values, _ := c.store.GetAll(key)
+	if c.project != nil {
+		values = slices.Concat(values, defaults(c.project.Submit))
+	}
+	return xslices.Unique(values)
+}
+
+func (c *GitConfig) addSubmitValue(key, value string) error {
+	personal, _ := c.store.GetAll(key)
+	if slices.Contains(personal, value) {
+		return nil
+	}
+	return c.store.Add(key, value)
+}
+
 // SubmitLabels returns the default labels for PRs.
-// Merges labels from git config and project config (deduplicated).
 func (c *GitConfig) SubmitLabels() []string {
-	labels := []string{}
-
-	// Add labels from git config
-	gitLabels, _ := c.store.GetAll(KeySubmitLabels)
-	for _, l := range gitLabels {
-		if !slices.Contains(labels, l) {
-			labels = append(labels, l)
-		}
-	}
-
-	// Add labels from project config
-	if c.project != nil && c.project.HasSubmitLabels() {
-		for _, l := range c.project.Submit.Labels {
-			if !slices.Contains(labels, l) {
-				labels = append(labels, l)
-			}
-		}
-	}
-
-	return labels
+	return c.submitList(KeySubmitLabels, func(s SubmitConfig) []string { return s.Labels })
 }
 
-// SetSubmitLabels sets the default labels for PRs.
-// This replaces all existing labels.
-func (c *GitConfig) SetSubmitLabels(labels []string) error {
-	// Clear existing labels
-	if err := c.store.Unset(KeySubmitLabels); err != nil {
-		return err
-	}
-	// Add new labels
-	for _, label := range labels {
-		if err := c.store.Add(KeySubmitLabels, label); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// AddSubmitLabel adds a label to the default labels.
+// AddSubmitLabel adds a personal default label.
 func (c *GitConfig) AddSubmitLabel(label string) error {
-	currentLabels, _ := c.store.GetAll(KeySubmitLabels)
-	if slices.Contains(currentLabels, label) {
-		return nil // Already exists
-	}
-	return c.store.Add(KeySubmitLabels, label)
+	return c.addSubmitValue(KeySubmitLabels, label)
 }
 
 // SubmitReviewers returns the default reviewers for PRs.
-// Merges reviewers from git config and project config (deduplicated).
 func (c *GitConfig) SubmitReviewers() []string {
-	reviewers := []string{}
-
-	// Add reviewers from git config
-	gitReviewers, _ := c.store.GetAll(KeySubmitReviewers)
-	for _, r := range gitReviewers {
-		if !slices.Contains(reviewers, r) {
-			reviewers = append(reviewers, r)
-		}
-	}
-
-	// Add reviewers from project config
-	if c.project != nil && c.project.HasSubmitReviewers() {
-		for _, r := range c.project.Submit.Reviewers {
-			if !slices.Contains(reviewers, r) {
-				reviewers = append(reviewers, r)
-			}
-		}
-	}
-
-	return reviewers
+	return c.submitList(KeySubmitReviewers, func(s SubmitConfig) []string { return s.Reviewers })
 }
 
-// SetSubmitReviewers sets the default reviewers for PRs.
-// This replaces all existing reviewers.
-func (c *GitConfig) SetSubmitReviewers(reviewers []string) error {
-	// Clear existing reviewers
-	if err := c.store.Unset(KeySubmitReviewers); err != nil {
-		return err
-	}
-	// Add new reviewers
-	for _, reviewer := range reviewers {
-		if err := c.store.Add(KeySubmitReviewers, reviewer); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// AddSubmitReviewer adds a reviewer to the default reviewers.
+// AddSubmitReviewer adds a personal default reviewer.
 func (c *GitConfig) AddSubmitReviewer(reviewer string) error {
-	currentReviewers, _ := c.store.GetAll(KeySubmitReviewers)
-	if slices.Contains(currentReviewers, reviewer) {
-		return nil // Already exists
-	}
-	return c.store.Add(KeySubmitReviewers, reviewer)
+	return c.addSubmitValue(KeySubmitReviewers, reviewer)
 }
 
 // SubmitAssignees returns the default assignees for PRs.
-// Merges assignees from git config and project config (deduplicated).
 func (c *GitConfig) SubmitAssignees() []string {
-	assignees := []string{}
-
-	// Add assignees from git config
-	gitAssignees, _ := c.store.GetAll(KeySubmitAssignees)
-	for _, a := range gitAssignees {
-		if !slices.Contains(assignees, a) {
-			assignees = append(assignees, a)
-		}
-	}
-
-	// Add assignees from project config
-	if c.project != nil && c.project.HasSubmitAssignees() {
-		for _, a := range c.project.Submit.Assignees {
-			if !slices.Contains(assignees, a) {
-				assignees = append(assignees, a)
-			}
-		}
-	}
-
-	return assignees
+	return c.submitList(KeySubmitAssignees, func(s SubmitConfig) []string { return s.Assignees })
 }
 
-// SetSubmitAssignees sets the default assignees for PRs.
-// This replaces all existing assignees.
-func (c *GitConfig) SetSubmitAssignees(assignees []string) error {
-	// Clear existing assignees
-	if err := c.store.Unset(KeySubmitAssignees); err != nil {
-		return err
-	}
-	// Add new assignees
-	for _, assignee := range assignees {
-		if err := c.store.Add(KeySubmitAssignees, assignee); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// AddSubmitAssignee adds an assignee to the default assignees.
+// AddSubmitAssignee adds a personal default assignee.
 func (c *GitConfig) AddSubmitAssignee(assignee string) error {
-	currentAssignees, _ := c.store.GetAll(KeySubmitAssignees)
-	if slices.Contains(currentAssignees, assignee) {
-		return nil // Already exists
-	}
-	return c.store.Add(KeySubmitAssignees, assignee)
+	return c.addSubmitValue(KeySubmitAssignees, assignee)
 }
 
 // Save is a no-op for GitConfig since git config writes are immediate.
@@ -900,11 +797,6 @@ func (c *GitConfig) UnsetBranchNamePattern() error {
 	return c.store.Unset(KeyBranchPattern)
 }
 
-// UnsetStackShape removes the personal topology override.
-func (c *GitConfig) UnsetStackShape() error {
-	return c.store.Unset(KeyStackShape)
-}
-
 // UnsetSubmitFooter removes the personal submit footer setting, reverting to project/default.
 func (c *GitConfig) UnsetSubmitFooter() error {
 	return c.store.Unset(KeySubmitFooter)
@@ -913,31 +805,6 @@ func (c *GitConfig) UnsetSubmitFooter() error {
 // UnsetMergeMethod removes the personal merge method setting, reverting to project/default.
 func (c *GitConfig) UnsetMergeMethod() error {
 	return c.store.Unset(KeyMergeMethod)
-}
-
-// UnsetWorktreeBasePath removes the personal worktree base path setting, reverting to project/default.
-func (c *GitConfig) UnsetWorktreeBasePath() error {
-	return c.store.Unset(KeyWorktreeBasePath)
-}
-
-// UnsetWorktreeAutoClean removes the personal worktree auto clean setting, reverting to project/default.
-func (c *GitConfig) UnsetWorktreeAutoClean() error {
-	return c.store.Unset(KeyWorktreeAutoClean)
-}
-
-// UnsetSplitHunkSelector removes the personal split hunk selector setting, reverting to project/default.
-func (c *GitConfig) UnsetSplitHunkSelector() error {
-	return c.store.Unset(KeySplitHunkSelector)
-}
-
-// UnsetUndoStackDepth removes the personal undo stack depth setting, reverting to project/default.
-func (c *GitConfig) UnsetUndoStackDepth() error {
-	return c.store.Unset(KeyUndoDepth)
-}
-
-// UnsetUndoEnabled removes the personal undo enabled setting, reverting to project/default.
-func (c *GitConfig) UnsetUndoEnabled() error {
-	return c.store.Unset(KeyUndoEnabled)
 }
 
 // UnsetCICommand removes the personal CI command setting, reverting to project/default.
@@ -953,26 +820,6 @@ func (c *GitConfig) UnsetCITimeout() error {
 // UnsetMaxConcurrency removes the personal max concurrency setting, reverting to default.
 func (c *GitConfig) UnsetMaxConcurrency() error {
 	return c.store.Unset(KeyMaxConcurrency)
-}
-
-// UnsetNavigationWhen removes the personal navigation.when setting, reverting to project/default.
-func (c *GitConfig) UnsetNavigationWhen() error {
-	return c.store.Unset(KeyNavigationWhen)
-}
-
-// UnsetNavigationMarker removes the personal navigation.marker setting, reverting to project/default.
-func (c *GitConfig) UnsetNavigationMarker() error {
-	return c.store.Unset(KeyNavigationMarker)
-}
-
-// UnsetNavigationLocation removes the personal navigation.location setting, reverting to project/default.
-func (c *GitConfig) UnsetNavigationLocation() error {
-	return c.store.Unset(KeyNavigationLocation)
-}
-
-// UnsetNavigationShowMerged removes the personal navigation.showMerged setting, reverting to project/default.
-func (c *GitConfig) UnsetNavigationShowMerged() error {
-	return c.store.Unset(KeyNavigationShowMerged)
 }
 
 // UnsetSubmitDraft removes the personal submit.draft setting, reverting to project/default.

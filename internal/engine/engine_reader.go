@@ -232,13 +232,6 @@ func (e *engineImpl) FindBranchesForCommits(ctx context.Context, commitSHAs []st
 	return result
 }
 
-// RefDecorations returns local branch and tag refs grouped by the commit SHA
-// they point at, for git-log-style annotations. Annotated tags are dereferenced
-// to the commit they wrap. Thin passthrough to the git layer.
-func (e *engineImpl) RefDecorations(ctx context.Context) (map[string][]git.RefDecoration, error) {
-	return e.git.RefDecorations(ctx)
-}
-
 // SortBranchesTopologically sorts branches so parents come before children.
 // This ensures correct restack order (bottom of stack first).
 func (e *engineImpl) SortBranchesTopologically(ctx context.Context, branches Branches) Branches {

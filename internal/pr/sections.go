@@ -180,17 +180,17 @@ func (n *Navigation) renderNavigationContent(branch string, opts NavigationOptio
 		// Add notice if present in PrInfo
 		prInfo := facts.PRInfo()
 		if prInfo != nil {
-			if prInfo.MergeBranch() != "" {
-				if prInfo.State() == git.PRStateMerged {
+			if prInfo.MergeBranch != "" {
+				if prInfo.State == git.PRStateMerged {
 					content.WriteString("> 💡 **Notice**: This PR was merged via a merge branch.\n\n")
 				} else {
-					mergeBranch := prInfo.MergeBranch()
+					mergeBranch := prInfo.MergeBranch
 					msg := fmt.Sprintf("> 💡 **Notice**: This PR is part of a stack merge into branch `%s`.\n\n", mergeBranch)
 
 					// If we can find the PR number for the merge branch, show it
 					mBranch, _ := n.topology.Branch(mergeBranch)
-					if mPrInfo := mBranch.PRInfo(); mPrInfo != nil && mPrInfo.Number() != nil {
-						msg = fmt.Sprintf("> 💡 **Notice**: This PR is part of a stack merge. See PR #%d for details.\n\n", *mPrInfo.Number())
+					if mPrInfo := mBranch.PRInfo(); mPrInfo != nil && mPrInfo.Number != nil {
+						msg = fmt.Sprintf("> 💡 **Notice**: This PR is part of a stack merge. See PR #%d for details.\n\n", *mPrInfo.Number)
 					}
 					content.WriteString(msg)
 				}
@@ -211,7 +211,7 @@ func (n *Navigation) renderNavigationContent(branch string, opts NavigationOptio
 			if branch == n.topology.TrunkName() {
 				depth = b.Depth
 			}
-			fmt.Fprintf(&content, "\n%s* **PR #%d**%s", strings.Repeat("  ", depth), *b.PRInfo().Number(), marker)
+			fmt.Fprintf(&content, "\n%s* **PR #%d**%s", strings.Repeat("  ", depth), *b.PRInfo().Number, marker)
 		}
 
 		// Add merged downstack history if enabled

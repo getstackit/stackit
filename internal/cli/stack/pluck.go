@@ -64,10 +64,9 @@ would occur, the pluck will abort without making any changes.`,
 					}
 				}
 
-				// Create runner and handler
-				runner, handler := NewPluckUI(ctx.Output, ctx.Logger, ctx.Interactive)
-				if runner != nil {
-					defer runner.Cleanup()
+				var confirm func(pluck.Preview) (bool, error)
+				if ctx.Interactive {
+					confirm = func(p pluck.Preview) (bool, error) { return promptConfirmPluck(ctx.Output, p) }
 				}
 
 				// Run pluck action
@@ -75,7 +74,7 @@ would occur, the pluck will abort without making any changes.`,
 					Source:      sourceBranch,
 					Onto:        ontoBranch,
 					SkipConfirm: yes,
-				}, handler)
+				}, confirm)
 			})
 		},
 	}

@@ -98,11 +98,7 @@ Examples:
 					explicitScopeSet := cmd.Flags().Changed("stack") || cmd.Flags().Changed("downstack") || cmd.Flags().Changed("upstack")
 					if parallel && !explicitScopeSet {
 						// Parallel mode defaults to entire stack
-						opts.Scope = engine.StackRange{
-							IncludeCurrent:    true,
-							RecursiveParents:  true,
-							RecursiveChildren: true,
-						}
+						opts.Scope = engine.StackRangeFull()
 					} else {
 						opts.Scope = engine.StackRange{IncludeCurrent: true}
 						switch {

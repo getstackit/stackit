@@ -155,10 +155,7 @@ func (h *NullEventHandler) Start(_ *Plan) {}
 func (h *NullEventHandler) EmitEvent(_ Event) {}
 
 // Complete implements EventHandler.
-func (h *NullEventHandler) Complete(_ *Result) {}
-
-// Cleanup implements EventHandler.
-func (h *NullEventHandler) Cleanup() {}
+func (h *NullEventHandler) Complete(_ *ConsolidationResult) {}
 
 // ExecuteOptions contains options for executing a merge plan
 type ExecuteOptions struct {
@@ -212,11 +209,7 @@ func Execute(ctx context.Context, deps Deps, opts ExecuteOptions) error {
 
 	// Always call Complete to allow handlers to clean up (TUI, etc.)
 	// consolidationResult will be nil if it wasn't reached or failed
-	opts.Handler.Complete(&Result{
-		Success:             consolidationResult != nil || err == nil,
-		ConsolidationResult: consolidationResult,
-		Error:               err,
-	})
+	opts.Handler.Complete(consolidationResult)
 
 	return err
 }
@@ -237,61 +230,20 @@ func executeSteps(ctx context.Context, deps Deps, eng mergeExecuteEngine, opts E
 	}
 
 	for i, step := range plan.Steps {
-		stepRef := &plan.Steps[i]
+		opts.Handler.EmitEvent(Event{Type: EventStarted, StepIndex: i, Message: step.Description})
 
-		// Report step started
-		opts.Handler.EmitEvent(Event{
-			Phase:     phaseFromStep(stepRef),
-			Type:      EventStarted,
-			StepIndex: i,
-			Step:      stepRef,
-			Message:   step.Description,
-		})
-
-		// 1. Re-validate preconditions for this step
 		if err := validateStepPreconditions(ctx, step, eng, deps.GitHub(), opts); err != nil {
-			opts.Handler.EmitEvent(Event{
-				Phase:     phaseFromStep(stepRef),
-				Type:      EventFailed,
-				StepIndex: i,
-				Step:      stepRef,
-				Error:     err,
-			})
+			opts.Handler.EmitEvent(Event{Type: EventFailed, StepIndex: i, Error: err})
 			return fmt.Errorf("step %d (%s) failed precondition: %w", i+1, step.Description, err)
 		}
-
-		// 2. Execute the step (with progress reporting for wait steps)
-		if err := executeStepWithProgress(ctx, deps, step, i, eng, opts, worktrees); err != nil {
+		if err := executeStep(ctx, deps, step, i, eng, opts, worktrees); err != nil {
 			deps.Out.Debug("Step %d (%s) failed: %v", i+1, step.Description, err)
-			opts.Handler.EmitEvent(Event{
-				Phase:     phaseFromStep(stepRef),
-				Type:      EventFailed,
-				StepIndex: i,
-				Step:      stepRef,
-				Error:     err,
-			})
+			opts.Handler.EmitEvent(Event{Type: EventFailed, StepIndex: i, Error: err})
 			return fmt.Errorf("step %d (%s) failed: %w", i+1, step.Description, err)
 		}
-
-		// 3. Report step completed
-		opts.Handler.EmitEvent(Event{
-			Phase:     phaseFromStep(stepRef),
-			Type:      EventCompleted,
-			StepIndex: i,
-			Step:      stepRef,
-		})
+		opts.Handler.EmitEvent(Event{Type: EventCompleted, StepIndex: i})
 	}
-
 	return nil
-}
-
-// executeStepWithProgress executes a step with progress reporting
-func executeStepWithProgress(ctx context.Context, deps Deps, step PlanStep, stepIndex int, eng mergeExecuteEngine, opts ExecuteOptions, worktrees git.WorktreeList) error {
-	// Special handling for wait steps to report progress
-	if step.StepType == StepWaitCI {
-		return executeWaitCIWithProgress(ctx, deps, step, stepIndex, eng, opts)
-	}
-	return executeStep(ctx, deps, step, stepIndex, eng, opts, worktrees)
 }
 
 // executeStep executes a single step
@@ -471,9 +423,7 @@ func executeStep(ctx context.Context, deps Deps, step PlanStep, stepIndex int, e
 		}
 
 	case StepWaitCI:
-		// StepWaitCI should be handled by executeStepWithProgress, not executeStep.
-		// If we reach here, it's a programming error.
-		return errors.New("internal error: StepWaitCI should be handled by executeStepWithProgress, not executeStep")
+		return executeWaitCIWithProgress(ctx, deps, step, stepIndex, eng, opts)
 
 	default:
 		return fmt.Errorf("unknown step type: %s", step.StepType)

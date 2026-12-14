@@ -238,7 +238,7 @@ func TestSyncDraftPRs(t *testing.T) {
 	// 2. Verify it's a draft locally
 	branch := eng.GetBranch("branch-a")
 	prInfo, _ := branch.PrInfo()
-	require.True(t, prInfo.IsDraft())
+	require.True(t, prInfo.IsDraft)
 
 	// 3. Run sync
 	err = sync.Action(sh.Context.Context, common.SyncDeps(sh.Context), sync.Options{}, nil)

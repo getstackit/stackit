@@ -115,9 +115,8 @@ func TestSyncDiamondStackParentPreservation(t *testing.T) {
 		// Call PushParentsToGitHub - this should push local parent (branch-a) to GitHub
 		// and NOT modify local parent based on GitHub's stale base
 		githubResult := &GitHubSyncResult{
-			BranchNames: []string{"branch-a", "branch-b", "branch-c"},
-			RepoOwner:   testOwner,
-			RepoName:    testRepo,
+			RepoOwner: testOwner,
+			RepoName:  testRepo,
 			PRInfos: map[string]*stackitgithub.PullRequestInfo{
 				"branch-a": {Number: git.PRNumber(prNumber1), Base: "main", State: "open"},
 				"branch-b": {Number: git.PRNumber(prNumber2), Base: "branch-a", State: "open"},
@@ -350,9 +349,7 @@ func TestSyncDiamondStackParentPreservation(t *testing.T) {
 func storeLocalPRInfo(t *testing.T, eng engine.Engine, branchName string, prNumber git.PRNumber, baseBranch string) {
 	t.Helper()
 	branch := eng.GetBranch(branchName)
-	err := eng.UpsertPrInfo(t.Context(), branch, testhelpers.NewTestPrInfoWithTitle(prNumber, branchName+" PR").
-		WithBase(baseBranch).
-		WithURL("https://github.com/owner/repo/pull/"+string(rune('0'+prNumber))))
+	err := eng.UpsertPrInfo(t.Context(), branch, &engine.PrInfo{Number: &prNumber, State: git.PRStateOpen, Title: branchName + " PR", Base: baseBranch, URL: "https://github.com/owner/repo/pull/" + string(rune('0'+prNumber))})
 	require.NoError(t, err)
 }
 
@@ -399,9 +396,8 @@ func TestPushParentsToGitHubSkipsChildrenOfMergedParents(t *testing.T) {
 			s.Context.GitHubClient = testhelpers.NewMockGitHubClientInterface(client, owner, repo, mockConfig)
 
 			githubResult := &GitHubSyncResult{
-				BranchNames: []string{"branch-a", "branch-b"},
-				RepoOwner:   testOwner,
-				RepoName:    testRepo,
+				RepoOwner: testOwner,
+				RepoName:  testRepo,
 				PRInfos: map[string]*stackitgithub.PullRequestInfo{
 					"branch-a": {Number: 1, Base: "main", State: tt.parentState},
 					// GitHub already retargeted branch-b to main.

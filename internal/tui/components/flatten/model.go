@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/progress"
-	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/getstackit/stackit/internal/tui/core"
@@ -39,7 +38,6 @@ type Model struct {
 	Phases          []PhaseItem
 	CurrentPhase    Phase
 	Progress        progress.Model
-	spinner         spinner.Model // Use local spinner for custom style
 	ValidatingIdx   int
 	ValidatingTotal int
 	CurrentBranch   string
@@ -78,10 +76,6 @@ func NewModel() *Model {
 	)
 
 	commonStyles := style.DefaultCommonStyles()
-	s := spinner.New()
-	s.Spinner = spinner.Dot
-	s.Style = commonStyles.Spinner
-
 	m := &Model{
 		Phases: []PhaseItem{
 			{Phase: PhaseAnalyzing, Status: core.StatusPending, Message: "Analyzing stack structure..."},
@@ -89,8 +83,8 @@ func NewModel() *Model {
 			{Phase: PhaseFlattening, Status: core.StatusPending, Message: "Moving branches..."},
 			{Phase: PhaseRestacking, Status: core.StatusPending, Message: "Restacking branches..."},
 		},
-		Progress: p,
-		spinner:  s,
+		Progress:  p,
+		BaseModel: core.NewBaseModel(commonStyles.Spinner),
 	}
 	m.Width = 80 // Set BaseModel's Width
 	return m
@@ -100,20 +94,11 @@ func NewModel() *Model {
 func (m *Model) Init() tea.Cmd {
 	// Signal that the program is ready to receive messages via BaseModel
 	m.SignalReady()
-	return m.spinner.Tick
+	return m.Spinner.Tick
 }
 
 // Update handles messages
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// Handle spinner ticks with our custom spinner BEFORE HandleCommonMsg
-	// (HandleCommonMsg would update BaseModel.Spinner instead)
-	if tickMsg, ok := msg.(spinner.TickMsg); ok {
-		var cmd tea.Cmd
-		m.spinner, cmd = m.spinner.Update(tickMsg)
-		return m, cmd
-	}
-
-	// Handle common messages via BaseModel (key events, window resize)
 	if handled, cmd := m.HandleCommonMsg(msg); handled {
 		return m, cmd
 	}
@@ -180,7 +165,6 @@ func (m *Model) View() tea.View {
 
 	// Get shared styles and icons
 	statusStyles := style.DefaultStatusStyles()
-	statusIcons := style.DefaultStatusIcons()
 	commonStyles := style.DefaultCommonStyles()
 
 	// Progress bar at top (during analyzing or validating phases)
@@ -207,10 +191,10 @@ func (m *Model) View() tea.View {
 		firstPhase = false
 
 		// Phase header
-		icon := statusIcons.Done
+		icon := "✓"
 		phaseStyle := statusStyles.Done
 		if phase.Status == core.StatusActive {
-			icon = m.spinner.View()
+			icon = m.Spinner.View()
 			phaseStyle = statusStyles.Active
 		}
 

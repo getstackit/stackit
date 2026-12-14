@@ -447,8 +447,9 @@ Register the option in `internal/config/metadata.go`. For example, the
 - Add the YAML field to `ProjectConfig` and return it from the binding.
   Use pointers when an explicit false or zero differs from omission.
   The getter resolves personal, team and default values in that order.
-- For additive lists, `listSetting` reads the merged list. Keep operations
-  like `.add`, `.remove` and `.clear` in the CLI where their semantics differ.
+- For submit lists, use `submitListSetting` to register the merged getter,
+  item name and add method. The CLI uses these for `.add` and `.clear`.
+  Trunks use `listSetting` with separate CLI handling for removal and validation.
   Use `CLIExample` to show one argument when the YAML template differs.
 - Run `go test ./internal/config -run TestGenerateConfigTemplate_Golden -update`
   and inspect the template diff. Then run `go test ./internal/config ./internal/cli`.

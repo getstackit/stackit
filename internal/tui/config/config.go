@@ -104,10 +104,6 @@ func TUIAction(repoRoot string) error {
 					out.Info("Failed to set branch.pattern: %v", err)
 					continue
 				}
-				if err := cfg.Save(); err != nil {
-					out.Info("Failed to save config: %v", err)
-					continue
-				}
 				out.Info("Set branch.pattern to: %s", newPattern)
 			}
 
@@ -214,10 +210,6 @@ func TUIAction(repoRoot string) error {
 			if newValue != currentSelector {
 				if err := cfg.SetSplitHunkSelector(newValue); err != nil {
 					out.Info("Failed to set split.hunkSelector: %v", err)
-					continue
-				}
-				if err := cfg.Save(); err != nil {
-					out.Info("Failed to save config: %v", err)
 					continue
 				}
 				out.Info("Set split.hunkSelector to: %s", newValue)

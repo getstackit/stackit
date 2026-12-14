@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -16,9 +17,8 @@ import (
 // This replaces the JSON-based config storage with native git config.
 // Configuration follows a layered system: personal git config > team project config > defaults.
 type GitConfig struct {
-	repoRoot string
-	store    *git.ConfigStore
-	project  *ProjectConfig // Team config from .stackit.yaml for fallback
+	store   *git.ConfigStore
+	project *ProjectConfig // Team config from .stackit.yaml for fallback
 }
 
 // LoadGitConfig loads configuration from git config.
@@ -27,11 +27,6 @@ type GitConfig struct {
 func LoadGitConfig(repoRoot string) (*GitConfig, error) {
 	store := git.NewConfigStore(repoRoot)
 
-	cfg := &GitConfig{
-		repoRoot: repoRoot,
-		store:    store,
-	}
-
 	// Check if we need to migrate from JSON
 	if needsMigration(repoRoot) {
 		if err := migrateFromJSON(repoRoot, store); err != nil {
@@ -39,7 +34,7 @@ func LoadGitConfig(repoRoot string) (*GitConfig, error) {
 		}
 	}
 
-	return cfg, nil
+	return &GitConfig{store: store}, nil
 }
 
 // LoadGitConfigWithProject loads configuration from git config with project config fallback.
@@ -72,20 +67,59 @@ func (c *GitConfig) ProjectConfig() *ProjectConfig {
 	return c.project
 }
 
+// team returns a zero-valued project when only personal config was loaded.
+func (c *GitConfig) team() *ProjectConfig {
+	if c.project != nil {
+		return c.project
+	}
+	return &ProjectConfig{}
+}
+
+// A personal key takes precedence even when it contains an invalid value.
+// In that case use the built-in default.
+func (c *GitConfig) boolValue(key string, team *bool, fallback bool) bool {
+	if c.store.Exists(key) {
+		return c.store.GetBoolWithDefault(key, fallback)
+	}
+	if team != nil {
+		return *team
+	}
+	return fallback
+}
+
+func (c *GitConfig) positiveInt(key string, team, fallback int) int {
+	if c.store.Exists(key) {
+		team = c.store.GetIntWithDefault(key, fallback)
+	}
+	if team > 0 {
+		return team
+	}
+	return fallback
+}
+
+func (c *GitConfig) enumValue(key, team, fallback string, valid []string) string {
+	v, _ := c.store.Get(key)
+	if v == "" {
+		return cmp.Or(team, fallback)
+	}
+	if !slices.Contains(valid, v) {
+		return fallback
+	}
+	return v
+}
+
+func (c *GitConfig) setEnum(key, label, value string, valid []string) error {
+	if !slices.Contains(valid, value) {
+		return fmt.Errorf("invalid %s: %s (must be one of: %s)", label, value, strings.Join(valid, ", "))
+	}
+	return c.store.Set(key, value)
+}
+
 // Trunk returns the primary trunk branch name.
 // Priority: personal git config > team project config > default.
 func (c *GitConfig) Trunk() string {
-	// Check personal git config first
-	trunk, _ := c.store.Get(KeyTrunk)
-	if trunk != "" {
-		return trunk
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasTrunk() {
-		return c.project.Trunk
-	}
-	// Return default
-	return DefaultTrunk
+	personal, _ := c.store.Get(KeyTrunk)
+	return cmp.Or(personal, c.team().Trunk, DefaultTrunk)
 }
 
 // SetTrunk sets the primary trunk branch name.
@@ -217,10 +251,7 @@ func (c *GitConfig) StackShape() string {
 	if slices.Contains(ValidStackShapes, shape) {
 		return shape
 	}
-	if c.project != nil && c.project.HasStackShape() {
-		return c.project.Stack.Shape
-	}
-	return StackShapeTree
+	return cmp.Or(c.team().Stack.Shape, StackShapeTree)
 }
 
 // LinearStacks reports whether the configured stack shape is linear.
@@ -230,25 +261,13 @@ func (c *GitConfig) LinearStacks() bool {
 
 // SetStackShape sets the allowed stack topology.
 func (c *GitConfig) SetStackShape(shape string) error {
-	if !slices.Contains(ValidStackShapes, shape) {
-		return fmt.Errorf("invalid stack.shape: %s (must be one of: %s)", shape, strings.Join(ValidStackShapes, ", "))
-	}
-	return c.store.Set(KeyStackShape, shape)
+	return c.setEnum(KeyStackShape, "stack.shape", shape, ValidStackShapes)
 }
 
 // SubmitFooter returns whether to include PR footer.
 // Priority: personal git config > team project config > default.
 func (c *GitConfig) SubmitFooter() bool {
-	// Check personal git config first
-	if c.store.Exists(KeySubmitFooter) {
-		return c.store.GetBoolWithDefault(KeySubmitFooter, DefaultSubmitFooter)
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasSubmitFooter() {
-		return c.project.GetSubmitFooter()
-	}
-	// Return default
-	return DefaultSubmitFooter
+	return c.boolValue(KeySubmitFooter, c.team().Submit.Footer, DefaultSubmitFooter)
 }
 
 // SetSubmitFooter sets whether to include PR footer.
@@ -259,36 +278,14 @@ func (c *GitConfig) SetSubmitFooter(enabled bool) error {
 // UndoStackDepth returns the max undo depth.
 // Priority: personal git config > team project config > default.
 func (c *GitConfig) UndoStackDepth() int {
-	// Check personal git config first
-	if c.store.Exists(KeyUndoDepth) {
-		depth := c.store.GetIntWithDefault(KeyUndoDepth, DefaultUndoDepth)
-		if depth < 1 {
-			return DefaultUndoDepth
-		}
-		return depth
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasUndoDepth() {
-		if c.project.Undo.Depth < 1 {
-			return DefaultUndoDepth
-		}
-		return c.project.Undo.Depth
-	}
-	// Return default
-	return DefaultUndoDepth
+	return c.positiveInt(KeyUndoDepth, c.team().Undo.Depth, DefaultUndoDepth)
 }
 
 // UndoEnabled reports whether undo snapshots should be taken.
 // When false, TakeBestEffortSnapshot is a no-op, eliminating snapshot overhead
 // for users who never run `stackit undo`.
 func (c *GitConfig) UndoEnabled() bool {
-	if c.store.Exists(KeyUndoEnabled) {
-		return c.store.GetBoolWithDefault(KeyUndoEnabled, DefaultUndoEnabled)
-	}
-	if c.project != nil && c.project.Undo.Enabled != nil {
-		return *c.project.Undo.Enabled
-	}
-	return DefaultUndoEnabled
+	return c.boolValue(KeyUndoEnabled, c.team().Undo.Enabled, DefaultUndoEnabled)
 }
 
 // SetUndoStackDepth sets the max undo depth.
@@ -307,17 +304,8 @@ func (c *GitConfig) SetUndoEnabled(enabled bool) error {
 // WorktreeBasePath returns the worktree base path.
 // Priority: personal git config > team project config > empty (not set).
 func (c *GitConfig) WorktreeBasePath() string {
-	// Check personal git config first
-	path, _ := c.store.Get(KeyWorktreeBasePath)
-	if path != "" {
-		return path
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasWorktreeBasePath() {
-		return c.project.Worktree.BasePath
-	}
-	// Return empty (not set)
-	return ""
+	personal, _ := c.store.Get(KeyWorktreeBasePath)
+	return cmp.Or(personal, c.team().Worktree.BasePath)
 }
 
 // SetWorktreeBasePath sets the worktree base path.
@@ -328,16 +316,7 @@ func (c *GitConfig) SetWorktreeBasePath(path string) error {
 // WorktreeAutoClean returns whether to auto-clean worktrees.
 // Priority: personal git config > team project config > default.
 func (c *GitConfig) WorktreeAutoClean() bool {
-	// Check personal git config first
-	if c.store.Exists(KeyWorktreeAutoClean) {
-		return c.store.GetBoolWithDefault(KeyWorktreeAutoClean, DefaultWorktreeAutoClean)
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasWorktreeAutoClean() {
-		return c.project.GetWorktreeAutoClean()
-	}
-	// Return default
-	return DefaultWorktreeAutoClean
+	return c.boolValue(KeyWorktreeAutoClean, c.team().Worktree.AutoClean, DefaultWorktreeAutoClean)
 }
 
 // SetWorktreeAutoClean sets whether to auto-clean worktrees.
@@ -348,17 +327,8 @@ func (c *GitConfig) SetWorktreeAutoClean(enabled bool) error {
 // MergeMethod returns the configured merge method (empty if not set).
 // Priority: personal git config > team project config > empty (not set).
 func (c *GitConfig) MergeMethod() github.MergeMethod {
-	// Check personal git config first
-	method, _ := c.store.Get(KeyMergeMethod)
-	if method != "" {
-		return github.MergeMethod(method)
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasMergeMethod() {
-		return github.MergeMethod(c.project.Merge.Method)
-	}
-	// Return empty (not set)
-	return ""
+	personal, _ := c.store.Get(KeyMergeMethod)
+	return github.MergeMethod(cmp.Or(personal, c.team().Merge.Method))
 }
 
 // SetMergeMethod sets the merge method preference.
@@ -372,17 +342,8 @@ func (c *GitConfig) SetMergeMethod(method github.MergeMethod) error {
 // CICommand returns the CI validation command.
 // Priority: personal git config > team project config > empty (not set).
 func (c *GitConfig) CICommand() string {
-	// Check personal git config first
-	cmd, _ := c.store.Get(KeyCICommand)
-	if cmd != "" {
-		return cmd
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasCICommand() {
-		return c.project.CI.Command
-	}
-	// Return empty (not set)
-	return ""
+	personal, _ := c.store.Get(KeyCICommand)
+	return cmp.Or(personal, c.team().CI.Command)
 }
 
 // SetCICommand sets the CI validation command.
@@ -393,20 +354,7 @@ func (c *GitConfig) SetCICommand(cmd string) error {
 // CITimeout returns the CI timeout in seconds.
 // Priority: personal git config > team project config > default.
 func (c *GitConfig) CITimeout() int {
-	// Check personal git config first
-	if c.store.Exists(KeyCITimeout) {
-		timeout := c.store.GetIntWithDefault(KeyCITimeout, DefaultCITimeout)
-		if timeout < 1 {
-			return DefaultCITimeout
-		}
-		return timeout
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasCITimeout() {
-		return c.project.CI.Timeout
-	}
-	// Return default
-	return DefaultCITimeout
+	return c.positiveInt(KeyCITimeout, c.team().CI.Timeout, DefaultCITimeout)
 }
 
 // SetCITimeout sets the CI timeout in seconds.
@@ -422,29 +370,12 @@ func (c *GitConfig) SetCITimeout(seconds int) error {
 // SplitHunkSelector returns the hunk selector mode.
 // Priority: personal git config > team project config > default.
 func (c *GitConfig) SplitHunkSelector() string {
-	// Check personal git config first
-	selector, _ := c.store.Get(KeySplitHunkSelector)
-	if selector != "" {
-		if !slices.Contains(ValidHunkSelectors, selector) {
-			return DefaultSplitHunkSelector
-		}
-		return selector
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasSplitHunkSelector() {
-		// Already validated during LoadProjectConfig
-		return c.project.Split.HunkSelector
-	}
-	// Return default
-	return DefaultSplitHunkSelector
+	return c.enumValue(KeySplitHunkSelector, c.team().Split.HunkSelector, DefaultSplitHunkSelector, ValidHunkSelectors)
 }
 
 // SetSplitHunkSelector sets the hunk selector mode.
 func (c *GitConfig) SetSplitHunkSelector(selector string) error {
-	if !slices.Contains(ValidHunkSelectors, selector) {
-		return fmt.Errorf("invalid hunk selector: %s (must be one of: %s)", selector, strings.Join(ValidHunkSelectors, ", "))
-	}
-	return c.store.Set(KeySplitHunkSelector, selector)
+	return c.setEnum(KeySplitHunkSelector, "hunk selector", selector, ValidHunkSelectors)
 }
 
 // ApprovedHooks returns the list of approved hook commands for the given phase.
@@ -548,8 +479,8 @@ func (c *GitConfig) MaxConcurrency() int {
 		}
 	}
 	// Fall back to team project config
-	if c.project != nil && c.project.HasMaxConcurrency() {
-		return c.project.GetMaxConcurrency()
+	if n := c.team().MaxConcurrency; n != nil {
+		return *n
 	}
 	return DefaultMaxConcurrency
 }
@@ -565,44 +496,19 @@ func (c *GitConfig) SetMaxConcurrency(n int) error {
 // NavigationWhen returns when navigation should be displayed.
 // Priority: personal git config > team project config > default.
 func (c *GitConfig) NavigationWhen() string {
-	// Check personal git config first
-	when, _ := c.store.Get(KeyNavigationWhen)
-	if when != "" {
-		if !slices.Contains(ValidNavigationWhen, when) {
-			return DefaultNavigationWhen
-		}
-		return when
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasNavigationWhen() {
-		return c.project.Navigation.When
-	}
-	// Return default
-	return DefaultNavigationWhen
+	return c.enumValue(KeyNavigationWhen, c.team().Navigation.When, DefaultNavigationWhen, ValidNavigationWhen)
 }
 
 // SetNavigationWhen sets when navigation should be displayed.
 func (c *GitConfig) SetNavigationWhen(when string) error {
-	if !slices.Contains(ValidNavigationWhen, when) {
-		return fmt.Errorf("invalid navigation.when: %s (must be one of: %s)", when, strings.Join(ValidNavigationWhen, ", "))
-	}
-	return c.store.Set(KeyNavigationWhen, when)
+	return c.setEnum(KeyNavigationWhen, "navigation.when", when, ValidNavigationWhen)
 }
 
 // NavigationMarker returns the marker symbol for the current branch.
 // Priority: personal git config > team project config > default.
 func (c *GitConfig) NavigationMarker() string {
-	// Check personal git config first
-	marker, _ := c.store.Get(KeyNavigationMarker)
-	if marker != "" {
-		return marker
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasNavigationMarker() {
-		return c.project.Navigation.Marker
-	}
-	// Return default
-	return DefaultNavigationMarker
+	personal, _ := c.store.Get(KeyNavigationMarker)
+	return cmp.Or(personal, c.team().Navigation.Marker, DefaultNavigationMarker)
 }
 
 // SetNavigationMarker sets the marker symbol for the current branch.
@@ -624,43 +530,18 @@ func (c *GitConfig) SetNavigationMarker(marker string) error {
 // NavigationLocation returns where navigation should appear.
 // Priority: personal git config > team project config > default.
 func (c *GitConfig) NavigationLocation() string {
-	// Check personal git config first
-	location, _ := c.store.Get(KeyNavigationLocation)
-	if location != "" {
-		if !slices.Contains(ValidNavigationLocation, location) {
-			return DefaultNavigationLocation
-		}
-		return location
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasNavigationLocation() {
-		return c.project.Navigation.Location
-	}
-	// Return default
-	return DefaultNavigationLocation
+	return c.enumValue(KeyNavigationLocation, c.team().Navigation.Location, DefaultNavigationLocation, ValidNavigationLocation)
 }
 
 // SetNavigationLocation sets where navigation should appear.
 func (c *GitConfig) SetNavigationLocation(location string) error {
-	if !slices.Contains(ValidNavigationLocation, location) {
-		return fmt.Errorf("invalid navigation.location: %s (must be one of: %s)", location, strings.Join(ValidNavigationLocation, ", "))
-	}
-	return c.store.Set(KeyNavigationLocation, location)
+	return c.setEnum(KeyNavigationLocation, "navigation.location", location, ValidNavigationLocation)
 }
 
 // NavigationShowMerged returns whether to show merged branch history.
 // Priority: personal git config > team project config > default.
 func (c *GitConfig) NavigationShowMerged() bool {
-	// Check personal git config first
-	if c.store.Exists(KeyNavigationShowMerged) {
-		return c.store.GetBoolWithDefault(KeyNavigationShowMerged, DefaultNavigationShowMerged)
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasNavigationShowMerged() {
-		return c.project.GetNavigationShowMerged()
-	}
-	// Return default
-	return DefaultNavigationShowMerged
+	return c.boolValue(KeyNavigationShowMerged, c.team().Navigation.ShowMerged, DefaultNavigationShowMerged)
 }
 
 // SetNavigationShowMerged sets whether to show merged branch history.
@@ -671,16 +552,7 @@ func (c *GitConfig) SetNavigationShowMerged(show bool) error {
 // SubmitDraft returns whether to create PRs as drafts by default.
 // Priority: personal git config > team project config > default.
 func (c *GitConfig) SubmitDraft() bool {
-	// Check personal git config first
-	if c.store.Exists(KeySubmitDraft) {
-		return c.store.GetBoolWithDefault(KeySubmitDraft, DefaultSubmitDraft)
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasSubmitDraft() {
-		return c.project.GetSubmitDraft()
-	}
-	// Return default
-	return DefaultSubmitDraft
+	return c.boolValue(KeySubmitDraft, c.team().Submit.Draft, DefaultSubmitDraft)
 }
 
 // SetSubmitDraft sets whether to create PRs as drafts by default.
@@ -691,13 +563,7 @@ func (c *GitConfig) SetSubmitDraft(draft bool) error {
 // GitHubStack returns whether Stackit should sync native GitHub Stack metadata.
 // Priority: personal git config > team project config > default.
 func (c *GitConfig) GitHubStack() bool {
-	if c.store.Exists(KeyGitHubStack) {
-		return c.store.GetBoolWithDefault(KeyGitHubStack, DefaultGitHubStack)
-	}
-	if c.project != nil && c.project.HasGitHubStack() {
-		return c.project.GetGitHubStack()
-	}
-	return DefaultGitHubStack
+	return c.boolValue(KeyGitHubStack, c.team().GitHub.Stack, DefaultGitHubStack)
 }
 
 // SetGitHubStack sets whether Stackit syncs native GitHub Stack metadata.
@@ -708,28 +574,12 @@ func (c *GitConfig) SetGitHubStack(enabled bool) error {
 // SubmitWeb returns when to open PRs in browser.
 // Priority: personal git config > team project config > default.
 func (c *GitConfig) SubmitWeb() string {
-	// Check personal git config first
-	web, _ := c.store.Get(KeySubmitWeb)
-	if web != "" {
-		if !slices.Contains(ValidSubmitWeb, web) {
-			return DefaultSubmitWeb
-		}
-		return web
-	}
-	// Fall back to team project config
-	if c.project != nil && c.project.HasSubmitWeb() {
-		return c.project.Submit.Web
-	}
-	// Return default
-	return DefaultSubmitWeb
+	return c.enumValue(KeySubmitWeb, c.team().Submit.Web, DefaultSubmitWeb, ValidSubmitWeb)
 }
 
 // SetSubmitWeb sets when to open PRs in browser.
 func (c *GitConfig) SetSubmitWeb(web string) error {
-	if !slices.Contains(ValidSubmitWeb, web) {
-		return fmt.Errorf("invalid submit.web: %s (must be one of: %s)", web, strings.Join(ValidSubmitWeb, ", "))
-	}
-	return c.store.Set(KeySubmitWeb, web)
+	return c.setEnum(KeySubmitWeb, "submit.web", web, ValidSubmitWeb)
 }
 
 // submitList keeps personal values first, then adds any new project defaults.
@@ -777,79 +627,6 @@ func (c *GitConfig) SubmitAssignees() []string {
 // AddSubmitAssignee adds a personal default assignee.
 func (c *GitConfig) AddSubmitAssignee(assignee string) error {
 	return c.addSubmitValue(KeySubmitAssignees, assignee)
-}
-
-// Save is a no-op for GitConfig since git config writes are immediate.
-// This method exists for API compatibility with the old Config type.
-func (c *GitConfig) Save() error {
-	return nil
-}
-
-// UnsetTrunk removes the personal trunk setting, reverting to project/default.
-// Note: This only makes sense if there's a project config with a trunk set,
-// otherwise the effective trunk will be the built-in default ("main").
-func (c *GitConfig) UnsetTrunk() error {
-	return c.store.Unset(KeyTrunk)
-}
-
-// UnsetBranchNamePattern removes the personal branch name pattern, reverting to project/default.
-func (c *GitConfig) UnsetBranchNamePattern() error {
-	return c.store.Unset(KeyBranchPattern)
-}
-
-// UnsetSubmitFooter removes the personal submit footer setting, reverting to project/default.
-func (c *GitConfig) UnsetSubmitFooter() error {
-	return c.store.Unset(KeySubmitFooter)
-}
-
-// UnsetMergeMethod removes the personal merge method setting, reverting to project/default.
-func (c *GitConfig) UnsetMergeMethod() error {
-	return c.store.Unset(KeyMergeMethod)
-}
-
-// UnsetCICommand removes the personal CI command setting, reverting to project/default.
-func (c *GitConfig) UnsetCICommand() error {
-	return c.store.Unset(KeyCICommand)
-}
-
-// UnsetCITimeout removes the personal CI timeout setting, reverting to project/default.
-func (c *GitConfig) UnsetCITimeout() error {
-	return c.store.Unset(KeyCITimeout)
-}
-
-// UnsetMaxConcurrency removes the personal max concurrency setting, reverting to default.
-func (c *GitConfig) UnsetMaxConcurrency() error {
-	return c.store.Unset(KeyMaxConcurrency)
-}
-
-// UnsetSubmitDraft removes the personal submit.draft setting, reverting to project/default.
-func (c *GitConfig) UnsetSubmitDraft() error {
-	return c.store.Unset(KeySubmitDraft)
-}
-
-// UnsetGitHubStack removes the personal GitHub Stack sync setting.
-func (c *GitConfig) UnsetGitHubStack() error {
-	return c.store.Unset(KeyGitHubStack)
-}
-
-// UnsetSubmitWeb removes the personal submit.web setting, reverting to project/default.
-func (c *GitConfig) UnsetSubmitWeb() error {
-	return c.store.Unset(KeySubmitWeb)
-}
-
-// UnsetSubmitLabels removes all personal submit.labels, reverting to project/default.
-func (c *GitConfig) UnsetSubmitLabels() error {
-	return c.store.Unset(KeySubmitLabels)
-}
-
-// UnsetSubmitReviewers removes all personal submit.reviewers, reverting to project/default.
-func (c *GitConfig) UnsetSubmitReviewers() error {
-	return c.store.Unset(KeySubmitReviewers)
-}
-
-// UnsetSubmitAssignees removes all personal submit.assignees, reverting to project/default.
-func (c *GitConfig) UnsetSubmitAssignees() error {
-	return c.store.Unset(KeySubmitAssignees)
 }
 
 // ResetAllPersonal clears registered local overrides and hook approvals.

@@ -103,8 +103,6 @@ func TestConfigSetSubmitFooter(t *testing.T) {
 		require.NoError(t, err)
 		err = cfg.SetSubmitFooter(true)
 		require.NoError(t, err)
-		err = cfg.Save()
-		require.NoError(t, err)
 
 		// Verify Config.SubmitFooter returns true by reloading
 		cfg2, err := LoadConfig(scene.Dir)
@@ -119,8 +117,6 @@ func TestConfigSetSubmitFooter(t *testing.T) {
 		cfg, err := LoadConfig(scene.Dir)
 		require.NoError(t, err)
 		err = cfg.SetSubmitFooter(false)
-		require.NoError(t, err)
-		err = cfg.Save()
 		require.NoError(t, err)
 
 		// Verify Config.SubmitFooter returns false by reloading
@@ -141,8 +137,6 @@ func TestConfigSetSubmitFooter(t *testing.T) {
 
 		// Set submit.footer
 		err = cfg.SetSubmitFooter(false)
-		require.NoError(t, err)
-		err = cfg.Save()
 		require.NoError(t, err)
 
 		// Verify both fields are present by reloading
@@ -309,9 +303,7 @@ func TestConfigSetCICommand(t *testing.T) {
 
 		cfg, err := LoadConfig(scene.Dir)
 		require.NoError(t, err)
-		cfg.SetCICommand("make test")
-		err = cfg.Save()
-		require.NoError(t, err)
+		require.NoError(t, cfg.SetCICommand("make test"))
 
 		cfg2, err := LoadConfig(scene.Dir)
 		require.NoError(t, err)
@@ -409,9 +401,7 @@ func TestConfigSetCITimeout(t *testing.T) {
 
 		cfg, err := LoadConfig(scene.Dir)
 		require.NoError(t, err)
-		cfg.SetCITimeout(900)
-		err = cfg.Save()
-		require.NoError(t, err)
+		require.NoError(t, cfg.SetCITimeout(900))
 
 		cfg2, err := LoadConfig(scene.Dir)
 		require.NoError(t, err)

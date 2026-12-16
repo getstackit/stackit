@@ -264,13 +264,29 @@ func resolveCoords(req httpcontract.OnboardRepoRequest) (owner, name string, ok 
 	return "", "", false
 }
 
-// parseRepoURL accepts "https://github.com/owner/name(.git)", "github.com/owner/name",
-// or "owner/name" and returns the two segments.
+// githubURLPrefixes are the forms a GitHub repository URL takes before
+// "owner/name": web and HTTPS clone URLs, both SSH clone forms, and the bare
+// host. Matching them as anchored prefixes keeps a lookalike host such as
+// "notgithub.com/owner/name" from being read as a GitHub repository.
+var githubURLPrefixes = []string{
+	"https://github.com/",
+	"http://github.com/",
+	"ssh://git@github.com/",
+	"git@github.com:",
+	"github.com/",
+}
+
+// parseRepoURL accepts "https://github.com/owner/name(.git)",
+// "git@github.com:owner/name.git", "ssh://git@github.com/owner/name.git",
+// "github.com/owner/name", or "owner/name" and returns the two segments.
 func parseRepoURL(raw string) (owner, name string, ok bool) {
 	// Trim trailing slashes first so "owner/name.git/" still drops ".git".
 	s := strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(raw), "/"), ".git")
-	if _, after, found := strings.Cut(s, "github.com/"); found {
-		s = after
+	for _, prefix := range githubURLPrefixes {
+		if rest, found := strings.CutPrefix(s, prefix); found {
+			s = rest
+			break
+		}
 	}
 	parts := strings.Split(strings.Trim(s, "/"), "/")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {

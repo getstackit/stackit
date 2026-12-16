@@ -229,6 +229,9 @@ func TestParseRepoURL(t *testing.T) {
 		"https://github.com/owner/name.git",
 		"https://github.com/owner/name/",
 		"https://github.com/owner/name.git/",
+		"git@github.com:owner/name.git",
+		"git@github.com:owner/name",
+		"ssh://git@github.com/owner/name.git",
 	} {
 		t.Run(raw, func(t *testing.T) {
 			t.Parallel()
@@ -236,6 +239,27 @@ func TestParseRepoURL(t *testing.T) {
 			require.True(t, ok)
 			require.Equal(t, "owner", owner)
 			require.Equal(t, "name", name)
+		})
+	}
+}
+
+func TestParseRepoURLRejectsNonRepositoryURLs(t *testing.T) {
+	t.Parallel()
+
+	for _, raw := range []string{
+		"",
+		"owner",
+		"notgithub.com/owner/name",
+		"https://gitlab.com/owner/name",
+		"https://github.com/owner/name/tree/main",
+		"git@gitlab.com:owner/name.git",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			t.Parallel()
+			// The handler rejects a URL either at parse time or when the
+			// parsed segments fail validation; both count as rejected.
+			owner, name, ok := parseRepoURL(raw)
+			require.False(t, ok && validRepoCoords(owner, name), "parsed as %s/%s", owner, name)
 		})
 	}
 }

@@ -72,7 +72,7 @@ func syncPrInfo(ctx context.Context, runner GitCommandRunner, branchNames []stri
 	}
 
 	workpool.Run(branchNames, func(name string) {
-		pr, err := getPRInfoForBranch(ctx, client, repo, name)
+		pr, err := GetPullRequestByBranch(ctx, client, repo, name)
 		if err != nil || pr == nil || onUpdate == nil {
 			return
 		}
@@ -80,25 +80,6 @@ func syncPrInfo(ctx context.Context, runner GitCommandRunner, branchNames []stri
 	})
 
 	return nil
-}
-
-// getPRInfoForBranch gets PR info for a branch using the REST API. This is the
-// compatibility fallback when the batched GraphQL sync fails.
-func getPRInfoForBranch(ctx context.Context, client *github.Client, repo Repo, branchName string) (*github.PullRequest, error) {
-	prs, _, err := client.PullRequests.List(ctx, repo.Owner, repo.Name, &github.PullRequestListOptions{
-		Head:  fmt.Sprintf("%s:%s", repo.Owner, branchName),
-		State: prStateAll,
-		ListOptions: github.ListOptions{
-			PerPage: 1,
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	if len(prs) == 0 {
-		return nil, nil
-	}
-	return prs[0], nil
 }
 
 // createGitHubClient creates a GitHub client configured for the given hostname

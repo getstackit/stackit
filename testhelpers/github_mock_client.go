@@ -182,22 +182,11 @@ func (c *MockGitHubClient) isStacked(prNumber git.PRNumber) bool {
 
 // GetPullRequestByBranch gets a pull request for a branch
 func (c *MockGitHubClient) GetPullRequestByBranch(ctx context.Context, branchName string) (*githubpkg.PullRequestInfo, error) {
-	prs, _, err := c.client.PullRequests.List(ctx, c.owner, c.repo, &github.PullRequestListOptions{
-		Head:  c.owner + ":" + branchName,
-		State: "all",
-		ListOptions: github.ListOptions{
-			PerPage: 1,
-		},
-	})
-	if err != nil {
+	pr, err := githubpkg.GetPullRequestByBranch(ctx, c.client, c.Repo(), branchName)
+	if err != nil || pr == nil {
 		return nil, err
 	}
-
-	if len(prs) == 0 {
-		return nil, nil
-	}
-
-	return githubpkg.ToPullRequestInfo(prs[0]), nil
+	return githubpkg.ToPullRequestInfo(pr), nil
 }
 
 // GetPullRequest gets a pull request by number

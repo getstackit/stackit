@@ -463,5 +463,4 @@ type GitConfig interface {
 // Absorber applies staged hunks to appropriate commits
 type Absorber interface {
 	ApplyHunksToBranch(ctx context.Context, branch Branch, hunksByCommit map[string][]git.Hunk) error
-	FindTargetCommitForHunk(ctx context.Context, hunk git.Hunk, commitSHAs []string) (string, int, error)
 }

@@ -58,6 +58,11 @@ func TestSelectRestackBranches(t *testing.T) {
 		require.Equal(t, []string{"b", "c"}, branchNames(branches))
 	})
 
+	t.Run("current connects a distant tip without its siblings", func(t *testing.T) {
+		branches := selectRestackBranches(graph, s.Engine, RestackCurrent, "c", "a", engine.Scope{})
+		require.Equal(t, []string{"b", "c"}, branchNames(branches))
+	})
+
 	t.Run("scope mode filters branches outside current scope", func(t *testing.T) {
 		err := s.Engine.SetScope(t.Context(), s.Engine.GetBranch("a"), engine.NewScope("proj"))
 		require.NoError(t, err)

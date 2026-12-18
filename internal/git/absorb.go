@@ -11,84 +11,41 @@ type HunkTarget struct {
 	CommitIndex int // Index in the commit list (0 = newest)
 }
 
-// Overlaps reports whether two hunks have overlapping line ranges.
-// It includes a safety margin to account for git context lines.
-func (h Hunk) Overlaps(other Hunk) bool {
-	if h.File != other.File {
-		return false
+// Edits returns the changed runs without surrounding context. Positions
+// are one-based, including the insertion point of a zero-length range.
+func (h Hunk) Edits() []Hunk {
+	oldLine, newLine := h.OldStart, h.NewStart
+	if h.OldCount == 0 {
+		oldLine++
 	}
-
-	// Add safety margin of 3 lines (typical git context) to avoid conflicts
-	margin := 3
-
-	hStart := h.OldStart - margin
-	hEnd := h.OldStart + h.OldCount + margin
-	otherStart := other.NewStart
-	otherEnd := other.NewStart + other.NewCount
-
-	overlap := hStart <= otherEnd && otherStart <= hEnd
-	return overlap
-}
-
-// parseDiffHunks parses a diff output and extracts hunks for a specific file
-func parseDiffHunks(diffOutput, targetFile string) []Hunk {
-	if strings.TrimSpace(diffOutput) == "" {
-		return []Hunk{}
+	if h.NewCount == 0 {
+		newLine++
 	}
-
-	var hunks []Hunk
-
-	var currentHunk *Hunk
-	var currentFile string
-	var hunkLines []string
-
-	for line := range strings.SplitSeq(diffOutput, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if strings.HasPrefix(line, "diff --git") {
-			if currentHunk != nil {
-				currentHunk.Content = strings.Join(hunkLines, "\n")
-				if currentHunk.File == targetFile {
-					hunks = append(hunks, *currentHunk)
-				}
-				currentHunk = nil
-				hunkLines = nil
-			}
-			if path, ok := diffGitHeaderPath(line); ok {
-				currentFile = path
-			}
+	var edits []Hunk
+	inEdit := false
+	for line := range strings.SplitSeq(h.Content, "\n") {
+		if line == "" {
 			continue
 		}
-
-		if header, ok := parseHunkHeader(line); ok {
-			if currentHunk != nil {
-				currentHunk.Content = strings.Join(hunkLines, "\n")
-				if currentHunk.File == targetFile {
-					hunks = append(hunks, *currentHunk)
-				}
+		switch line[0] {
+		case ' ':
+			oldLine++
+			newLine++
+			inEdit = false
+		case '-', '+':
+			if !inEdit {
+				edits = append(edits, Hunk{OldStart: oldLine, NewStart: newLine})
+				inEdit = true
 			}
-
-			currentHunk = &Hunk{
-				File:     currentFile,
-				OldStart: header.OldStart,
-				OldCount: header.OldCount,
-				NewStart: header.NewStart,
-				NewCount: header.NewCount,
+			edit := &edits[len(edits)-1]
+			if line[0] == '-' {
+				edit.OldCount++
+				oldLine++
+			} else {
+				edit.NewCount++
+				newLine++
 			}
-			hunkLines = []string{line}
-			continue
-		}
-
-		if currentHunk != nil {
-			hunkLines = append(hunkLines, line)
 		}
 	}
-
-	if currentHunk != nil {
-		currentHunk.Content = strings.Join(hunkLines, "\n")
-		if currentHunk.File == targetFile {
-			hunks = append(hunks, *currentHunk)
-		}
-	}
-
-	return hunks
+	return edits
 }

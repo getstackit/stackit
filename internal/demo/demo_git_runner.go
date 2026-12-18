@@ -603,10 +603,6 @@ func (d *demoGitRunner) RefDecorations(_ context.Context) (map[string][]git.RefD
 	return make(map[string][]git.RefDecoration), nil
 }
 
-func (d *demoGitRunner) CheckCommutation(_ context.Context, _ git.Hunk, _, _ string) (bool, error) {
-	return true, nil
-}
-
 func (d *demoGitRunner) PushMetadataRefs(_ context.Context, _ []string) error {
 	return nil
 }

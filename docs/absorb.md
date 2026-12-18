@@ -70,12 +70,12 @@ Unabsorbable types are in `internal/actions/absorb/unabsorbable.go`.
 
 Absorb groups hunks by target branch and commit, then applies branch-by-branch in topological order.
 
-History rewrite happens in `engine.ApplyHunksToBranch`:
+History rewrite happens in `engine.ApplyAbsorb`:
 
 - checkout parent base in detached HEAD,
 - cherry-pick branch commits oldest->newest,
 - apply selected hunks and amend when needed,
-- move branch ref to rewritten tip.
+- after all patches succeed, update every affected branch in one Git ref transaction, checking each tip against its reviewed SHA.
 
 Implementation: `internal/engine/engine_absorb.go`
 

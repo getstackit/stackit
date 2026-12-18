@@ -1022,9 +1022,9 @@ func TestAbsorbPlanOutputIsUserFriendly(t *testing.T) {
 	require.Contains(t, out, "Absorb plan: 1 hunk into 1 commit, 1 skipped")
 	require.Contains(t, out, "Will absorb:")
 	require.Contains(t, out, "Skipped (1):")
-	require.Contains(t, out, "New files cannot be absorbed (1)")
+	require.Contains(t, out, "New files need a destination (1)")
 	require.Contains(t, out, "Tips:")
-	require.Contains(t, out, "Commit new files with create/modify, then rerun absorb.")
+	require.Contains(t, out, "Use --into <branch> to assign staged text changes, including new files.")
 	require.Contains(t, out, "\n    - new.txt:")
 	require.NotContains(t, out, "new_file")
 }

@@ -6,9 +6,8 @@ import (
 
 // HunkTarget represents a hunk and its target commit
 type HunkTarget struct {
-	Hunk        Hunk
-	CommitSHA   string
-	CommitIndex int // Index in the commit list (0 = newest)
+	Hunk      Hunk
+	CommitSHA string
 }
 
 // Edits returns the changed runs without surrounding context. Positions

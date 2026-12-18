@@ -751,10 +751,10 @@ func TestAbsorbRestoresBinaryUnabsorbableHunks(t *testing.T) {
 
 	stashList, err := s.Scene.Repo.RunGitCommandAndGetOutput("stash", "list")
 	require.NoError(t, err)
-	require.NotContains(t, stashList, absorbStashStagedMarker)
+	require.NotContains(t, stashList, "stackit-absorb-temp")
 }
 
-func TestAbsorbCleansUpStashOnStashPushStagedError(t *testing.T) {
+func TestAbsorbPreservesMixedEdits(t *testing.T) {
 	t.Parallel()
 	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
 
@@ -768,7 +768,7 @@ func TestAbsorbCleansUpStashOnStashPushStagedError(t *testing.T) {
 	s.RunGit("commit", "-m", "add baseline file")
 	s.Rebuild()
 
-	// Create MM state in one file so git stash --staged returns non-zero.
+	// Create staged and unstaged edits to the same file.
 	err = os.WriteFile(textFile, []byte("line one\nline two staged\n"), 0600)
 	require.NoError(t, err)
 	s.RunGit("add", "text.txt")
@@ -778,11 +778,10 @@ func TestAbsorbCleansUpStashOnStashPushStagedError(t *testing.T) {
 	err = Action(t.Context(), deps(s), Options{Force: true}, nil)
 	require.NoError(t, err)
 
-	// No absorb stash of either marker may remain.
+	// No recovery stash may remain.
 	stashList, err := s.Scene.Repo.RunGitCommandAndGetOutput("stash", "list")
 	require.NoError(t, err)
-	require.NotContains(t, stashList, absorbStashStagedMarker)
-	require.NotContains(t, stashList, absorbStashUnstagedMarker)
+	require.NotContains(t, stashList, "stackit-absorb-temp")
 
 	// The staged edit landed in the commit; the unstaged edit did not.
 	headText, err := s.Scene.Repo.RunGitCommandAndGetOutput("show", "HEAD:text.txt")
@@ -858,7 +857,7 @@ func TestAbsorbRestoresUnabsorbableTextHunkToWorktree(t *testing.T) {
 
 	stashList, err := s.Scene.Repo.RunGitCommandAndGetOutput("stash", "list")
 	require.NoError(t, err)
-	require.NotContains(t, stashList, absorbStashStagedMarker)
+	require.NotContains(t, stashList, "stackit-absorb-temp")
 }
 
 // TestAbsorbRestackConflictKeepsCleanWorktree verifies that a conflicted
@@ -914,49 +913,10 @@ func TestAbsorbRestackConflictKeepsCleanWorktree(t *testing.T) {
 	require.Empty(t, strings.TrimSpace(staged))
 	stashList, err := s.Scene.Repo.RunGitCommandAndGetOutput("stash", "list")
 	require.NoError(t, err)
-	require.NotContains(t, stashList, absorbStashMarker)
+	require.NotContains(t, stashList, "stackit-absorb-temp")
 
 	// branch-b was held back (still needs restack), not left mid-conflict.
 	require.NotEmpty(t, s.Engine.CurrentBranch(t.Context()))
-}
-
-// TestDropStagedStashIfRestored verifies the staged safety stash is dropped only
-// after the unabsorbable-hunk restore succeeds, and kept (as the recovery net)
-// when it fails. This mirrors the ordering guard in restoreStashedState.
-func TestDropStagedStashIfRestored(t *testing.T) {
-	t.Parallel()
-	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
-
-	f := filepath.Join(s.Scene.Dir, "f.txt")
-	err := os.WriteFile(f, []byte("base\n"), 0600)
-	require.NoError(t, err)
-	s.RunGit("add", "f.txt")
-	s.RunGit("commit", "-m", "base")
-	s.Rebuild()
-
-	// Create a real staged absorb stash to act on.
-	err = os.WriteFile(f, []byte("base\nstaged\n"), 0600)
-	require.NoError(t, err)
-	s.RunGit("add", "f.txt")
-	s.RunGit("stash", "push", "--staged", "-m", absorbStashStagedMarker)
-
-	resolve := func(marker string) string {
-		list, listErr := s.Engine.StashList(s.Context.Context)
-		require.NoError(t, listErr)
-		return findStashRef(list, marker)
-	}
-
-	// restoreOK=false keeps the stash for manual recovery.
-	dropStagedStashIfRestored(s.Context.Context, s.Engine, s.Context.Output, false, resolve)
-	list, err := s.Scene.Repo.RunGitCommandAndGetOutput("stash", "list")
-	require.NoError(t, err)
-	require.Contains(t, list, absorbStashStagedMarker, "stash must be kept when restore did not fully succeed")
-
-	// restoreOK=true drops it.
-	dropStagedStashIfRestored(s.Context.Context, s.Engine, s.Context.Output, true, resolve)
-	list, err = s.Scene.Repo.RunGitCommandAndGetOutput("stash", "list")
-	require.NoError(t, err)
-	require.NotContains(t, list, absorbStashStagedMarker, "stash must be dropped after a successful restore")
 }
 
 func TestAbsorbDryRunDoesNotMutateRepository(t *testing.T) {
@@ -1175,7 +1135,7 @@ func TestAbsorbConflictHandling(t *testing.T) {
 		require.False(t, IsAbsorbInProgress(t.Context(), deps(s)))
 	})
 
-	t.Run("IsAbsorbInProgress returns true in detached HEAD state", func(t *testing.T) {
+	t.Run("IsAbsorbInProgress ignores unrelated detached HEAD", func(t *testing.T) {
 		t.Parallel()
 		s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
 
@@ -1188,11 +1148,14 @@ func TestAbsorbConflictHandling(t *testing.T) {
 		require.NoError(t, err)
 		s.RunGit("add", "test.go")
 		s.RunGit("commit", "-m", "add test.go")
-		// Simulate a failed absorb by detaching HEAD
+		// A normal detached checkout must never be reset by abort.
 		s.RunGit("checkout", "--detach", "HEAD")
 
-		// Should return true in detached HEAD state (with checkout in reflog)
-		require.True(t, IsAbsorbInProgress(t.Context(), deps(s)))
+		s.Rebuild()
+		stageFile(t, s, "test.go", "preserve me")
+		require.False(t, IsAbsorbInProgress(t.Context(), deps(s)))
+		require.NoError(t, Abort(t.Context(), deps(s)))
+		require.Equal(t, "preserve me", gitOutput(t, s, "show", ":test.go"))
 	})
 
 	t.Run("IsAbsorbInProgress returns false during a rebase even when detached", func(t *testing.T) {
@@ -1280,111 +1243,9 @@ func TestAbsorbConflictHandling(t *testing.T) {
 		err = Abort(t.Context(), deps(s))
 		require.NoError(t, err)
 	})
-
-	t.Run("Abort recovers from detached HEAD state", func(t *testing.T) {
-		t.Parallel()
-		s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
-
-		// Create a branch with a commit
-		s.CreateBranch("test-branch")
-		s.TrackBranch("test-branch", "main")
-
-		testFile := filepath.Join(s.Scene.Dir, "test.go")
-		err := os.WriteFile(testFile, []byte("package main\n\nfunc test() {}\n"), 0600)
-		require.NoError(t, err)
-		s.RunGit("add", "test.go")
-		s.RunGit("commit", "-m", "add test.go")
-		// Simulate a failed absorb by detaching HEAD
-		s.RunGit("checkout", "--detach", "HEAD")
-
-		// Verify we're in detached HEAD state
-		output, err := s.Scene.Repo.RunGitCommandAndGetOutput("rev-parse", "--abbrev-ref", "HEAD")
-		require.NoError(t, err)
-		require.Equal(t, "HEAD", strings.TrimSpace(output))
-
-		// Abort should recover from detached HEAD
-		err = Abort(t.Context(), deps(s))
-		require.NoError(t, err)
-
-		// Verify we're back on a branch (reflog should help find it)
-		output, err = s.Scene.Repo.RunGitCommandAndGetOutput("rev-parse", "--abbrev-ref", "HEAD")
-		require.NoError(t, err)
-		// After abort, we should be on test-branch
-		require.Equal(t, "test-branch", strings.TrimSpace(output))
-	})
-
-	t.Run("Abort restores all absorb stashes and keeps unrelated stashes", func(t *testing.T) {
-		t.Parallel()
-		s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
-
-		s.CreateBranch("test-branch")
-		s.TrackBranch("test-branch", "main")
-
-		fileA := filepath.Join(s.Scene.Dir, "file-a.txt")
-		fileB := filepath.Join(s.Scene.Dir, "file-b.txt")
-		fileC := filepath.Join(s.Scene.Dir, "file-c.txt")
-
-		err := os.WriteFile(fileA, []byte("a-base\n"), 0600)
-		require.NoError(t, err)
-		err = os.WriteFile(fileB, []byte("b-base\n"), 0600)
-		require.NoError(t, err)
-		err = os.WriteFile(fileC, []byte("c-base\n"), 0600)
-		require.NoError(t, err)
-		s.RunGit("add", "file-a.txt", "file-b.txt", "file-c.txt")
-		s.RunGit("commit", "-m", "add baseline files")
-		s.Rebuild()
-
-		err = os.WriteFile(fileA, []byte("a-absorb-staged\n"), 0600)
-		require.NoError(t, err)
-		s.RunGit("add", "file-a.txt")
-		s.RunGit("stash", "push", "-m", absorbStashStagedMarker)
-
-		err = os.WriteFile(fileB, []byte("b-absorb-unstaged\n"), 0600)
-		require.NoError(t, err)
-		s.RunGit("add", "file-b.txt")
-		s.RunGit("stash", "push", "-m", absorbStashUnstagedMarker)
-
-		err = os.WriteFile(fileC, []byte("c-unrelated\n"), 0600)
-		require.NoError(t, err)
-		s.RunGit("add", "file-c.txt")
-		s.RunGit("stash", "push", "-m", "unrelated-stash")
-
-		stashListBefore, err := s.Scene.Repo.RunGitCommandAndGetOutput("stash", "list")
-		require.NoError(t, err)
-		require.Contains(t, stashListBefore, absorbStashStagedMarker)
-		require.Contains(t, stashListBefore, absorbStashUnstagedMarker)
-		require.Contains(t, stashListBefore, "unrelated-stash")
-
-		err = Abort(t.Context(), deps(s))
-		require.NoError(t, err)
-
-		stashListAfter, err := s.Scene.Repo.RunGitCommandAndGetOutput("stash", "list")
-		require.NoError(t, err)
-		require.NotContains(t, stashListAfter, absorbStashStagedMarker)
-		require.NotContains(t, stashListAfter, absorbStashUnstagedMarker)
-		require.Contains(t, stashListAfter, "unrelated-stash")
-
-		contentA, err := os.ReadFile(fileA)
-		require.NoError(t, err)
-		require.Contains(t, string(contentA), "a-absorb-staged")
-		contentB, err := os.ReadFile(fileB)
-		require.NoError(t, err)
-		require.Contains(t, string(contentB), "b-absorb-unstaged")
-		contentC, err := os.ReadFile(fileC)
-		require.NoError(t, err)
-		require.NotContains(t, string(contentC), "c-unrelated")
-	})
 }
 
-// TestAbsorbFallbackPreservesUnstagedBinaryEdit is the regression test for the
-// data-loss bug: on the stash fallback path (triggered by MM state on a text
-// file), a coexisting UNSTAGED edit to a tracked binary file must survive.
-// Plain `git diff` renders a binary change as only "Binary files ... differ",
-// which `git apply` cannot reapply after `reset --hard` has wiped it — losing
-// the bytes and, because git apply is atomic per invocation, poisoning the
-// text edits captured in the same patch. The fix captures with
-// `git diff --binary`, which round-trips through `git apply`.
-func TestAbsorbFallbackPreservesUnstagedBinaryEdit(t *testing.T) {
+func TestAbsorbPreservesUnstagedBinaryEdit(t *testing.T) {
 	t.Parallel()
 	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
 
@@ -1404,8 +1265,7 @@ func TestAbsorbFallbackPreservesUnstagedBinaryEdit(t *testing.T) {
 	s.RunGit("commit", "-m", "add baseline files")
 	s.Rebuild()
 
-	// Create MM state on the text file (staged + unstaged edits) so
-	// `git stash push --staged` returns non-zero and absorb takes the fallback.
+	// Create MM state on the text file (staged + unstaged edits).
 	err = os.WriteFile(textFile, []byte("line one\nline two staged\n"), 0600)
 	require.NoError(t, err)
 	s.RunGit("add", "text.txt")
@@ -1438,11 +1298,10 @@ func TestAbsorbFallbackPreservesUnstagedBinaryEdit(t *testing.T) {
 	require.NotContains(t, string(currentText), ">>>>>>>")
 	require.NotContains(t, string(currentText), "=======")
 
-	// No absorb stash of either marker may remain.
+	// No recovery stash may remain.
 	stashList, err := s.Scene.Repo.RunGitCommandAndGetOutput("stash", "list")
 	require.NoError(t, err)
-	require.NotContains(t, stashList, absorbStashStagedMarker)
-	require.NotContains(t, stashList, absorbStashUnstagedMarker)
+	require.NotContains(t, stashList, "stackit-absorb-temp")
 }
 
 // TestAbsorbWarnsWhenSkippingRestack covers, end to end through Action, that the

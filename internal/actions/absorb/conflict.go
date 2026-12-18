@@ -5,51 +5,19 @@ import (
 	"errors"
 	"fmt"
 
-	"strings"
-
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 )
 
-// IsAbsorbInProgress checks if there's a failed absorb operation that needs cleanup.
-// This is detected by checking for:
-// 1. Presence of absorb stash marker, OR
-// 2. Detached HEAD state with no rebase/merge in progress
+// IsAbsorbInProgress requires a stash owned by this worktree. A normal
+// detached checkout has no relationship to absorb.
 func IsAbsorbInProgress(ctx context.Context, deps Deps) bool {
 	eng := deps.Engine
-	// A rebase or merge in progress is owned by the standard conflict-workflow
-	// abort (restack/sync/merge). EnterConflictWorkflow deliberately detaches
-	// HEAD before the conflict rebase — which writes a "checkout: moving from"
-	// reflog entry — and persists continuation + snapshot state for the standard
-	// abort to roll back. Absorb's own failure mode is a cherry-pick conflict,
-	// which never leaves a rebase-merge/rebase-apply directory. So an in-progress
-	// rebase/merge means this is NOT an absorb to clean up. Without this guard the
-	// conflict workflow's detach is misread as a mid-absorb failure, routing
-	// `stackit abort` to absorb cleanup — which never runs `git rebase --abort`
-	// and leaves the repo stuck mid-rebase with stale continuation state.
 	if eng.IsRebaseInProgress(ctx) || eng.IsMergeInProgress(ctx) {
 		return false
 	}
-
-	// Check for absorb stash marker
-	stashList, _ := eng.StashList(ctx)
-	if strings.Contains(stashList, absorbStashMarker) {
-		return true
-	}
-
-	// Check for detached HEAD (might be mid-absorb failure)
-	// engine.CurrentBranch() returns nil if in detached HEAD.
-	if eng.CurrentBranch(ctx) == nil {
-		// In detached HEAD - could be absorb or something else
-		// Check reflog for signs of absorb
-		reflog, _ := eng.GetReflog(ctx, 5, "%gs")
-		// If recent reflog shows checkout from a branch (not a commit), likely absorb
-		if strings.Contains(reflog, "checkout: moving from") {
-			return true
-		}
-	}
-
-	return false
+	saved, err := eng.PendingAbsorb(ctx)
+	return err == nil && saved.SHA != ""
 }
 
 // ShowConflict shows information about what absorb would do and helps diagnose conflicts.
@@ -60,7 +28,9 @@ func ShowConflict(ctx context.Context, deps Deps) error {
 	// Check if we're in a detached HEAD state (might be mid-absorb failure)
 	if eng.CurrentBranch(ctx) == nil {
 		out.Warn("Repository is in detached HEAD state.")
-		out.Info("This may be from a failed absorb. Run 'stackit abort' to recover.")
+		if IsAbsorbInProgress(ctx, deps) {
+			out.Info("Run 'stackit abort' to recover the saved absorb changes.")
+		}
 		out.Info("")
 
 		// Show unmerged files if any
@@ -148,106 +118,33 @@ func ShowConflict(ctx context.Context, deps Deps) error {
 	return nil
 }
 
-// Abort cleans up from a failed absorb state
+// Abort restores only this worktree's pending absorb. Never discard edits
+// the user may have made since the command stopped.
 func Abort(ctx context.Context, deps Deps) error {
-	eng, out := deps.Engine, deps.Out
-
-	// Check if we're in a detached HEAD state
-	if eng.CurrentBranch(ctx) != nil {
-		// Check for stashed changes from absorb
-		stashList, _ := eng.StashList(ctx)
-		if strings.Contains(stashList, absorbStashMarker) {
-			out.Info("Found stashed changes from previous absorb attempt.")
-			restored, err := popAllAbsorbStashes(ctx, eng)
-			if err != nil {
-				out.Warn("Failed to restore stashed changes: %v", err)
-			} else {
-				out.Info("Restored %d absorb stash entries.", restored)
-			}
-			return nil
-		}
-
-		out.Info("No absorb operation in progress.")
+	eng := deps.Engine
+	saved, err := eng.PendingAbsorb(ctx)
+	if err != nil {
+		return err
+	}
+	if saved.SHA == "" {
+		deps.Out.Info("No absorb operation in progress.")
 		return nil
 	}
-
-	out.Info("Cleaning up failed absorb operation...")
-
-	// Reset any uncommitted changes
-	if err := eng.ResetHard(ctx, "HEAD"); err != nil {
-		out.Warn("Failed to reset: %v", err)
+	status, err := eng.GetWorkingTreeStatus(ctx)
+	if err != nil {
+		return err
 	}
-
-	// Find the original branch from reflog
-	reflog, _ := eng.GetReflog(ctx, 20, "%gs")
-	var originalBranch string
-	for line := range strings.SplitSeq(reflog, "\n") {
-		if from, ok := checkoutSource(line); ok {
-			originalBranch = from
-			break
+	if !status.Clean() {
+		return fmt.Errorf("save your local changes before aborting. Absorb stash %s is intact", saved.SHA)
+	}
+	if eng.CurrentBranch(ctx) == nil {
+		if err := eng.CheckoutBranch(ctx, eng.GetBranch(saved.Branch)); err != nil {
+			return err
 		}
 	}
-
-	if originalBranch != "" && originalBranch != "HEAD" {
-		branch := eng.GetBranch(originalBranch)
-		if err := eng.CheckoutBranch(ctx, branch); err != nil {
-			out.Warn("Failed to return to original branch %s: %v", originalBranch, err)
-			out.Info("You can manually checkout your branch with: git checkout <branch-name>")
-		} else {
-			out.Info("Returned to branch %s", originalBranch)
-		}
-	} else {
-		out.Warn("Could not determine original branch from reflog.")
-		out.Info("Use 'git checkout <branch-name>' to return to your branch.")
+	if err := eng.RestoreAbsorb(ctx, saved, nil); err != nil {
+		return err
 	}
-
-	// Pop stash if there is one
-	stashList, _ := eng.StashList(ctx)
-	if strings.Contains(stashList, absorbStashMarker) {
-		restored, err := popAllAbsorbStashes(ctx, eng)
-		if err != nil {
-			out.Warn("Failed to restore stashed changes: %v", err)
-		} else {
-			out.Info("Restored %d absorb stash entries.", restored)
-		}
-	}
-
-	out.Info("Abort complete.")
+	deps.Out.Info("Restored absorb changes on %s.", saved.Branch)
 	return nil
-}
-
-func popAllAbsorbStashes(gitCtx context.Context, eng engine.Engine) (int, error) {
-	restored := 0
-	for {
-		stashList, err := eng.StashList(gitCtx)
-		if err != nil {
-			return restored, err
-		}
-
-		stashRef := findStashRefByMarkers(
-			stashList,
-			absorbStashStagedMarker,
-			absorbStashUnstagedMarker,
-			absorbStashMarker,
-		)
-		if stashRef == "" {
-			return restored, nil
-		}
-
-		if err := eng.StashPopRef(gitCtx, stashRef); err != nil {
-			return restored, err
-		}
-		restored++
-	}
-}
-
-// checkoutSource returns the ref a "checkout: moving from <from> to <to>"
-// reflog subject left. ok is false for any other reflog entry.
-func checkoutSource(subject string) (from string, ok bool) {
-	_, rest, ok := strings.Cut(subject, "checkout: moving from ")
-	if !ok {
-		return "", false
-	}
-	from, _, _ = strings.Cut(rest, " to ")
-	return from, true
 }

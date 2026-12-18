@@ -70,22 +70,11 @@ func (c *StackitGitHubClient) UpdatePullRequest(ctx context.Context, prNumber gi
 
 // GetPullRequestByBranch gets a pull request for a branch
 func (c *StackitGitHubClient) GetPullRequestByBranch(ctx context.Context, branchName string) (*PullRequestInfo, error) {
-	prs, _, err := c.client.PullRequests.List(ctx, c.repo.Owner, c.repo.Name, &github.PullRequestListOptions{
-		Head:  fmt.Sprintf("%s:%s", c.repo.Owner, branchName),
-		State: prStateAll,
-		ListOptions: github.ListOptions{
-			PerPage: 1,
-		},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to list pull requests: %w", err)
+	pr, err := GetPullRequestByBranch(ctx, c.client, c.repo, branchName)
+	if err != nil || pr == nil {
+		return nil, err
 	}
-
-	if len(prs) == 0 {
-		return nil, nil
-	}
-
-	return ToPullRequestInfo(prs[0]), nil
+	return ToPullRequestInfo(pr), nil
 }
 
 // GetPullRequest gets a pull request by number

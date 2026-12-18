@@ -1,6 +1,8 @@
 package pluck
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -566,4 +568,39 @@ func TestPluckAction(t *testing.T) {
 
 func deps(s *scenario.Scenario) Deps {
 	return Deps{Engine: s.Context.Engine, Log: s.Context.Logger, MutationDeps: actiondeps.Mutation(s.Context)}
+}
+
+// commitsReadFailingEngine fails every commit read so tests can check that a
+// preview never stands in an empty commit list for a git failure.
+type commitsReadFailingEngine struct {
+	Engine
+}
+
+var errCommitsRead = errors.New("commit read failed")
+
+func (commitsReadFailingEngine) GetAllCommits(context.Context, engine.Branch) (git.Commits, error) {
+	return nil, errCommitsRead
+}
+
+func TestPluckConfirmSurfacesCommitReadFailure(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).
+		WithStack(map[string]string{
+			"a": "main",
+			"b": "a",
+		})
+	d := deps(s)
+	d.Engine = commitsReadFailingEngine{Engine: d.Engine}
+
+	prompted := false
+	err := Action(t.Context(), d, Options{Source: "b", Onto: "main"}, func(Preview) (bool, error) {
+		prompted = true
+		return true, nil
+	})
+	require.ErrorIs(t, err, errCommitsRead)
+	require.False(t, prompted, "user must not confirm a preview with missing commits")
+
+	parent := s.Engine.GetBranch("b").Parent()
+	require.NotNil(t, parent)
+	require.Equal(t, "a", parent.Name())
 }

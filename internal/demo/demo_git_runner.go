@@ -337,6 +337,10 @@ func (d *demoGitRunner) HasUncommittedChanges(_ context.Context) bool {
 	return false
 }
 
+func (d *demoGitRunner) PreviewStagedHunks(ctx context.Context, _ git.StagingOptions) ([]git.Hunk, error) {
+	return d.ParseStagedHunks(ctx)
+}
+
 func (d *demoGitRunner) ParseStagedHunks(_ context.Context) ([]git.Hunk, error) {
 	return []git.Hunk{}, nil
 }

@@ -162,6 +162,7 @@ type gitWorkingTree interface {
 	GetUnstagedDiffBinary(ctx context.Context, files ...string) (string, error)
 	GetCommitTemplate(ctx context.Context) (string, error)
 	GetUnmergedFiles(ctx context.Context) ([]string, error)
+	PreviewStagedHunks(ctx context.Context, opts git.StagingOptions) ([]git.Hunk, error)
 	ParseStagedHunks(ctx context.Context) ([]git.Hunk, error)
 	ListWorktrees(ctx context.Context) (git.WorktreeList, error)
 	IsRebaseInProgress(ctx context.Context) bool

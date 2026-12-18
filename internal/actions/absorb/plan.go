@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-
 	"strconv"
 
 	"github.com/getstackit/stackit/internal/engine"
@@ -54,6 +53,9 @@ func GeneratePlanJSON(ctx context.Context,
 	newFiles []string,
 	eng engine.Engine,
 ) ([]byte, error) {
+	if newFiles == nil {
+		newFiles = []string{}
+	}
 	plan := PlanJSON{
 		CurrentBranch: currentBranch,
 		Absorbed:      make([]AbsorbedHunk, 0, len(hunkTargets)),

@@ -1,6 +1,7 @@
 package absorb
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -71,4 +72,34 @@ func TestAbsorbCurrentRestacksPathToTip(t *testing.T) {
 	for _, name := range []string{"a", "b", "c"} {
 		require.Equal(t, "review fix", gitOutput(t, s, "show", name+":a_test.txt"))
 	}
+}
+
+func TestAbsorbJSONFromTip(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack3()
+	s.Checkout("c")
+	for _, step := range []string{"empty", "skipped", "preview", "apply"} {
+		opts := Options{JSON: true}
+		switch step {
+		case "skipped":
+			stageFile(t, s, "new.txt", "added")
+		case "preview":
+			stageFile(t, s, "a_test.txt", "feedback")
+		case "apply":
+			opts.Force = true
+		}
+		s.Output.Reset()
+		require.NoError(t, Action(t.Context(), deps(s), opts, nil))
+		var plan PlanJSON
+		require.NoError(t, json.Unmarshal(s.Output.Bytes(), &plan))
+		require.Equal(t, "c", plan.CurrentBranch)
+		if step != "empty" {
+			require.Len(t, plan.Unabsorbable, 1)
+		}
+		if step == "preview" || step == "apply" {
+			require.Len(t, plan.Absorbed, 1)
+			require.Equal(t, "a", plan.Absorbed[0].TargetBranch)
+		}
+	}
+	require.Equal(t, "feedback", gitOutput(t, s, "show", "c:a_test.txt"))
 }

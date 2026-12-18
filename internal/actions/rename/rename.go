@@ -33,7 +33,6 @@ type Handler interface {
 // Engine lists exactly the engine methods rename calls.
 type Engine interface {
 	validation.BranchValidationEngine
-	AllBranches() engine.Branches
 	UpsertPrInfo(ctx context.Context, branch engine.Branch, prInfo *engine.PrInfo) error
 	RenameBranch(ctx context.Context, oldBranch, newBranch engine.Branch) error
 }
@@ -76,31 +75,31 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		return nil
 	}
 
-	allBranches := eng.AllBranches()
-	for _, b := range allBranches {
-		if b.Name() == newName {
-			return fmt.Errorf("branch %s already exists", newName)
-		}
+	if eng.BranchNames().Contains(newName) {
+		return fmt.Errorf("branch %s already exists", newName)
 	}
 
 	branch := eng.GetBranch(currentBranch)
 	prInfo, _ := branch.PrInfo()
-
-	if prInfo != nil && prInfo.Number != nil {
-		if !opts.Force {
-			return fmt.Errorf("branch %s is associated with PR #%d. Renaming it will remove this association. Use --force to proceed", currentBranch, *prInfo.Number)
-		}
-		out.Info("Removing association with PR #%d as GitHub PR branch names are immutable.", *prInfo.Number)
-		if err := eng.UpsertPrInfo(ctx, branch, nil); err != nil {
-			return fmt.Errorf("failed to update metadata: %w", err)
-		}
+	hasPR := prInfo != nil && prInfo.Number != nil
+	if hasPR && !opts.Force {
+		return fmt.Errorf("branch %s is associated with PR #%d. Renaming it will remove this association. Use --force to proceed", currentBranch, *prInfo.Number)
 	}
 
+	// Snapshot before the first mutation: clearing the PR association below
+	// rewrites metadata, and undo must be able to restore it.
 	snapshotOpts := actions.NewSnapshot("rename",
 		actions.WithArg(newName),
 		actions.WithFlag(opts.Force, "--force"),
 	)
 	deps.Snapshots.Take(ctx, snapshotOpts)
+
+	if hasPR {
+		out.Info("Removing association with PR #%d as GitHub PR branch names are immutable.", *prInfo.Number)
+		if err := eng.UpsertPrInfo(ctx, branch, nil); err != nil {
+			return fmt.Errorf("failed to update metadata: %w", err)
+		}
+	}
 
 	oldBranchObj := eng.GetBranch(currentBranch)
 	newBranchObj := eng.GetBranch(newName)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -105,21 +106,16 @@ func TestOrchestrateMerge(t *testing.T) {
 		require.Contains(t, err.Error(), "not open")
 	})
 
-	t.Run("UNKNOWN mergeability after retries returns retry error", func(t *testing.T) {
+	t.Run("UNKNOWN mergeability times out", func(t *testing.T) {
 		t.Parallel()
-		api := &mockPRMergeAPI{
-			mergeableState: &github.PRMergeableState{
-				State:          "OPEN",
-				Mergeable:      false,
-				MergeStateText: "UNKNOWN",
-			},
-		}
-		events := &recordingProgress{}
-
-		_, err := orchestrateMerge(t.Context(), events, nil, api, baseOpts, prNodeID)
-
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "still being calculated")
+		synctest.Test(t, func(t *testing.T) {
+			api := &mockPRMergeAPI{mergeableState: &github.PRMergeableState{State: "OPEN", MergeStateText: "UNKNOWN"}}
+			start := time.Now()
+			_, err := orchestrateMerge(t.Context(), &recordingProgress{}, nil, api, baseOpts, prNodeID)
+			require.ErrorContains(t, err, "still being calculated")
+			require.Equal(t, time.Minute, time.Since(start))
+			require.False(t, api.mergePRCalled)
+		})
 	})
 
 	t.Run("not mergeable returns formatted error", func(t *testing.T) {
@@ -459,5 +455,36 @@ func TestFormatUnmergeableError(t *testing.T) {
 		require.Contains(t, err.Error(), "PR #99")
 		require.Contains(t, err.Error(), "not mergeable")
 		require.NotContains(t, err.Error(), "()")
+	})
+}
+
+type calculatingPR struct {
+	mockPRMergeAPI
+	start time.Time
+	polls []time.Duration
+}
+
+func (p *calculatingPR) getMergeableState(context.Context, github.GitCommandRunner, string) (*github.PRMergeableState, error) {
+	p.polls = append(p.polls, time.Since(p.start))
+	if time.Since(p.start) >= 20*time.Second {
+		return &github.PRMergeableState{State: "OPEN", MergeStateText: "CLEAN", Mergeable: true}, nil
+	}
+	return &github.PRMergeableState{State: "OPEN", MergeStateText: "UNKNOWN"}, nil
+}
+
+func TestMergeabilityBackoff(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		api := &calculatingPR{start: time.Now()}
+		_, err := orchestrateMerge(t.Context(), &recordingProgress{}, nil, api, MergePROptions{}, "node")
+		require.NoError(t, err)
+		require.True(t, api.mergePRCalled)
+		require.Equal(t, []time.Duration{0, time.Second, 3 * time.Second, 7 * time.Second, 15 * time.Second, 25 * time.Second}, api.polls)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(time.Second, cancel)
+		api = &calculatingPR{start: time.Now()}
+		_, err = getMergeableStateWithRetry(ctx, api, nil, "node")
+		require.ErrorIs(t, err, context.Canceled)
 	})
 }

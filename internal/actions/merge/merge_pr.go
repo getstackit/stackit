@@ -60,7 +60,7 @@ type defaultPRMergeAPI struct {
 }
 
 func (d *defaultPRMergeAPI) getMergeableState(ctx context.Context, runner github.GitCommandRunner, prNodeID string) (*github.PRMergeableState, error) {
-	return getMergeableStateWithRetry(ctx, runner, prNodeID)
+	return github.GetPRMergeableState(ctx, runner, prNodeID)
 }
 
 func (d *defaultPRMergeAPI) enableAutoMerge(ctx context.Context, runner github.GitCommandRunner, prNodeID string, method github.MergeMethod) error {
@@ -142,7 +142,7 @@ func EnableAutoMergeForPR(ctx context.Context, deps Deps, prNumber git.PRNumber)
 //     - auto-merge unavailable + no wait → error with --wait suggestion.
 func orchestrateMerge(ctx context.Context, handler ProgressHandler, runner github.GitCommandRunner, api prMergeAPI, opts MergePROptions, prNodeID string) (MergePROutcome, error) {
 	// Step 1: Check current merge state
-	mergeableState, err := api.getMergeableState(ctx, runner, prNodeID)
+	mergeableState, err := getMergeableStateWithRetry(ctx, api, runner, prNodeID)
 	if err != nil {
 		return 0, fmt.Errorf("failed to check PR mergeable state: %w", err)
 	}
@@ -155,7 +155,7 @@ func orchestrateMerge(ctx context.Context, handler ProgressHandler, runner githu
 	}
 	if !mergeableState.Mergeable {
 		if strings.EqualFold(mergeableState.MergeStateText, "UNKNOWN") {
-			return 0, fmt.Errorf("PR #%d mergeability is still being calculated by GitHub after 5 retries. Try again shortly", opts.PRNumber)
+			return 0, fmt.Errorf("PR #%d mergeability is still being calculated by GitHub. Try again shortly", opts.PRNumber)
 		}
 		return 0, formatUnmergeableError(opts.PRNumber, mergeableState)
 	}
@@ -255,29 +255,23 @@ func formatUnmergeableError(prNumber git.PRNumber, state *github.PRMergeableStat
 	return fmt.Errorf("PR #%d is not mergeable. Please resolve conflicts and try again", prNumber)
 }
 
-// getMergeableStateWithRetry polls for PR mergeable state, retrying when GitHub reports UNKNOWN.
-func getMergeableStateWithRetry(ctx context.Context, runner github.GitCommandRunner, prNodeID string) (*github.PRMergeableState, error) {
-	const (
-		maxAttempts = 5
-		retryDelay  = 2 * time.Second
-	)
-
-	var lastState *github.PRMergeableState
-	for attempt := range maxAttempts {
-		state, err := github.GetPRMergeableState(ctx, runner, prNodeID)
+// GitHub recalculates mergeability when the base moves. Poll quickly for
+// short delays, then back off to the usual merge interval for up to a minute.
+func getMergeableStateWithRetry(ctx context.Context, api prMergeAPI, runner github.GitCommandRunner, prNodeID string) (*github.PRMergeableState, error) {
+	deadline := time.Now().Add(time.Minute)
+	delay := time.Second
+	for {
+		state, err := api.getMergeableState(ctx, runner, prNodeID)
 		if err != nil {
 			return nil, err
 		}
-		lastState = state
-		if !strings.EqualFold(state.MergeStateText, "UNKNOWN") {
+		remaining := time.Until(deadline)
+		if state.State != git.PRStateOpen || !strings.EqualFold(state.MergeStateText, "UNKNOWN") || remaining <= 0 {
 			return state, nil
 		}
-		if attempt < maxAttempts-1 {
-			if err := timeutil.Sleep(ctx, retryDelay); err != nil {
-				return nil, err
-			}
+		if err := timeutil.Sleep(ctx, min(delay, remaining)); err != nil {
+			return nil, err
 		}
+		delay = min(delay*2, DefaultMergePollInterval)
 	}
-
-	return lastState, nil
 }

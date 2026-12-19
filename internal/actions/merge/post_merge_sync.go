@@ -9,7 +9,7 @@ import (
 
 // PostMergeSyncOptions configures PostMergeSync.
 type PostMergeSyncOptions struct {
-	// RestackScope limits the restack to these branches (empty = sync default).
+	// RestackScope adds explicit drain targets to the reparented subtrees.
 	RestackScope []string
 	// OnTrunkCheckedOut, when set, is called after trunk is checked out and
 	// before sync runs, so adapters can surface worktree-switch directives in
@@ -57,8 +57,9 @@ func PostMergeSync(ctx context.Context, deps Deps, opts PostMergeSyncOptions, ne
 	}
 
 	wrapped := &postMergeSyncHandler{Handler: newSyncHandler()}
+	// Sync already restacks reparented subtrees. Asking for --restack
+	// after checking out trunk would also rewrite every unrelated stack.
 	err = sync.Action(ctx, deps.Sync, sync.Options{
-		Restack:      true,
 		RestackScope: opts.RestackScope,
 	}, wrapped)
 	return PostMergeSyncResult{Summary: wrapped.summary}, err

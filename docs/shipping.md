@@ -134,7 +134,7 @@ stackit merge next
 1. Finds the bottom-most mergeable branch in the stack
 2. Enables GitHub automerge (fire-and-forget)
 3. Returns immediately - run again to merge next PR
-4. After merge completes, remaining branches are automatically restacked
+4. After the merge, sync restacks reparented branches and their descendants. Unrelated stacks keep their existing tips.
 
 **Best for:**
 - Stacks with fewer than 3 branches

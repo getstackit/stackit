@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/getstackit/stackit/internal/actions/sync"
+	"github.com/getstackit/stackit/testhelpers/scenario"
 )
 
 // conflictResolvingHandler is a fake sync handler that simulates an interactive
@@ -61,4 +62,27 @@ func TestPostMergeSyncHandler_CapturesSummary(t *testing.T) {
 	wrapped := &postMergeSyncHandler{Handler: &conflictResolvingHandler{}}
 	wrapped.Complete(sync.Summary{ConflictBranches: []string{"branch-a"}})
 	require.Equal(t, []string{"branch-a"}, wrapped.summary.ConflictBranches)
+}
+
+func TestPostMergeSyncRestacksOnlyReparentedStacks(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewRemoteScenario(t).WithStack(map[string]string{
+		"landed": "main", "child": "landed", "leaf": "child", "other": "main",
+	})
+	s.Checkout("main").RunGit("merge", "--no-ff", "-m", "land", "landed").
+		RunGit("push", "origin", "main", "landed", "child", "leaf", "other").Checkout("other")
+	before, err := s.Engine.GetBranch("other").Revision(t.Context())
+	require.NoError(t, err)
+	_, err = PostMergeSync(t.Context(), DepsFrom(s.Context), PostMergeSyncOptions{}, func() sync.Handler {
+		return &sync.NullHandler{}
+	})
+	require.NoError(t, err)
+	require.False(t, s.Engine.GetBranch("landed").IsTracked())
+	require.Equal(t, "main", s.Engine.GetBranch("child").ParentOrTrunk())
+	for _, name := range []string{"child", "leaf"} {
+		require.False(t, s.Engine.GetBranch(name).NeedsRestack(t.Context()), name)
+	}
+	after, err := s.Engine.GetBranch("other").Revision(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, before, after)
 }

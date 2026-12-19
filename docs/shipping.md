@@ -87,12 +87,22 @@ on unchanged instead of being dissolved. Sync likewise leaves a child PR's base
 alone while its parent's PR has just merged; branch cleanup reparents it.
 `drain` reports any native Stack rebuild, or failure to sync it, as it goes.
 
-GitHub also rebases the rest of a native Stack onto trunk itself, seconds after
-the bottom PR merges. That races the restack-and-push `drain` runs for the same
-branches, so a force-with-lease push can find the remote already rewritten.
-When the rewritten remote tip has exactly the same tree as the local branch,
-submit pushes again, leased on that tip; a remote whose content differs is
-still refused.
+When GitHub merges the bottom PR of a native Stack, it can rebase all
+remaining branches onto trunk. With `github.stack` enabled, `drain` checks
+for that rewrite after its local restack. If all remaining branches matched
+the remote before the merge, it compares the two chains commit by commit
+from the new trunk. The parent chain, authors, messages, file modes and
+blob changes must agree. A mismatch stops the drain for inspection.
+
+For a matching replay, Stackit adopts GitHub's commit IDs locally and
+publishes the updated parent metadata. This preserves CI runs already
+attached to those commits. The stack-order workflow allows up to a minute
+for that metadata to catch up on a PR newly targeting main.
+
+If GitHub hasn't rewritten the branches yet, drain uses its usual submit.
+A later rewrite can still race the force-with-lease push. In that case
+submit retries against the exact rewritten tip only when its tree matches
+the local tree.
 
 GitHub does not allow auto-merge for PRs in a native Stack. When enabling it
 fails for that reason, `merge --wait` and `drain` fall back the same way they do

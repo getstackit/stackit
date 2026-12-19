@@ -139,25 +139,23 @@ func syncAfterDrainMerge(ctx context.Context, deps Deps, mergedPR git.PRNumber, 
 		return fmt.Errorf("restack conflict in %s — resolve before continuing drain", syncResult.Summary.ConflictBranches[0])
 	}
 
-	// Publish what the restack just changed. The restack rewrote each
-	// remaining branch onto the new trunk and reparented the next one off
-	// the branch that just merged, and both of those live only locally
-	// until pushed. Leaving them behind strands the drain:
-	//
-	//   - The metadata ref still names the merged (now deleted) parent, so a
-	//     stack-order CI check reads a stale parent and reports the next PR
-	//     as "not at the bottom of the stack". That leaves the PR in an
-	//     unstable state and automerge refuses it, so the drain stalls on
-	//     its second PR and every one after.
-	//   - The remote branch still points at the pre-restack commits, so the
-	//     PR shows a diff against the old base — including the changes that
-	//     just merged.
-	//
-	// GitHub retargets the PR base itself when the base branch is deleted,
-	// which makes the PR *look* correct while both of the above are still
-	// wrong.
+	// GitHub can finish its own restack during sync. Reuse only heads
+	// that matched the local stack when we planned this merge.
 	if len(restackScope) > 0 {
-		if err := pushDrainedBranches(ctx, deps.Submit, restackScope, handler); err != nil {
+		var adopted engine.RevisionMap
+		if deps.Submit.Config != nil && deps.Submit.Config.GitHubStack() {
+			before := make(engine.RevisionMap)
+			for _, branch := range remaining {
+				if branch.MatchesRemote && branch.remoteTip != "" {
+					before[branch.BranchName] = branch.remoteTip
+				}
+			}
+			adopted, err = deps.Engine.ReuseDrainRestack(ctx, restackScope, before)
+			if err != nil {
+				return fmt.Errorf("checking remote restack after PR #%d: %w", mergedPR, err)
+			}
+		}
+		if err := pushDrainedBranches(ctx, deps.Submit, restackScope, adopted, handler); err != nil {
 			return fmt.Errorf("post-merge push failed after PR #%d: %w", mergedPR, err)
 		}
 	}
@@ -172,14 +170,17 @@ func syncAfterDrainMerge(ctx context.Context, deps Deps, mergedPR git.PRNumber, 
 // retargets each PR's base. UpdateOnly keeps it to branches that already have a
 // PR — a drain must never open one — and NoEdit keeps it silent about
 // titles and descriptions, which are not drain's business to change.
-func pushDrainedBranches(ctx context.Context, submitDeps submit.Deps, branchNames []string, handler ProgressHandler) error {
+func pushDrainedBranches(ctx context.Context, submitDeps submit.Deps, branchNames []string, adopted engine.RevisionMap, handler ProgressHandler) error {
 	return submit.Action(ctx, submitDeps, submit.Options{
 		// branchNames[0] is the next PR to merge and needs pushing itself, so
 		// the range has to include it as well as its descendants.
 		Branch:     branchNames[0],
 		StackRange: engine.StackRangeUpstack(engine.IncludeCurrentBranch),
 		UpdateOnly: true,
-		NoEdit:     true,
+		// Even matching heads need the new parent metadata for stack-order CI.
+		Always:        adopted != nil,
+		VerifiedHeads: adopted,
+		NoEdit:        true,
 	}, &drainSubmitHandler{progress: handler})
 }
 

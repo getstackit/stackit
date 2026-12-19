@@ -11,6 +11,8 @@ import (
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/github"
 	"github.com/getstackit/stackit/internal/mergestatus"
+	"github.com/getstackit/stackit/internal/term"
+	"github.com/getstackit/stackit/internal/tui/mergereport"
 )
 
 // NewStatusCmd creates the merge status subcommand.
@@ -28,6 +30,9 @@ Include open GitHub PRs even without a local branch. By default, show whole
 stacks containing your PRs or unpublished work. Use --all for the team.
 If GitHub is unavailable, show local stacks with a warning.
 
+Use ↑/↓ or j/k to browse, r to refresh and q to quit.
+Use --no-interactive for a plain text snapshot.
+
 Examples:
   stackit merge status         # Show your mergeable work
   stackit merge status --all   # Show entire team's mergeable work
@@ -35,6 +40,11 @@ Examples:
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return common.Run(cmd, func(ctx *app.Context) error {
+				if !jsonOutput && ctx.Interactive && term.IsInteractive() {
+					return mergereport.Run(ctx.Context, func(runCtx context.Context) (mergestatus.Report, error) {
+						return loadStatus(runCtx, ctx, showAll)
+					})
+				}
 				report, err := loadStatus(ctx.Context, ctx, showAll)
 				if err != nil {
 					return err

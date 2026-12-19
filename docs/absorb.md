@@ -19,22 +19,23 @@ Entry points:
 
 ## Usage
 
-Common flow:
+Work from the tip and stage feedback for one or more branches.
 
 ```bash
-git add -A
+git add policy.txt policy.test routes.txt
+stackit absorb --dry-run
 stackit absorb
 ```
 
-Useful flags:
-
-- `--dry-run`: show what would be absorbed; no history rewrite.
-- `--force`: skip confirmation prompt.
-- `--patch`: interactively choose hunks to stage first (`git add -p` behavior).
-- `--all`: stage unstaged tracked changes (`git add -u`) before absorb.
-- `--restack`: `all` (default), `current`, `scope`, or `none`.
-- `--json`: print machine-readable absorb plan/summary.
-- `--show-conflict`: show absorb conflict diagnostics.
+- `--review` opens the destination picker for all staged text hunks.
+- `--into auth` sends staged text changes and new text files to the latest commit on `auth`.
+- `--dry-run` previews without changing the index, history or undo snapshots.
+- `--force` skips both review and confirmation.
+- `--patch` runs interactive staging first. Preview uses a temporary index.
+- `--all` includes unstaged tracked changes. Stage new files explicitly.
+- `--restack` selects `all` (default), `current`, `scope` or `none`.
+- `--json` emits a single JSON plan. Add `--force` to apply.
+- `--show-conflict` displays diagnostics.
 
 ## Preconditions
 
@@ -50,16 +51,18 @@ Validation chain: `internal/actions/validation/chains.go`
 
 ## Target Selection
 
-For each staged hunk:
+Search the current branch and its ancestors newest first, excluding trunk.
+When the current branch has a scope, stop at the first different scope.
+The matcher in `internal/actions/absorb/target.go` reads each candidate diff
+once, groups changes by exact file path and compares changed lines without
+context. It accounts for line offsets introduced by intervening edits.
+A hunk spanning different owners remains unassigned.
 
-1. Build candidate commit list from current branch plus downstack ancestors.
-2. Respect scope boundaries for downstack search.
-3. Skip hunks that are unsupported (`binary`, `new_file`, `deleted_file`).
-4. For remaining hunks, run commutation checks against candidate commits.
-5. First commit that does not commute is the target.
-6. Resolve target commit -> target branch.
-
-If no target is found, the hunk is unabsorbable (`commutes_with_all`).
+Interactive absorb opens review when a new text file or ambiguous edit needs
+a destination. Arrow keys switch hunks and destinations. Space leaves an
+edit staged or restores the selection. Enter continues to confirmation.
+Manual choices preserve the suggested commit or target a modifiable branch
+tip. Binary changes and deletions remain staged.
 
 Unabsorbable types are in `internal/actions/absorb/unabsorbable.go`.
 

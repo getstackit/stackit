@@ -26,6 +26,7 @@ const (
 
 // Options contains options for the absorb command
 type Options struct {
+	Review  bool
 	Into    string
 	All     bool
 	DryRun  bool
@@ -68,6 +69,10 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 	}
 	if opts.JSON && opts.Patch && !opts.All {
 		return errors.New("--patch requires terminal output and cannot be used with --json")
+	}
+	reviewer, canReview := confirm.(Reviewer)
+	if opts.Review && (!canReview || opts.Force || opts.JSON || opts.Into != "") {
+		return errors.New("--review needs an interactive terminal and cannot be combined with --force, --json or --into")
 	}
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
 	// Downstack is root-first. Search the contiguous path from the tip so an
@@ -142,6 +147,11 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 	proposals, err := matcher.propose(ctx, hunks, explicit)
 	if err != nil {
 		return err
+	}
+	if canReview && !opts.Force && opts.Into == "" && !opts.JSON {
+		if err := reviewTargets(reviewer, proposals, destinations, commitBranches, opts.Review, !opts.DryRun); err != nil {
+			return err
+		}
 	}
 	var absorbedTargets []git.HunkTarget
 	var unabsorbedHunks []Unabsorbable

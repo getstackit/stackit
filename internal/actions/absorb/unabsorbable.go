@@ -11,6 +11,7 @@ const (
 	ReasonBinary          UnabsorbableReason = "binary"
 	ReasonNewFile         UnabsorbableReason = "new_file"
 	ReasonDeletedFile     UnabsorbableReason = "deleted_file"
+	ReasonSkipped         UnabsorbableReason = "skipped"
 	ReasonUnsupported     UnabsorbableReason = "unsupported"
 )
 
@@ -33,6 +34,8 @@ func (r UnabsorbableReason) Description() string {
 		return "New files need a destination"
 	case ReasonDeletedFile:
 		return "Deleted files cannot be absorbed"
+	case ReasonSkipped:
+		return "Left staged during review"
 	case ReasonUnsupported:
 		return "Unsupported change type"
 	default:

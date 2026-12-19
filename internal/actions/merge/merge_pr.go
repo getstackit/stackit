@@ -259,7 +259,7 @@ func formatUnmergeableError(prNumber git.PRNumber, state *github.PRMergeableStat
 // short delays, then back off to the usual merge interval for up to a minute.
 func getMergeableStateWithRetry(ctx context.Context, api prMergeAPI, runner github.GitCommandRunner, prNodeID string) (*github.PRMergeableState, error) {
 	deadline := time.Now().Add(time.Minute)
-	delay := time.Second
+	backoff := timeutil.NewBackoff(time.Second, DefaultMergePollInterval)
 	for {
 		state, err := api.getMergeableState(ctx, runner, prNodeID)
 		if err != nil {
@@ -269,9 +269,8 @@ func getMergeableStateWithRetry(ctx context.Context, api prMergeAPI, runner gith
 		if state.State != git.PRStateOpen || !strings.EqualFold(state.MergeStateText, "UNKNOWN") || remaining <= 0 {
 			return state, nil
 		}
-		if err := timeutil.Sleep(ctx, min(delay, remaining)); err != nil {
+		if err := timeutil.Sleep(ctx, min(backoff.Next(), remaining)); err != nil {
 			return nil, err
 		}
-		delay = min(delay*2, DefaultMergePollInterval)
 	}
 }

@@ -120,6 +120,41 @@ func TestSanitize(t *testing.T) {
 			input:    "feature//my-branch",
 			expected: "feature/my-branch",
 		},
+		{
+			name:     "lock suffix rewritten",
+			input:    "update Cargo.lock",
+			expected: "update-Cargo-lock",
+		},
+		{
+			name:     "lock suffix rewritten in inner component",
+			input:    "deps.lock/bump",
+			expected: "deps-lock/bump",
+		},
+		{
+			name:     "lock suffix after hyphen does not leave a hyphen run",
+			input:    "update -.lock",
+			expected: "update-lock",
+		},
+		{
+			name:     "leading dot stripped from component",
+			input:    "update docs/.env",
+			expected: "update-docs/env",
+		},
+		{
+			name:     "leading dot stripped from first component",
+			input:    ".github workflows",
+			expected: "github-workflows",
+		},
+		{
+			name:     "component of only dots dropped",
+			input:    "a/./b",
+			expected: "a/b",
+		},
+		{
+			name:     "leading dot exposed by trimmed hyphen removed",
+			input:    "-.foo",
+			expected: "foo",
+		},
 	}
 
 	for _, tt := range tests {
@@ -177,6 +212,11 @@ func TestSanitize_ResultPassesValidate(t *testing.T) {
 		"-./feature/.-",
 		"release v2.0.!",
 		strings.Repeat("a", MaxByteLength-1) + "/" + strings.Repeat("b", 50),
+		"update Cargo.lock",
+		"Cargo.lock!",
+		"x.lock.lock",
+		".github/.workflows/.lock",
+		strings.Repeat("a", MaxByteLength-5) + ".lock" + strings.Repeat("b", 50),
 	}
 
 	for _, input := range inputs {
@@ -291,6 +331,11 @@ func TestFromMessage(t *testing.T) {
 			name:     "message with scope prefix",
 			message:  "fix(ai): enhance error reporting",
 			expected: "enhance-error-reporting",
+		},
+		{
+			name:     "message ending in a lock file",
+			message:  "chore: update Cargo.lock",
+			expected: "update-Cargo-lock",
 		},
 	}
 
@@ -420,6 +465,35 @@ func TestValidate(t *testing.T) {
 			branchName:  "branch//name",
 			expectError: true,
 			errorMsg:    "consecutive slashes",
+		},
+		{
+			name:        "leading dot",
+			branchName:  ".branch",
+			expectError: true,
+			errorMsg:    "cannot start with a dot",
+		},
+		{
+			name:        "component with leading dot",
+			branchName:  "feature/.env",
+			expectError: true,
+			errorMsg:    "cannot start with a dot",
+		},
+		{
+			name:        "lock suffix",
+			branchName:  "Cargo.lock",
+			expectError: true,
+			errorMsg:    "cannot end with .lock",
+		},
+		{
+			name:        "component with lock suffix",
+			branchName:  "deps.lock/bump",
+			expectError: true,
+			errorMsg:    "cannot end with .lock",
+		},
+		{
+			name:        "lock without dot is valid",
+			branchName:  "update-Cargo-lock",
+			expectError: false,
 		},
 		{
 			name:        "too long",

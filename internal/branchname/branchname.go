@@ -13,6 +13,10 @@ const (
 
 	// errTrailingDotOrSlash is the error reason for branch names ending in . or /
 	errTrailingDotOrSlash = "cannot end with a dot or slash"
+
+	// lockSuffix is reserved by Git for its lock files: no slash-separated
+	// component of a ref name may end with it.
+	lockSuffix = ".lock"
 )
 
 var (
@@ -36,10 +40,12 @@ func Sanitize(name string) string {
 	// Replace invalid characters with hyphens
 	name = invalidCharsRegex.ReplaceAllString(name, "-")
 
-	// Collapse runs of separators
-	name = hyphenRunRegex.ReplaceAllString(name, "-")
+	// Collapse runs of separators. Hyphens go last because repairing path
+	// components can introduce a new run ("x-.lock" becomes "x--lock").
 	name = dotRunRegex.ReplaceAllString(name, ".")
 	name = slashRunRegex.ReplaceAllString(name, "/")
+	name = sanitizeComponents(name)
+	name = hyphenRunRegex.ReplaceAllString(name, "-")
 
 	// Limit length before trimming the ends, so a cut that lands on a
 	// separator is cleaned up too
@@ -49,10 +55,36 @@ func Sanitize(name string) string {
 
 	// Trim the ends last: replacing a trailing invalid character or cutting
 	// the name can expose a dot or slash that Git rejects there ("see foo.)"
-	// must not become "see-foo.")
-	name = strings.TrimLeft(name, "-/")
+	// must not become "see-foo."). A leading dot is trimmed too, since
+	// trimming a hyphen can expose one ("-.foo" would otherwise start ".").
+	name = strings.TrimLeft(name, "-/.")
 	name = strings.TrimRight(name, "-/.")
 
+	// The cut or the trim can also expose a ".lock" suffix ("Cargo.lock-").
+	return replaceLockSuffix(name)
+}
+
+// sanitizeComponents applies Git's per-component rules: no slash-separated
+// component may begin with a dot or end with ".lock". Components left empty
+// are dropped so the result never contains "//".
+func sanitizeComponents(name string) string {
+	components := strings.Split(name, "/")
+	kept := components[:0]
+	for _, component := range components {
+		component = replaceLockSuffix(strings.TrimLeft(component, "."))
+		if component != "" {
+			kept = append(kept, component)
+		}
+	}
+	return strings.Join(kept, "/")
+}
+
+// replaceLockSuffix rewrites a trailing ".lock" as "-lock", keeping the word
+// readable in the branch name ("update-Cargo.lock" becomes "update-Cargo-lock").
+func replaceLockSuffix(name string) string {
+	if base, ok := strings.CutSuffix(name, lockSuffix); ok {
+		return base + "-lock"
+	}
 	return name
 }
 
@@ -91,6 +123,17 @@ func Validate(name string) error {
 	// Check for consecutive slashes
 	if strings.Contains(name, "//") {
 		return &InvalidError{Name: name, Reason: "cannot contain consecutive slashes"}
+	}
+
+	// Check per-component rules: Git rejects a component that starts with a
+	// dot (".github", "docs/.env") or ends with ".lock" ("Cargo.lock").
+	for component := range strings.SplitSeq(name, "/") {
+		if strings.HasPrefix(component, ".") {
+			return &InvalidError{Name: name, Reason: "path components cannot start with a dot"}
+		}
+		if strings.HasSuffix(component, lockSuffix) {
+			return &InvalidError{Name: name, Reason: "path components cannot end with .lock"}
+		}
 	}
 
 	// Check length

@@ -55,6 +55,9 @@ jobs:
           echo "Branch is not locked. Proceeding."
 
   check-stack-order:
+    env:
+      BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
+      BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
     name: Check Stack Order
     runs-on: ubuntu-latest
     permissions:
@@ -70,7 +73,6 @@ jobs:
         # If the branch wasn't created/tracked by Stackit, this ref won't exist.
         # We use || true to ensure the job doesn't fail if the ref is missing.
         run: |
-          BRANCH_NAME="${{ github.event.pull_request.head.ref }}"
           echo "Attempting to fetch Stackit metadata for: $BRANCH_NAME"
           git fetch origin "+refs/stackit/metadata/$BRANCH_NAME:refs/stackit/metadata/$BRANCH_NAME" || echo "No Stackit metadata ref found for this branch."
 
@@ -79,7 +81,6 @@ jobs:
         # This allows non-Stackit PRs to pass this check.
         # A branch is at the bottom of the stack if its parent is the trunk (main).
         run: |
-          BRANCH_NAME="${{ github.event.pull_request.head.ref }}"
           REF="refs/stackit/metadata/$BRANCH_NAME"
 
           if ! git show-ref --quiet "$REF"; then
@@ -87,16 +88,28 @@ jobs:
             exit 0
           fi
 
-          METADATA=$(git show "$REF")
-          echo "Stackit metadata found for '$BRANCH_NAME'. Checking stack order..."
-
-          # Check parent branch.
-          # If parent is trunk (main), this PR is at the bottom of the stack and can be merged.
-          PARENT_BRANCH=$(echo "$METADATA" | jq -r '.parentBranchName // empty')
-
+          # GitHub can rebase a native stack and start CI before drain
+          # publishes the new parent. Only a PR already targeting trunk
+          # can be waiting for promotion. Keep requiring the metadata check.
+          read_parent() {
+            git show "$REF" | jq -r '.parentBranchName // empty'
+          }
+          PARENT_BRANCH=$(read_parent)
           if [ -z "$PARENT_BRANCH" ]; then
             echo "No parent branch found in metadata. Proceeding."
             exit 0
+          fi
+
+          if [ "$BASE_BRANCH" = main ] && [ "$PARENT_BRANCH" != main ]; then
+            for delay in 2 4 8 16 30; do
+              echo "Waiting for Stackit to update parent $PARENT_BRANCH..."
+              sleep "$delay"
+              git fetch --no-tags origin "+$REF:$REF" || continue
+              PARENT_BRANCH=$(read_parent)
+              if [ "$PARENT_BRANCH" = main ]; then
+                break
+              fi
+            done
           fi
 
           if [ "$PARENT_BRANCH" = "main" ]; then

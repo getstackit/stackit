@@ -74,3 +74,20 @@ func TestRenameWithPR(t *testing.T) {
 	sh.OnBranch("branch-a-new")
 	sh.Run("info").OutputNotContains("PR #123")
 }
+
+func TestRenameForceUndoRestoresPRAssociation(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+
+	sh.Write("a", "content a").Run("create branch-a -m 'feat: a'")
+	sh.SetPrMetadata("branch-a", PRMetadata{Number: 123, State: "OPEN", URL: "https://github.com/owner/repo/pull/123"})
+
+	// --force clears the PR association before renaming. The undo snapshot
+	// must be taken before that metadata write, or undo restores the branch
+	// without its PR.
+	sh.Run("rename branch-a-new --force")
+	sh.Run("undo --snapshot " + sh.GetLatestSnapshotID() + " --yes")
+	sh.OnBranch("branch-a")
+
+	sh.RunExpectError("rename branch-a-other").OutputContains("associated with PR #123")
+}

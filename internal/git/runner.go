@@ -794,7 +794,7 @@ const (
 func (r *runner) ApplyPatch(ctx context.Context, patchFile string, mode PatchApplyMode) error {
 	args := []string{"apply"}
 	if mode == PatchApplyThreeWay {
-		args = append(args, "--3way")
+		args = append(args, "--3way", "--whitespace=nowarn")
 	}
 	args = append(args, patchFile)
 	_, err := r.Run(ctx, args...)

@@ -2,11 +2,15 @@
 package merge
 
 import (
+	"context"
+
 	"github.com/spf13/cobra"
 
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
-	"github.com/getstackit/stackit/internal/shippable"
+	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/github"
+	"github.com/getstackit/stackit/internal/mergestatus"
 )
 
 // NewStatusCmd creates the merge status subcommand.
@@ -17,10 +21,12 @@ func NewStatusCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Show shippability status of your stacks",
+		Short: "Show GitHub PR readiness and local stack status",
 		Long: `Show which stacks are ready to merge, pending review, or blocked.
 
-By default, shows only your own stacks. Use --all to see the entire team's work.
+Include open GitHub PRs even without a local branch. By default, show whole
+stacks containing your PRs or unpublished work. Use --all for the team.
+If GitHub is unavailable, show local stacks with a warning.
 
 Examples:
   stackit merge status         # Show your mergeable work
@@ -29,25 +35,14 @@ Examples:
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return common.Run(cmd, func(ctx *app.Context) error {
-				analyzer := shippable.NewAnalyzer(ctx.Engine, ctx.GitHub())
-				analysisResult, err := analyzer.AnalyzeAll(ctx.Context)
+				report, err := loadStatus(ctx.Context, ctx, showAll)
 				if err != nil {
 					return err
 				}
-
-				// Filter by current user unless --all is specified
-				if !showAll && ctx.GitHub() != nil {
-					currentUser, userErr := ctx.GitHub().GetCurrentUser(ctx.Context)
-					if userErr == nil && currentUser != "" {
-						analysisResult = analysisResult.FilterByAuthor(currentUser)
-					}
-				}
-
 				if jsonOutput {
-					return PrintMergeStatusJSON(ctx.Output, analysisResult)
+					return printMergeStatusJSON(ctx.Output, report)
 				}
-
-				DisplayMergeStatus(ctx.Output, analysisResult)
+				ctx.Output.Print(report.Text())
 				return nil
 			})
 		},
@@ -57,4 +52,28 @@ Examples:
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON for machine consumption")
 
 	return cmd
+}
+
+func loadStatus(ctx context.Context, appCtx *app.Context, all bool) (mergestatus.Report, error) {
+	snapshot := appCtx.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+	tips := appCtx.Engine.BatchRevisions(ctx, engine.BranchesFromNames(appCtx.Engine, snapshot.BranchNames()))
+	var inventory *github.MergeInventory
+	var warning string
+	if appCtx.GHRunner != nil && appCtx.GitHub() != nil {
+		data, err := github.ReadMergeInventory(ctx, appCtx.GHRunner)
+		if err == nil {
+			inventory = &data
+		} else {
+			appCtx.Logger.Debug("merge status inventory: %v", err)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return mergestatus.Report{}, err
+	}
+	if inventory == nil {
+		warning = "GitHub unavailable. Showing local stacks only. Check the remote and GitHub authentication."
+	}
+	report := mergestatus.Build(snapshot, tips, inventory, all)
+	report.Warning = warning
+	return report, nil
 }

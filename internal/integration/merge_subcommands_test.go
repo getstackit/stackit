@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -174,9 +175,27 @@ func TestMergeSingleBranch(t *testing.T) { //nolint:tparallel // subtests share 
 			URL:    "https://github.com/owner/repo/pull/101",
 		})
 		requireReadOnly(sh, func() {
-			// Incomplete since no approvals/CI, but the stack is listed.
+			// Without GitHub, cached PRs remain visible with unknown readiness.
 			sh.Run("merge status --all").
-				OutputContains("branch-a")
+				OutputContains("branch-a").
+				OutputContains("GitHub unavailable")
+			sh.Run("merge status --json")
+			var report struct {
+				Warning string
+				Stacks  []struct {
+					Entries []struct {
+						Number int
+						Status string
+					}
+				}
+			}
+			require.NoError(t, json.Unmarshal([]byte(sh.Output()), &report))
+			require.NotEmpty(t, report.Warning)
+			require.NotEmpty(t, report.Stacks)
+			require.NotEmpty(t, report.Stacks[0].Entries)
+			entry := report.Stacks[0].Entries[0]
+			require.Equal(t, 101, entry.Number)
+			require.Equal(t, "unknown", entry.Status)
 		})
 	})
 

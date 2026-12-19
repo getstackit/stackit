@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
+
 	"strings"
 
 	"github.com/getstackit/stackit/internal/engine"
@@ -125,11 +125,10 @@ func ShowConflict(ctx context.Context, deps Deps) error {
 	graph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
 
 	// Get downstack commits
-	downstackBranches := graph.Downstack(*currentBranchObj, engine.ExcludeCurrentBranch)
-	downstackBranches = engine.BranchesOf(*currentBranchObj).Concat(downstackBranches)
+	downstackBranches := graph.Downstack(*currentBranchObj, engine.IncludeCurrentBranch)
 
 	out.Info("Stack (bottom to top):")
-	for _, branch := range slices.Backward(downstackBranches) {
+	for _, branch := range downstackBranches {
 		marker := "  "
 		if branch.Name() == currentBranchObj.Name() {
 			marker = "* "

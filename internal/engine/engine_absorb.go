@@ -179,34 +179,3 @@ func (e *engineImpl) applyHunksForCommit(ctx context.Context, commitSHA string, 
 	}
 	return nil
 }
-
-// FindTargetCommitForHunk finds the first commit downstack where the hunk doesn't commute
-func (e *engineImpl) FindTargetCommitForHunk(ctx context.Context, hunk git.Hunk, commitSHAs []string) (string, int, error) {
-	if len(commitSHAs) == 0 {
-		return "", -1, nil
-	}
-
-	// Iterate through commits from newest to oldest
-	for i, commitSHA := range commitSHAs {
-		// Get parent commit SHA
-		parentSHA, err := e.git.ReadRevisions(ctx, commitSHA+"^").One()
-		if err != nil {
-			// If we can't get parent, skip this commit
-			continue
-		}
-
-		// Check if hunk commutes with this commit
-		commutes, err := e.git.CheckCommutation(ctx, hunk, commitSHA, parentSHA)
-		if err != nil {
-			return "", -1, fmt.Errorf("failed to check commutation: %w", err)
-		}
-
-		if !commutes {
-			// Found the target commit - hunk doesn't commute with it
-			return commitSHA, i, nil
-		}
-	}
-
-	// Hunk commutes with all commits
-	return "", -1, nil
-}

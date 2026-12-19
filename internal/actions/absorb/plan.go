@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
+
 	"strconv"
 
 	"github.com/getstackit/stackit/internal/engine"
@@ -120,7 +120,7 @@ func buildStackNodes(ctx context.Context, eng engine.Engine, currentBranch strin
 	}
 
 	// Add branches in order (oldest to newest)
-	for _, branch := range slices.Backward(branches) {
+	for _, branch := range branches {
 		if branch.IsTrunk() {
 			continue // Already added trunk
 		}

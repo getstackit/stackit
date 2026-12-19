@@ -2,6 +2,17 @@ package git
 
 import "testing"
 
+func parseDiffHunks(diff, file string) []Hunk {
+	hunks, _ := ParseDiffOutput(diff)
+	var result []Hunk
+	for _, h := range hunks {
+		if h.File == file {
+			result = append(result, h)
+		}
+	}
+	return result
+}
+
 func TestParseDiffHunks_ExplicitZeroCounts(t *testing.T) {
 	t.Parallel()
 

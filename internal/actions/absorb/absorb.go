@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/getstackit/stackit/internal/actions"
@@ -109,37 +110,34 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 	}
 	originalHunks := hunks
 
-	// Get all commits downstack from current branch
-	// We need commits from all branches downstack, not just current branch
-	downstackBranches := graph.Downstack(*currentBranch, engine.ExcludeCurrentBranch)
-	// Include current branch (prepend since Downstack returns ancestors oldest-to-nearest)
-	downstackBranches = engine.BranchesOf(*currentBranch).Concat(downstackBranches)
-
-	// Terminate downstack search if a scope boundary is hit
+	// Downstack is root-first. Search the contiguous path from the tip so an
+	// older scope boundary never hides a nearer, eligible parent.
+	downstackBranches := graph.Downstack(*currentBranch, engine.IncludeCurrentBranch)
+	slices.Reverse(downstackBranches)
 	currentScope := currentBranch.Scope()
 	if currentScope.IsDefined() {
-		limitedDownstack := engine.NewBranchesBuilder(len(downstackBranches))
-		for _, branch := range downstackBranches {
-			if branch.IsTrunk() || !branch.Scope().Equal(currentScope) {
+		for i, branch := range downstackBranches {
+			if !branch.Scope().Equal(currentScope) {
+				downstackBranches = downstackBranches[:i]
 				break
 			}
-			limitedDownstack.Add(branch)
 		}
-		downstackBranches = limitedDownstack.Build()
 	}
 
-	// Get all commit SHAs from downstack branches (newest to oldest)
 	commitsByBranch := eng.ReadBranchCommitNodes(ctx, downstackBranches)
-	commitSHAs := []string{}
+	var commits []git.CommitNode
+	commitBranches := make(engine.CommitBranchMap)
 	for _, branch := range downstackBranches {
 		history, err := commitsByBranch.Get(branch.Name())
 		if err != nil {
 			return fmt.Errorf("failed to get commits for branch %s: %w", branch.Name(), err)
 		}
 		for _, commit := range history {
-			commitSHAs = append(commitSHAs, commit.SHA)
+			commitBranches[commit.SHA] = branch.Name()
+			commits = append(commits, commit)
 		}
 	}
+	matcher := targetMatcher{eng: eng, commits: commits}
 
 	// Find target commit for each hunk
 	candidateTargets := []git.HunkTarget{}
@@ -159,7 +157,7 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 			continue
 		}
 
-		commitSHA, commitIndex, err := eng.FindTargetCommitForHunk(ctx, hunk, commitSHAs)
+		commitSHA, commitIndex, err := matcher.find(ctx, hunk)
 		if err != nil {
 			return fmt.Errorf("failed to find target commit for hunk: %w", err)
 		}
@@ -177,9 +175,6 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		})
 	}
 
-	// Group hunks by branch, then by commit. Resolve every target commit's
-	// owning branch in one batched scan instead of a git-log sweep per hunk.
-	commitBranches := eng.FindBranchesForCommits(ctx, targetCommitSHAs(candidateTargets))
 	hunksByBranch := make(map[string]map[string][]git.Hunk)
 	for _, target := range candidateTargets {
 		branchName := commitBranches[target.CommitSHA]

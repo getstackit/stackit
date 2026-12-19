@@ -47,18 +47,15 @@ func selectRestackBranches(graph *engine.StackGraph, eng engine.Engine, mode Res
 		return graph.Upstack(eng.GetBranch(oldestModifiedBranch), engine.ExcludeCurrentBranch)
 	case RestackCurrent:
 		current := eng.GetBranch(currentBranchName)
-		branches := graph.Upstack(current, engine.IncludeCurrentBranch)
-		if oldestModifiedBranch == currentBranchName {
-			filtered := make([]engine.Branch, 0, len(branches))
-			for _, branch := range branches {
-				if branch.Name() == currentBranchName {
-					continue
-				}
-				filtered = append(filtered, branch)
+		// Include the connecting path even when the caller is several
+		// branches above the oldest fix. Exclude sibling stacks.
+		path := graph.FullStack(current)
+		for i, branch := range path {
+			if branch.Name() == oldestModifiedBranch {
+				return path[i+1:]
 			}
-			return filtered
 		}
-		return branches
+		return nil
 	case RestackScope:
 		if currentScope.IsEmpty() {
 			return selectRestackBranches(graph, eng, RestackCurrent, currentBranchName, oldestModifiedBranch, currentScope)

@@ -61,6 +61,7 @@ type BranchStatus interface {
 	// SHAs in one batched rev-parse instead of a diff per branch.
 	BatchIsBranchEmpty(ctx context.Context, branchNames []string) BranchNameSet
 	GetDeletionStatuses(ctx context.Context, branchNames []string) (DeletionStatuses, error)
+	IsLandedReplay(ctx context.Context, branch Branch, status BranchRemoteStatus) bool
 	// GetStackDescription returns the stack description for a branch's stack.
 	// It first checks the stack ref, then falls back to legacy branch metadata.
 	GetStackDescription(ctx context.Context, branch Branch) *git.StackDescription

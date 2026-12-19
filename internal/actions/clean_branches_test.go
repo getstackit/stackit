@@ -539,3 +539,51 @@ func TestCleanBranches(t *testing.T) {
 		require.Equal(t, branch1Rev, *meta2.GetParentBranchRevision())
 	})
 }
+
+func TestCleanupRecognizesRestackedMergedPR(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                    string
+		change                  func(*scenario.Scenario)
+		closed, localOnly, keep bool
+	}{
+		{name: "same commits on newer trunk"},
+		{name: "closed PR", closed: true, keep: true},
+		{name: "merge only on local trunk", localOnly: true, keep: true},
+		{name: "amended message", change: func(s *scenario.Scenario) {
+			s.RunGit("commit", "--amend", "-m", "new message")
+		}, keep: true},
+		{name: "extra empty commit", change: func(s *scenario.Scenario) {
+			s.RunGit("commit", "--allow-empty", "-m", "local only")
+		}, keep: true},
+		{name: "whitespace edit", change: func(s *scenario.Scenario) {
+			require.NoError(s.T, s.Scene.Repo.CreateChange("value  ", "tracked", false))
+			s.RunGit("commit", "--amend", "--no-edit")
+		}, keep: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := scenario.NewRemoteScenario(t).WithLinearStack("feature")
+			s.Checkout("feature").CommitChange("tracked", "value").RunGit("push", "origin", "feature")
+			s.Checkout("main").CommitChange("unrelated", "base advanced")
+			s.Checkout("feature").RunGit("rebase", "main")
+			if tc.change != nil {
+				tc.change(s)
+			}
+			s.Checkout("main").RunGit("merge", "--no-ff", "-m", "merge PR", "origin/feature").Rebuild()
+			if !tc.localOnly {
+				s.RunGit("push", "origin", "main")
+			}
+			branch := s.Engine.GetBranch("feature")
+			pr := testhelpers.NewTestPrInfoMerged(1, "main")
+			if tc.closed {
+				pr = testhelpers.NewTestPrInfoClosed(1)
+			}
+			require.NoError(t, s.Engine.UpsertPrInfo(t.Context(), branch, pr))
+			plan, err := actions.PlanBranchDeletions(t.Context(), actiondeps.CleanBranches(s.Context), actions.CleanBranchesOptions{})
+			require.NoError(t, err)
+			require.Contains(t, plan.BranchesToDelete, "feature")
+			require.Equal(t, tc.keep, plan.UnpushedBranches["feature"])
+		})
+	}
+}

@@ -332,7 +332,11 @@ func identifyBranchesToDelete(ctx context.Context, deps CleanBranchesDeps, opts 
 		// it as clean would make non-interactive sync discard local follow-up
 		// commits without a prompt. Preserve the branch until an explicit user
 		// action decides otherwise.
-		if remoteStatus.Ahead() || remoteStatus.Diverged() ||
+		diverged := remoteStatus.Diverged()
+		if diverged && status.Kind == engine.DeletionReasonMergedPR && eng.IsLandedReplay(ctx, branch, remoteStatus) {
+			diverged = false
+		}
+		if remoteStatus.Ahead() || diverged ||
 			(status.Kind == engine.DeletionReasonClosedPR && remoteStatus.MissingRemote()) {
 			status.HasUnpushedChanges = true
 			deps.Log.Info("identifyBranchesToDelete branch has unpushed or unverifiable changes branch=%v ahead=%v diverged=%v missingRemote=%v", name, remoteStatus.Ahead(), remoteStatus.Diverged(), remoteStatus.MissingRemote())

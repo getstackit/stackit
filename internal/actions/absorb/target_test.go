@@ -131,3 +131,34 @@ func TestAbsorbJSONFromTip(t *testing.T) {
 	}
 	require.Equal(t, "feedback", gitOutput(t, s, "show", "c:a_test.txt"))
 }
+
+func TestAbsorbInto(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+	stageFile(t, s, "trunk.txt", "old\n")
+	s.RunGit("commit", "-m", "baseline")
+	s.WithLinearStack("auth", "api", "ui")
+	s.Checkout("ui")
+	stageFile(t, s, "trunk.txt", "updated\n")
+	stageFile(t, s, "auth_test.go", "package auth\n")
+	require.NoError(t, Action(t.Context(), deps(s), Options{Into: "auth", Force: true}, nil))
+	require.Equal(t, "ui", gitOutput(t, s, "branch", "--show-current"))
+	for _, branch := range []string{"auth", "api", "ui"} {
+		require.Equal(t, "package auth", gitOutput(t, s, "show", branch+":auth_test.go"))
+		require.Equal(t, "updated", gitOutput(t, s, "show", branch+":trunk.txt"))
+	}
+	require.Empty(t, gitOutput(t, s, "status", "--porcelain"))
+}
+
+func TestAbsorbRejectsIneligibleDestinationsBeforeStaging(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithStack(map[string]string{"a": "main", "b": "a", "sibling": "a"})
+	s.Checkout("b")
+	require.NoError(t, s.Engine.SetScope(t.Context(), s.Engine.GetBranch("b"), engine.NewScope("review")))
+	s.Rebuild()
+	require.NoError(t, os.WriteFile(filepath.Join(s.Scene.Dir, "b_test.txt"), []byte("wip"), 0600))
+	for _, name := range []string{"a", "main", "sibling", "unknown"} {
+		require.ErrorContains(t, Action(t.Context(), deps(s), Options{Into: name, Force: true, All: true}, nil), "cannot absorb into")
+	}
+	require.Empty(t, gitOutput(t, s, "diff", "--cached"))
+}

@@ -30,7 +30,7 @@ func (r UnabsorbableReason) Description() string {
 	case ReasonBinary:
 		return "Binary files cannot be absorbed"
 	case ReasonNewFile:
-		return "New files cannot be absorbed"
+		return "New files need a destination"
 	case ReasonDeletedFile:
 		return "Deleted files cannot be absorbed"
 	case ReasonUnsupported:
@@ -46,7 +46,7 @@ func (r UnabsorbableReason) Tip() string {
 	case ReasonCommutesWithAll:
 		return "Use --patch to stage smaller hunks with clearer ownership, then rerun absorb."
 	case ReasonNewFile:
-		return "Commit new files with create/modify, then rerun absorb."
+		return "Use --into <branch> to assign staged text changes, including new files."
 	case ReasonDeletedFile:
 		return "Commit file deletions with modify, then rerun absorb."
 	case ReasonBinary:

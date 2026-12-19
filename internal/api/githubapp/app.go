@@ -1,4 +1,4 @@
-package github
+package githubapp
 
 import (
 	"context"
@@ -28,11 +28,11 @@ func appHTTPTransport() *http.Transport {
 	return tr
 }
 
-// AppTokenProvider mints GitHub App installation access tokens for repositories.
+// TokenProvider mints GitHub App installation access tokens for repositories.
 // Installation tokens are durable — the underlying transport refreshes them
 // before expiry — so background jobs (the repo sync loop) can authenticate git
 // fetches with no user present. The App must be installed on the repo's owner.
-type AppTokenProvider struct {
+type TokenProvider struct {
 	apps *ghinstallation.AppsTransport
 
 	// resolveClient is authenticated as the App (JWT) and used only to map an
@@ -44,9 +44,9 @@ type AppTokenProvider struct {
 	transports     map[int64]*ghinstallation.Transport
 }
 
-// NewAppTokenProvider builds a provider from a GitHub App ID and its
+// NewTokenProvider builds a provider from a GitHub App ID and its
 // PEM-encoded private key (PKCS#1 or PKCS#8).
-func NewAppTokenProvider(appID int64, privateKeyPEM []byte) (*AppTokenProvider, error) {
+func NewTokenProvider(appID int64, privateKeyPEM []byte) (*TokenProvider, error) {
 	apps, err := ghinstallation.NewAppsTransport(appHTTPTransport(), appID, privateKeyPEM)
 	if err != nil {
 		return nil, fmt.Errorf("github app transport: %w", err)
@@ -55,7 +55,7 @@ func NewAppTokenProvider(appID int64, privateKeyPEM []byte) (*AppTokenProvider, 
 	if err != nil {
 		return nil, fmt.Errorf("github app client: %w", err)
 	}
-	return &AppTokenProvider{
+	return &TokenProvider{
 		apps:           apps,
 		resolveClient:  resolveClient,
 		installByOwner: make(map[string]int64),
@@ -66,7 +66,7 @@ func NewAppTokenProvider(appID int64, privateKeyPEM []byte) (*AppTokenProvider, 
 // InstallationToken returns a fresh installation access token scoped to the
 // owner of owner/name. The installation ID is resolved once per owner and
 // cached; the token itself is minted and refreshed by the underlying transport.
-func (p *AppTokenProvider) InstallationToken(ctx context.Context, owner, name string) (string, error) {
+func (p *TokenProvider) InstallationToken(ctx context.Context, owner, name string) (string, error) {
 	tr, err := p.transportFor(ctx, owner, name)
 	if err != nil {
 		return "", err
@@ -78,7 +78,7 @@ func (p *AppTokenProvider) InstallationToken(ctx context.Context, owner, name st
 	return token, nil
 }
 
-func (p *AppTokenProvider) transportFor(ctx context.Context, owner, name string) (*ghinstallation.Transport, error) {
+func (p *TokenProvider) transportFor(ctx context.Context, owner, name string) (*ghinstallation.Transport, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/getstackit/stackit/internal/github"
+	"github.com/getstackit/stackit/internal/api/githubapp"
 )
 
 // buildAppProvider constructs a GitHub App installation-token provider from the
@@ -17,7 +17,7 @@ import (
 // STACKIT_GITHUB_APP_ID is the numeric App ID. The private key comes from
 // STACKIT_GITHUB_APP_PRIVATE_KEY (PEM contents) or, when that is empty,
 // STACKIT_GITHUB_APP_PRIVATE_KEY_FILE (a path to the PEM file).
-func buildAppProvider() (*github.AppTokenProvider, error) {
+func buildAppProvider() (*githubapp.TokenProvider, error) {
 	idStr := strings.TrimSpace(os.Getenv("STACKIT_GITHUB_APP_ID"))
 	if idStr == "" {
 		return nil, nil
@@ -39,5 +39,5 @@ func buildAppProvider() (*github.AppTokenProvider, error) {
 		}
 	}
 
-	return github.NewAppTokenProvider(appID, keyPEM)
+	return githubapp.NewTokenProvider(appID, keyPEM)
 }

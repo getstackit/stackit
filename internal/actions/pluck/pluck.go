@@ -120,7 +120,10 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm func(Preview) 
 
 	// Prompt for confirmation in interactive mode
 	if confirm != nil && !opts.SkipConfirm {
-		commitsData, _ := eng.GetAllCommits(ctx, sourceBranch)
+		commitsData, err := eng.GetAllCommits(ctx, sourceBranch)
+		if err != nil {
+			return fmt.Errorf("failed to read commits for %s: %w", source, err)
+		}
 		commits := commitsData.Subjects()
 
 		preview := Preview{

@@ -1,6 +1,8 @@
 package move
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -685,5 +687,53 @@ func TestMoveMarksBranchesForPRBodyUpdate(t *testing.T) {
 		require.True(t, needsPRUpdate(t, s, "feature-c"), "moved branch should be marked")
 		require.True(t, needsPRUpdate(t, s, "feature-b"), "old parent should be marked")
 		require.False(t, needsPRUpdate(t, s, "feature-a"), "new parent should not be marked")
+	})
+}
+
+// commitsReadFailingEngine fails every commit read so tests can check that a
+// preview never stands in an empty commit list for a git failure.
+type commitsReadFailingEngine struct {
+	Engine
+}
+
+var errCommitsRead = errors.New("commit read failed")
+
+func (commitsReadFailingEngine) GetAllCommits(context.Context, engine.Branch) (git.Commits, error) {
+	return nil, errCommitsRead
+}
+
+func TestMoveSurfacesCommitReadFailures(t *testing.T) {
+	t.Parallel()
+
+	newDeps := func(t *testing.T) (Deps, *scenario.Scenario) {
+		t.Helper()
+		s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).
+			WithStack(map[string]string{
+				"branch1": "main",
+				"branch2": "branch1",
+			})
+		d := deps(s)
+		d.Engine = commitsReadFailingEngine{Engine: d.Engine}
+		return d, s
+	}
+
+	t.Run("dry run fails instead of reporting no commits", func(t *testing.T) {
+		t.Parallel()
+		d, _ := newDeps(t)
+		err := Action(t.Context(), d, Options{Source: "branch2", Onto: "main", DryRun: true}, nil)
+		require.ErrorIs(t, err, errCommitsRead)
+	})
+
+	t.Run("interactive confirm fails before prompting", func(t *testing.T) {
+		t.Parallel()
+		d, s := newDeps(t)
+		h := &interactiveTestHandler{proceed: true}
+		err := Action(t.Context(), d, Options{Source: "branch2", Onto: "main"}, h)
+		require.ErrorIs(t, err, errCommitsRead)
+		require.Zero(t, h.prompts, "user must not confirm a preview with missing commits")
+
+		parent := s.Engine.GetBranch("branch2").Parent()
+		require.NotNil(t, parent)
+		require.Equal(t, "branch1", parent.Name())
 	})
 }

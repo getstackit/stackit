@@ -217,7 +217,10 @@ func validateForExecution(ctx context.Context, eng Engine, out output.Output, h 
 
 func confirmInteractive(ctx context.Context, eng Engine, out output.Output, h Handler, plan *movePlan) (bool, error) {
 	validation, validationErr := eng.ValidateRebases(ctx, plan.rebaseSpecs, engine.ValidateRebasesOpts{})
-	commitsData, _ := eng.GetAllCommits(ctx, plan.sourceBranch)
+	commitsData, err := eng.GetAllCommits(ctx, plan.sourceBranch)
+	if err != nil {
+		return false, fmt.Errorf("failed to read commits for %s: %w", plan.source, err)
+	}
 	commits := commitsData.Subjects()
 
 	preview := buildPreview(plan, commits, validation, validationErr)
@@ -344,7 +347,10 @@ func dryRun(ctx context.Context, eng Engine, out output.Output, source, oldParen
 	validation, validationErr := eng.ValidateRebases(ctx, rebaseSpecs, engine.ValidateRebasesOpts{})
 
 	// Get commits that will be moved
-	commitsData, _ := eng.GetAllCommits(ctx, sourceBranch)
+	commitsData, err := eng.GetAllCommits(ctx, sourceBranch)
+	if err != nil {
+		return fmt.Errorf("failed to read commits for %s: %w", source, err)
+	}
 	commits := commitsData.Subjects()
 
 	// Get descendant names (excluding source itself)

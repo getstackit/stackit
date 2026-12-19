@@ -140,7 +140,7 @@ func TestGeneratePlanJSON(t *testing.T) {
 		require.Equal(t, "branch-a", plan.CurrentBranch)
 		require.Empty(t, plan.Absorbed)
 		require.Empty(t, plan.Unabsorbable)
-		require.Nil(t, plan.NewFiles)
+		require.Equal(t, []string{}, plan.NewFiles)
 	})
 }
 

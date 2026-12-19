@@ -163,7 +163,7 @@ func TestAbortPrefersAbsorbCleanupOverStaleContinuation(t *testing.T) {
 	sh.WriteFile("notes.txt", "uncommitted work\n")
 	eng, err := engine.NewEngine(t.Context(), engine.Options{RepoRoot: sh.scene.Dir, Trunk: "main"})
 	require.NoError(t, err)
-	_, err = eng.SaveAbsorb(t.Context(), "c")
+	_, err = eng.SaveAbsorb(t.Context(), "c", "")
 	require.NoError(t, err)
 	cBefore := sh.revParse("c")
 

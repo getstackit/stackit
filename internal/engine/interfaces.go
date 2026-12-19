@@ -162,6 +162,7 @@ type gitWorkingTree interface {
 	GetUnstagedDiffBinary(ctx context.Context, files ...string) (string, error)
 	GetCommitTemplate(ctx context.Context) (string, error)
 	GetUnmergedFiles(ctx context.Context) ([]string, error)
+	PreviewStagedHunks(ctx context.Context, opts git.StagingOptions) ([]git.Hunk, error)
 	ParseStagedHunks(ctx context.Context) ([]git.Hunk, error)
 	ListWorktrees(ctx context.Context) (git.WorktreeList, error)
 	IsRebaseInProgress(ctx context.Context) bool
@@ -463,7 +464,7 @@ type GitConfig interface {
 // Absorber applies staged hunks to appropriate commits
 type Absorber interface {
 	PendingAbsorb(ctx context.Context) (AbsorbStash, error)
-	SaveAbsorb(ctx context.Context, branch string) (AbsorbStash, error)
+	SaveAbsorb(ctx context.Context, branch, outputPath string) (AbsorbStash, error)
 	RestoreAbsorb(ctx context.Context, saved AbsorbStash, applied git.Hunks) error
 	ApplyHunksToBranch(ctx context.Context, branch Branch, hunksByCommit map[string][]git.Hunk) error
 }

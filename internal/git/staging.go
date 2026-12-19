@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/getstackit/stackit/internal/term"
 )
 
 func (r *runner) StageAll(ctx context.Context) error {
@@ -125,6 +127,52 @@ func (r *runner) GetUntrackedFilesIn(ctx context.Context, worktreePath WorktreeP
 		return nil, fmt.Errorf("failed to list untracked files in %s: %w", worktreePath, err)
 	}
 	return splitNulTerminated(out), nil
+}
+
+// PreviewStagedHunks runs the staging flags against a disposable copy of
+// the caller's index. A partial selection must start from existing staged edits.
+func (r *runner) PreviewStagedHunks(ctx context.Context, opts StagingOptions) ([]Hunk, error) {
+	if !opts.Update && !opts.Patch {
+		return r.ParseStagedHunks(ctx)
+	}
+	dir, err := os.MkdirTemp("", "stackit-preview-*")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	path, err := r.Run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	index := filepath.Join(dir, "index")
+	if err := os.WriteFile(index, data, 0600); err != nil {
+		return nil, err
+	}
+	env := []string{"GIT_INDEX_FILE=" + index}
+	add := gitCommand("add", "-u")
+	if opts.Patch && !opts.Update {
+		if !term.IsInteractive() {
+			return nil, errors.New("patch preview requires an interactive terminal")
+		}
+		add = gitCommand("add", "-p")
+		add.output = outputTerminal
+	}
+	add.env = env
+	if _, err := r.exec(ctx, add); err != nil {
+		return nil, err
+	}
+	diff := gitCommand("diff", "--cached")
+	diff.env = env
+	diff.raw = true
+	raw, err := r.exec(ctx, diff)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDiffOutput(raw)
 }
 
 func (r *runner) ParseStagedHunks(ctx context.Context) ([]Hunk, error) {

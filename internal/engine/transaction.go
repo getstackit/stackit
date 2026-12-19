@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math/rand/v2"
 	"slices"
 	"strings"
 	"sync"
@@ -25,9 +24,7 @@ const (
 	// With exponential backoff: 100ms, 200ms, 400ms, 800ms, 1600ms (capped).
 	RetryBaseDelay = 100 * time.Millisecond
 
-	// maxBackoffExponent caps exponential backoff to prevent excessive delays.
-	// 2^4 * 100ms = 1.6s maximum base delay before jitter.
-	maxBackoffExponent = 4
+	maxRetryDelay = 1600 * time.Millisecond
 )
 
 // Sentinel errors for transaction operations
@@ -440,19 +437,13 @@ func IsConcurrentModificationError(err error) bool {
 func (e *engineImpl) WithRetry(ctx context.Context, operation func() error) error {
 	var lastErr error
 
-	for attempt := range MaxRetries {
+	backoff := timeutil.NewBackoff(RetryBaseDelay, maxRetryDelay)
+	for range MaxRetries {
 		if err := operation(); err != nil {
 			if IsConcurrentModificationError(err) {
 				lastErr = err
 
-				// Exponential backoff: 100ms, 200ms, 400ms, 800ms, 1600ms base
-				baseDelay := RetryBaseDelay * time.Duration(1<<min(attempt, maxBackoffExponent))
-				// Add jitter: +/- 25% of base delay to prevent thundering herd
-				// Using math/rand is fine here - jitter doesn't need cryptographic security
-				jitter := time.Duration(rand.Int64N(int64(baseDelay / 2))) //nolint:gosec
-				delay := baseDelay - baseDelay/4 + jitter
-
-				if err := timeutil.Sleep(ctx, delay); err != nil {
+				if err := timeutil.Sleep(ctx, backoff.NextWithJitter()); err != nil {
 					return err
 				}
 

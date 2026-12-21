@@ -79,29 +79,46 @@ func getLogLevel() slog.Level {
 
 // Debug logs a debug message.
 func (l *FileLogger) Debug(msg string, args ...any) {
-	l.logger.Log(context.Background(), slog.LevelDebug, fmt.Sprintf(msg, args...))
+	l.logf(slog.LevelDebug, msg, args)
 }
 
 // Info logs an info message.
 func (l *FileLogger) Info(msg string, args ...any) {
-	l.logger.Log(context.Background(), slog.LevelInfo, fmt.Sprintf(msg, args...))
+	l.logf(slog.LevelInfo, msg, args)
 }
 
 // Warn logs a warning message.
 func (l *FileLogger) Warn(msg string, args ...any) {
-	l.logger.Log(context.Background(), slog.LevelWarn, fmt.Sprintf(msg, args...))
+	l.logf(slog.LevelWarn, msg, args)
 }
 
 // Error logs an error message.
 func (l *FileLogger) Error(msg string, args ...any) {
-	l.logger.Log(context.Background(), slog.LevelError, fmt.Sprintf(msg, args...))
+	l.logf(slog.LevelError, msg, args)
+}
+
+// logf formats and writes msg at level. The git runner logs every command it
+// spawns at Debug, which the default Info level discards, so the level check
+// comes before the format to keep that discard free.
+func (l *FileLogger) logf(level slog.Level, msg string, args []any) {
+	ctx := context.Background()
+	if !l.logger.Enabled(ctx, level) {
+		return
+	}
+	l.logger.Log(ctx, level, fmt.Sprintf(msg, args...))
 }
 
 // Trace logs a structured operation trace at DEBUG level.
 // This is optimized to minimize allocations by using slog's native attribute handling.
 func (l *FileLogger) Trace(op string, durationMicros int64, success bool, err error, attrs ...slog.Attr) {
+	ctx := context.Background()
+	// Every git command is traced; skip building attributes the handler would drop.
+	if !l.logger.Enabled(ctx, slog.LevelDebug) {
+		return
+	}
+
 	// Build base attributes - pre-allocate slice to avoid growth
-	baseAttrs := make([]slog.Attr, 0, 4+len(attrs))
+	baseAttrs := make([]slog.Attr, 0, 5+len(attrs))
 	baseAttrs = append(baseAttrs,
 		slog.Int64("ts", time.Now().UnixMicro()),
 		slog.String("op", op),
@@ -114,7 +131,7 @@ func (l *FileLogger) Trace(op string, durationMicros int64, success bool, err er
 		baseAttrs = append(baseAttrs, slog.String("err", err.Error()))
 	}
 
-	l.logger.LogAttrs(context.Background(), slog.LevelDebug, "[st-trace]", baseAttrs...)
+	l.logger.LogAttrs(ctx, slog.LevelDebug, "[st-trace]", baseAttrs...)
 }
 
 // Close closes the log file.

@@ -21,14 +21,14 @@ func (f *fakeRewriteEngine) DetachAndResetBranchChanges(_ context.Context, branc
 	return nil
 }
 
-func (f *fakeRewriteEngine) ForceCheckoutBranch(_ context.Context, branch engine.Branch) error {
+func (f *fakeRewriteEngine) ForceCheckoutBranch(ctx context.Context, branch engine.Branch) error {
 	f.calls = append(f.calls, "checkout "+branch.Name())
-	return f.checkoutErr
+	return errors.Join(ctx.Err(), f.checkoutErr)
 }
 
-func (f *fakeRewriteEngine) UpdateBranchRef(_ context.Context, branchName, revision string) error {
+func (f *fakeRewriteEngine) UpdateBranchRef(ctx context.Context, branchName, revision string) error {
 	f.calls = append(f.calls, "ref "+branchName+" "+revision)
-	return f.refErr
+	return errors.Join(ctx.Err(), f.refErr)
 }
 
 func TestRewriteGuard(t *testing.T) {
@@ -64,6 +64,17 @@ func TestRewriteGuard(t *testing.T) {
 		}
 		require.ErrorIs(t, run(), opErr)
 		require.Equal(t, []string{"detach feat", "hook2", "hook1", "ref feat abc123", "checkout feat"}, eng.calls)
+	})
+
+	t.Run("canceling the operation still restores the branch", func(t *testing.T) {
+		t.Parallel()
+		eng := &fakeRewriteEngine{}
+		ctx, cancel := context.WithCancel(t.Context())
+		guard := NewRewriteGuard(eng, branch)
+		guard.RestoreRefTo("abc123")
+		cancel()
+		require.Equal(t, context.Canceled, guard.Restore(ctx, ctx.Err()), "no recovery warning")
+		require.Equal(t, []string{"ref feat abc123", "checkout feat"}, eng.calls)
 	})
 
 	t.Run("restore failure wraps rather than masks the error", func(t *testing.T) {

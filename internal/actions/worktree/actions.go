@@ -593,6 +593,7 @@ func createAnchoredWorktree(ctx context.Context, deps Deps, eng engine.Engine, r
 	registered := false
 
 	cleanup := func() {
+		ctx := context.WithoutCancel(ctx) // a canceled create still rolls back
 		if registered {
 			if err := eng.UnregisterWorktree(ctx, anchorBranchName); err != nil {
 				out.Debug("Failed to unregister worktree during rollback: %v", err)
@@ -685,7 +686,7 @@ func worktreePathForName(basePath, repoRoot, name string) WorktreePath {
 
 // cleanupAnchorBranch cleans up an anchor branch on failure and logs any cleanup errors
 func cleanupAnchorBranch(ctx context.Context, eng engine.Engine, branchName string, out output.Output) {
-	if err := eng.DeleteBranch(ctx, eng.GetBranch(branchName)); err != nil {
+	if err := eng.DeleteBranch(context.WithoutCancel(ctx), eng.GetBranch(branchName)); err != nil {
 		out.Warn("Failed to clean up anchor branch %s: %v", branchName, err)
 	}
 }

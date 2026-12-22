@@ -134,26 +134,27 @@ func (e Executor) apply(ctx context.Context, plan *Plan, apply engine.Branches, 
 
 	// Report mode must never leave the repo in a conflict workflow. If a
 	// runtime conflict occurred despite validation, abort it and restore the
-	// checkout.
-	if mode == ConflictContinue && e.Engine.IsRebaseInProgress(ctx) {
+	// checkout, even if the caller canceled in the meantime.
+	restoreCtx := context.WithoutCancel(ctx)
+	if mode == ConflictContinue && e.Engine.IsRebaseInProgress(restoreCtx) {
 		conflictBranch := batch.ConflictBranch
 		if conflictBranch == "" {
 			conflictBranch = "unknown"
 		}
 
 		e.Log.Warn("unexpected rebase state after sync restack; aborting branch=%v", conflictBranch)
-		if abortErr := e.Engine.RebaseAbort(ctx); abortErr != nil {
+		if abortErr := e.Engine.RebaseAbort(restoreCtx); abortErr != nil {
 			return fmt.Errorf("unexpected restack conflict on %s: failed to abort rebase: %w", conflictBranch, abortErr)
 		}
 
 		switch {
 		case originalBranch != nil:
-			if checkoutErr := e.Engine.CheckoutBranch(ctx, *originalBranch); checkoutErr != nil {
+			if checkoutErr := e.Engine.CheckoutBranch(restoreCtx, *originalBranch); checkoutErr != nil {
 				return fmt.Errorf("unexpected restack conflict on %s: aborted rebase but failed to restore branch %s: %w",
 					conflictBranch, originalBranch.Name(), checkoutErr)
 			}
 		case originalRev != "":
-			if detachErr := e.Engine.Detach(ctx, originalRev); detachErr != nil {
+			if detachErr := e.Engine.Detach(restoreCtx, originalRev); detachErr != nil {
 				return fmt.Errorf("unexpected restack conflict on %s: aborted rebase but failed to restore detached HEAD %s: %w",
 					conflictBranch, originalRev, detachErr)
 			}
@@ -235,6 +236,11 @@ func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict strin
 	// branch, violating the no-detached-HEAD invariant. Best-effort and gated
 	// on no rebase being in progress: checkout would fail on an unmerged index
 	// anyway, and a live conflict is the one state where detached is correct.
+	//
+	// Once HEAD is detached, canceling must not skip the way back: git refuses to
+	// start on a canceled context, so everything that settles the checkout or
+	// hands the conflict to the user runs on settleCtx.
+	settleCtx := context.WithoutCancel(ctx)
 	reattach := func() {}
 	if currentBranch := e.Engine.CurrentBranch(ctx); currentBranch != nil {
 		currentRev, revErr := e.Engine.GetCurrentRevision(ctx)
@@ -246,8 +252,8 @@ func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict strin
 		}
 		originalBranch := *currentBranch
 		reattach = func() {
-			if !e.Engine.IsRebaseInProgress(ctx) {
-				_ = e.Engine.CheckoutBranch(ctx, originalBranch)
+			if !e.Engine.IsRebaseInProgress(settleCtx) {
+				_ = e.Engine.CheckoutBranch(settleCtx, originalBranch)
 			}
 		}
 	}
@@ -267,7 +273,7 @@ func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict strin
 
 	// Verify we're actually in conflict state. CurrentBranch is not reliable
 	// during an in-progress rebase, so this check is the one that counts.
-	if !e.Engine.IsRebaseInProgress(ctx) {
+	if !e.Engine.IsRebaseInProgress(settleCtx) {
 		reattach()
 		// A held branch reports RestackUnneeded, exactly like a branch that was
 		// already up to date, so "the rebase succeeded" is the wrong diagnosis
@@ -311,7 +317,7 @@ func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict strin
 	if err := e.Continuations.Save(continuation); err != nil {
 		return fmt.Errorf("failed to persist continuation: %w", err)
 	}
-	if err := e.Conflicts.Print(ctx, firstConflict); err != nil {
+	if err := e.Conflicts.Print(settleCtx, firstConflict); err != nil {
 		return fmt.Errorf("failed to print conflict status: %w", err)
 	}
 	return errors.NewConflictWorkflowError(firstConflict)

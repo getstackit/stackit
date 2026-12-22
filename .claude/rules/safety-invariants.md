@@ -71,7 +71,9 @@ This applies to: split, sync, create, merge, absorb, fold, restack, and any othe
 1. Capture the current branch at the start of the operation
 2. Take a snapshot before any mutations: `eng.TakeSnapshot(...)`
 3. Perform the operation
-4. On error or cancellation, restore the original branch before returning
+4. On error or cancellation, restore the original branch before returning. Run
+   the restore on `context.WithoutCancel(ctx)`: git refuses to start on a
+   canceled context, so reusing `ctx` skips the restore exactly when it is needed
 
 ```go
 // Example pattern
@@ -83,7 +85,7 @@ if currentBranch == nil {
 // ... operation logic ...
 
 // On cancellation/error:
-if err := git.CheckoutBranch(currentBranch.Name); err != nil {
+if err := eng.CheckoutBranch(context.WithoutCancel(ctx), *currentBranch); err != nil {
     // Log but don't mask original error
 }
 return originalErr

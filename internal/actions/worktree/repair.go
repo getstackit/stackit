@@ -169,12 +169,13 @@ func migrateRegistration(ctx context.Context, deps Deps, from engine.WorktreeInf
 	to := from.Registration()
 	to.AnchorBranch = toAnchor
 	if err := deps.Engine.RegisterWorktree(ctx, to); err != nil {
-		if restoreErr := deps.Engine.RegisterWorktree(ctx, from.Registration()); restoreErr != nil {
+		if restoreErr := deps.Engine.RegisterWorktree(context.WithoutCancel(ctx), from.Registration()); restoreErr != nil {
 			return nil, fmt.Errorf("failed to register worktree under anchor %s: %w (also failed to restore %s: %w)", toAnchor, err, output.BranchName(from.AnchorBranch), restoreErr)
 		}
 		return nil, fmt.Errorf("failed to register worktree under anchor %s: %w", toAnchor, err)
 	}
 	return func() error {
+		ctx := context.WithoutCancel(ctx) // a canceled repair still rolls back
 		if err := deps.Engine.UnregisterWorktree(ctx, toAnchor); err != nil {
 			return fmt.Errorf("failed to remove replacement registration %s: %w", output.BranchName(toAnchor), err)
 		}
@@ -222,7 +223,7 @@ func convertLegacyRegistration(ctx context.Context, deps Deps, cfg RepoConfig, w
 			_ = undoRegistration()
 		}
 		if rootReparented {
-			_ = deps.Engine.ReparentBranch(ctx, deps.Engine.GetBranch(rootBranchName), deps.Engine.GetBranch(originalParent))
+			_ = deps.Engine.ReparentBranch(context.WithoutCancel(ctx), deps.Engine.GetBranch(rootBranchName), deps.Engine.GetBranch(originalParent))
 		}
 		cleanupAnchor()
 	}

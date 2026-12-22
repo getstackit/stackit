@@ -69,7 +69,7 @@ func Action(ctx context.Context, deps Deps, opts Options) error {
 		}
 		if originalBranch != nil {
 			defer func() {
-				if err := eng.CheckoutBranch(ctx, *originalBranch); err != nil {
+				if err := eng.CheckoutBranch(context.WithoutCancel(ctx), *originalBranch); err != nil {
 					deps.Log.Info("squash failed to restore branch=%v err=%v", originalBranch.Name(), err)
 				}
 			}()

@@ -24,7 +24,7 @@ func (e *stashEngine) StashPushStaged(_ context.Context, marker string) (string,
 	return "", nil
 }
 
-func (e *stashEngine) StashList(context.Context) (string, error) { return e.list, nil }
+func (e *stashEngine) StashList(ctx context.Context) (string, error) { return e.list, ctx.Err() }
 
 func (e *stashEngine) StashPopRef(_ context.Context, ref string) error {
 	e.calls = append(e.calls, ref)
@@ -69,6 +69,18 @@ func TestSplitStashRecovery(t *testing.T) {
 			require.Equal(t, []string{"stash@{1}", "feature"}, eng.calls)
 		})
 	}
+}
+
+func TestCanceledSplitStillPopsStash(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	eng := &stashEngine{}
+	guard := actions.NewRewriteGuard(eng, engine.NewBranch("feature", nil))
+	_, err := stashAndCommitRemaining(ctx, eng, guard, "test", "keep")
+	require.NoError(t, err)
+	cancel()
+	require.ErrorIs(t, guard.Restore(ctx, ctx.Err()), context.Canceled)
+	require.Equal(t, []string{"stash@{0}", "feature"}, eng.calls)
 }
 
 func TestMissingSplitStashLeavesUserWorkAlone(t *testing.T) {

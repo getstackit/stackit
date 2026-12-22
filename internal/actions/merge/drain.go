@@ -240,6 +240,6 @@ func unlockDrainBranches(ctx context.Context, eng drainUnlockEngine, branches []
 		}
 	}
 	if len(toUnlock) > 0 {
-		_, _ = eng.SetLocked(ctx, toUnlock, engine.LockReasonNone)
+		_, _ = eng.SetLocked(context.WithoutCancel(ctx), toUnlock, engine.LockReasonNone)
 	}
 }

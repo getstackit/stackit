@@ -178,7 +178,7 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 				recordConflictReturnBranch(deps, originalBranchName)
 				return
 			}
-			if checkoutErr := eng.CheckoutBranch(ctx, eng.GetBranch(originalBranchName)); checkoutErr != nil {
+			if checkoutErr := eng.CheckoutBranch(context.WithoutCancel(ctx), eng.GetBranch(originalBranchName)); checkoutErr != nil {
 				out.Error("Failed to return to %s: %v", originalBranchName, checkoutErr)
 			}
 		}()

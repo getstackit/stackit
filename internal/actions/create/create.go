@@ -287,6 +287,7 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 	// checkout, so the divergence point stackit records is the target's tip
 	// rather than a merge-base that could wander into unrelated history the
 	// current branch happens to share with the target.
+	cleanupCtx := context.WithoutCancel(ctx) // a canceled create still rolls back
 	h.OnStep(StepBranchCreate, handler.StatusStarted, fmt.Sprintf("Creating branch %s", branchName))
 	if opts.Onto != "" {
 		ontoBranch := eng.GetBranch(opts.Onto)
@@ -300,12 +301,12 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 			return Result{}, fmt.Errorf("failed to create branch: %w", err)
 		}
 		if err := eng.TrackBranch(ctx, branchName, opts.Onto); err != nil {
-			_ = eng.DeleteBranch(ctx, branch)
+			_ = eng.DeleteBranch(cleanupCtx, branch)
 			h.OnStep(StepBranchCreate, handler.StatusFailed, err.Error())
 			return Result{}, fmt.Errorf("failed to track branch: %w", err)
 		}
 		if err := eng.CheckoutBranch(ctx, branch); err != nil {
-			_ = eng.DeleteBranch(ctx, branch)
+			_ = eng.DeleteBranch(cleanupCtx, branch)
 			h.OnStep(StepBranchCreate, handler.StatusFailed, err.Error())
 			return Result{}, fmt.Errorf("failed to check out %s onto %s: %w", branchName, opts.Onto, err)
 		}
@@ -322,8 +323,8 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 			// Restore the original branch before deleting the new one so that
 			// DeleteBranch doesn't fall back to trunk when cleaning up the
 			// currently-checked-out branch (e.g. a git pre-commit hook failure).
-			_ = eng.CheckoutBranch(ctx, eng.GetBranch(currentBranch))
-			_ = eng.DeleteBranch(ctx, branch)
+			_ = eng.CheckoutBranch(cleanupCtx, eng.GetBranch(currentBranch))
+			_ = eng.DeleteBranch(cleanupCtx, branch)
 			h.OnStep(StepCommit, handler.StatusFailed, err.Error())
 			return Result{}, fmt.Errorf("failed to commit: %w", err)
 		}

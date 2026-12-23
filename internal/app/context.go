@@ -329,8 +329,14 @@ func NewContextAutoWithWriter(ctx context.Context, repoRoot string, opts GlobalO
 		if err != nil {
 			return nil, fmt.Errorf("demo engine: %w", err)
 		}
+		// Commands read ctx.Config unconditionally, so demo mode needs one too.
+		cfg, err := config.LoadGitConfig(demo.RepoRoot)
+		if err != nil {
+			return nil, fmt.Errorf("demo config: %w", err)
+		}
 		runtimeCtx := NewContext(eng, WithRepoRoot(repoRoot), WithGlobalOptions(opts), WithWriter(writer), WithGitHubRunner(ghRunner))
 		runtimeCtx.Context = ctx
+		runtimeCtx.Config = cfg
 		runtimeCtx.GitHubClient = demo.NewDemoGitHubClient()
 		return runtimeCtx, nil
 	}

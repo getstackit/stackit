@@ -21,6 +21,11 @@ type Configurer interface {
 
 	// Submit settings
 	SubmitFooter() bool
+	SubmitDraft() bool
+	SubmitWeb() string
+	SubmitLabels() []string
+	SubmitReviewers() []string
+	SubmitAssignees() []string
 
 	// GitHub integration settings
 	GitHubStack() bool

@@ -6,7 +6,6 @@ import (
 	"github.com/getstackit/stackit/internal/actions/doctor"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
-	"github.com/getstackit/stackit/internal/config"
 )
 
 // newDoctorCmd creates the doctor command
@@ -26,16 +25,12 @@ The doctor command checks:
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return common.Run(cmd, func(ctx *app.Context) error {
-				// Get config values
-				cfg, _ := config.LoadConfig(ctx.RepoRoot)
-				trunk := cfg.Trunk()
-
 				handler := NewSimpleDoctorHandler(ctx.Output)
 
 				// Run doctor action
 				return doctor.Action(ctx.Context, doctor.Deps{Engine: ctx.Engine, GHRunner: ctx.GHRunner, RepoRoot: ctx.RepoRoot}, doctor.Options{
 					Fix:   fix,
-					Trunk: trunk,
+					Trunk: ctx.Config.Trunk(),
 				}, handler)
 			})
 		},

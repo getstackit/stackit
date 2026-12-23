@@ -11,7 +11,6 @@ import (
 	mergeAction "github.com/getstackit/stackit/internal/actions/merge"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
-	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/github"
 	"github.com/getstackit/stackit/internal/tui"
@@ -174,10 +173,6 @@ func runMergeShip(ctx *app.Context, opts mergeShipOptions, postMergeHandler Post
 		promptForShipDescription(ctx, plan.BranchesToMerge, opts.yes)
 	}
 
-	// Get config values
-	cfg, _ := config.LoadConfig(ctx.RepoRoot)
-	undoStackDepth := cfg.UndoStackDepth()
-
 	// Create handler for progress reporting. runner.Cleanup is nil-safe.
 	runner, eventHandler := NewMergeUI(ctx.Output, ctx.Logger)
 	defer runner.Cleanup()
@@ -202,8 +197,8 @@ func runMergeShip(ctx *app.Context, opts mergeShipOptions, postMergeHandler Post
 		Scope:          opts.scope,
 		TargetBranch:   opts.branch,
 		Plan:           plan,
-		UndoStackDepth: undoStackDepth,
-		LinearStacks:   cfg.LinearStacks(),
+		UndoStackDepth: ctx.Config.UndoStackDepth(),
+		LinearStacks:   ctx.Config.LinearStacks(),
 		Handler:        eventHandler,
 		MergeMethod:    mergeMethod,
 	}

@@ -30,7 +30,7 @@ type RepoPersister interface {
 // InstallationTokenProvider mints a durable GitHub App installation token for a
 // repo. Onboarding clones with it (not the user's token) so the same credential
 // works for the background sync loop later. The concrete implementation is
-// *github.AppTokenProvider.
+// *githubapp.TokenProvider.
 type InstallationTokenProvider interface {
 	InstallationToken(ctx context.Context, owner, name string) (string, error)
 }

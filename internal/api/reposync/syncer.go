@@ -27,7 +27,7 @@ var ErrRepoNotManaged = errors.New("reposync: repo not managed")
 const defaultWorkers = 4
 
 // TokenProvider mints a credential for fetching owner/name. The concrete
-// implementation is *github.AppTokenProvider; a nil provider fetches without
+// implementation is *githubapp.TokenProvider; a nil provider fetches without
 // auth (public repos only).
 type TokenProvider interface {
 	InstallationToken(ctx context.Context, owner, name string) (string, error)

@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/getstackit/stackit/internal/api/auth"
+	"github.com/getstackit/stackit/internal/api/githubapp"
 	"github.com/getstackit/stackit/internal/api/handlers"
 	"github.com/getstackit/stackit/internal/api/registry"
 	"github.com/getstackit/stackit/internal/api/reposync"
 	"github.com/getstackit/stackit/internal/api/store"
-	githubpkg "github.com/getstackit/stackit/internal/github"
 )
 
 // defaultAPIPrefix is the canonical URL path prefix for API routes.
@@ -91,7 +91,7 @@ type ServerConfig struct {
 	// managed repos. It authenticates onboarding clones and background syncs.
 	// Nil when no GitHub App is configured, in which case onboarding is refused
 	// and the sync loop can only fetch public repos.
-	RepoSyncTokens *githubpkg.AppTokenProvider
+	RepoSyncTokens *githubapp.TokenProvider
 
 	// SyncInterval, when > 0, enables the background sync loop: every interval
 	// each managed repo is mirror-fetched from its remote so the served state
@@ -149,7 +149,7 @@ func NewServer(cfg ServerConfig) *Server {
 	s := &Server{config: cfg}
 
 	// Guard against the typed-nil interface trap: assigning a nil
-	// *AppTokenProvider to the interface yields a non-nil interface wrapping a
+	// *githubapp.TokenProvider to the interface yields a non-nil interface wrapping a
 	// nil pointer. Only set provider when a concrete one exists; otherwise the
 	// syncer fetches unauthenticated (public repos only).
 	var provider reposync.TokenProvider

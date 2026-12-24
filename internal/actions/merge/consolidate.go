@@ -76,7 +76,7 @@ func (c *ConsolidateMergeExecutor) Execute(ctx context.Context, opts ExecuteOpti
 		return nil, fmt.Errorf("failed to create consolidation branch: %w", err)
 	}
 
-	pr, err := c.createConsolidationPR(ctx, consolidationBranch)
+	pr, err := c.createConsolidationPR(ctx, consolidationBranch, "")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create consolidation PR: %w", err)
 	}
@@ -188,17 +188,7 @@ func (c *ConsolidateMergeExecutor) createMergeBranch(ctx context.Context) (strin
 	// Collect branch names for octopus merge
 	branches := c.plan.BranchNames()
 
-	// Build commit message listing all branches
-	commitMsg := fmt.Sprintf("Consolidate stack [%s]", scope)
-	if len(branches) <= 3 {
-		commitMsg += ": " + strings.Join(branches, ", ")
-	} else {
-		commitMsg += fmt.Sprintf(" (%d branches)", len(branches))
-	}
-
-	// Append stack trailers for history tracking
-	metadata := c.buildStackMetadata()
-	commitMsg += "\n\n" + metadata.ToTrailers()
+	commitMsg := c.commitMessage()
 
 	splog.Info("  Merging %d branches via octopus merge...", len(branches))
 	splog.Debug("Consolidation merge: merging branches %v", branches)
@@ -220,12 +210,12 @@ func (c *ConsolidateMergeExecutor) createMergeBranch(ctx context.Context) (strin
 	return branchName, nil
 }
 
-func (c *ConsolidateMergeExecutor) createConsolidationPR(ctx context.Context, branchName string) (*github.PullRequestInfo, error) {
+func (c *ConsolidateMergeExecutor) createConsolidationPR(ctx context.Context, branchName, notice string) (*github.PullRequestInfo, error) {
 	content := c.prGenerator.GenerateConsolidationPR(ctx, c.plan.BranchesToMerge)
 
 	opts := github.CreatePROptions{
 		Title: content.Title,
-		Body:  content.Body,
+		Body:  notice + content.Body,
 		Head:  branchName,
 		Base:  c.engine.Trunk().Name(),
 		Draft: false,
@@ -398,4 +388,22 @@ func (c *ConsolidateMergeExecutor) resolveMergeMethod(ctx context.Context) (gith
 		return c.mergeMethod, nil
 	}
 	return getMergeMethodWithPause(ctx, c.deps, c.deps.GitHub(), c.handler)
+}
+
+func (c *ConsolidateMergeExecutor) commitMessage() string {
+	scope := c.getStackScopeOrDefault()
+	branches := c.plan.BranchNames()
+	// Build commit message listing all branches
+	commitMsg := fmt.Sprintf("Consolidate stack [%s]", scope)
+	if len(branches) <= 3 {
+		commitMsg += ": " + strings.Join(branches, ", ")
+	} else {
+		commitMsg += fmt.Sprintf(" (%d branches)", len(branches))
+	}
+
+	// Append stack trailers for history tracking
+	metadata := c.buildStackMetadata()
+	commitMsg += "\n\n" + metadata.ToTrailers()
+
+	return commitMsg
 }

@@ -122,16 +122,17 @@ type ModifiedBy struct {
 
 // PrInfoPersistence represents PR information for persistence
 type PrInfoPersistence struct {
-	Number      *PRNumber   `json:"number,omitempty"`
-	Base        *string     `json:"base,omitempty"`
-	BaseSHA     *string     `json:"baseSHA,omitempty"`
-	URL         *string     `json:"url,omitempty"`
-	Title       *string     `json:"title,omitempty"`
-	Body        *string     `json:"body,omitempty"`
-	State       *PRState    `json:"state,omitempty"`
-	IsDraft     *bool       `json:"isDraft,omitempty"`
-	LockReason  *LockReason `json:"lockReason,omitempty"`
-	MergeBranch *string     `json:"mergeBranch,omitempty"`
+	PreparedHead string      `json:"preparedHead,omitempty"`
+	Number       *PRNumber   `json:"number,omitempty"`
+	Base         *string     `json:"base,omitempty"`
+	BaseSHA      *string     `json:"baseSHA,omitempty"`
+	URL          *string     `json:"url,omitempty"`
+	Title        *string     `json:"title,omitempty"`
+	Body         *string     `json:"body,omitempty"`
+	State        *PRState    `json:"state,omitempty"`
+	IsDraft      *bool       `json:"isDraft,omitempty"`
+	LockReason   *LockReason `json:"lockReason,omitempty"`
+	MergeBranch  *string     `json:"mergeBranch,omitempty"`
 }
 
 const (

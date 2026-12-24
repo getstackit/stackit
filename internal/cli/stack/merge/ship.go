@@ -17,20 +17,23 @@ import (
 	"github.com/getstackit/stackit/internal/tui"
 )
 
+const shipScopeFlag = "scope"
+
 // NewShipCmd creates the merge ship subcommand.
 // This command consolidates all branches in the stack into a single PR and merges it atomically.
 // It uses GitHub automerge by default and waits for the merge to complete.
 func NewShipCmd(postMergeHandler PostMergeHandler) *cobra.Command {
 	var (
-		dryRun      bool
-		yes         bool
-		force       bool
-		wait        bool
-		method      string
-		scope       string
-		branch      string
-		stacks      []string
-		skipLocalCI bool
+		prepareOnly, jsonOutput bool
+		dryRun                  bool
+		yes                     bool
+		force                   bool
+		wait                    bool
+		method                  string
+		scope                   string
+		branch                  string
+		stacks                  []string
+		skipLocalCI             bool
 	)
 
 	cmd := &cobra.Command{
@@ -39,7 +42,10 @@ func NewShipCmd(postMergeHandler PostMergeHandler) *cobra.Command {
 		Short:   "Consolidate all stack branches into a single PR and merge atomically",
 		Long: `Consolidate all branches in the stack into a single PR for atomic merging.
 
-This creates a new "consolidation" branch that contains all the commits from the stack,
+With --prepare-only, publish a regular PR for an external queue and stop.
+Use --prepare-only --dry-run --json to inspect the pinned members.
+
+By default this creates a new "consolidation" branch that contains all the commits from the stack,
 opens a PR for it, and enables GitHub's automerge.
 
 By default, the command waits for the PR to merge, then automatically:
@@ -53,7 +59,27 @@ In fire-and-forget mode, run 'stackit sync --restack' after the PR merges to cle
 Use --scope to consolidate all branches within a specific scope.
 Use --stacks to combine multiple independent stacks into a single PR.`,
 		SilenceUsage: true,
+		PreRunE: func(cmd *cobra.Command, args []string) error {
+			if !prepareOnly && !jsonOutput {
+				return nil
+			}
+			if !prepareOnly {
+				return externalError(cmd, jsonOutput, errors.New("--json requires --prepare-only for merge ship"))
+			}
+			for _, name := range []string{"wait", "force", "method", shipScopeFlag, "stacks", "skip-local-ci"} {
+				if cmd.Flags().Changed(name) {
+					return externalError(cmd, jsonOutput, fmt.Errorf("--%s cannot be used with --prepare-only", name))
+				}
+			}
+			if len(args) > 0 || (cmd.Flags().Changed("branch") && branch == "") {
+				return externalError(cmd, jsonOutput, errors.New("select one tip with --branch <name>"))
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if prepareOnly {
+				return runExternal(cmd, externalOptions{prepare: true, branch: branch, dry: dryRun, yes: yes, json: jsonOutput})
+			}
 			return common.Run(cmd, func(ctx *app.Context) error {
 				// Handle multi-stack mode
 				if len(stacks) > 0 || cmd.Flags().Changed("stacks") {
@@ -79,17 +105,19 @@ Use --stacks to combine multiple independent stacks into a single PR.`,
 		},
 	}
 
+	cmd.Flags().BoolVar(&prepareOnly, "prepare-only", false, "Publish a consolidation PR without merging or enabling automerge")
+	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Emit one JSON response with --prepare-only")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show merge plan without executing")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation prompt")
 	cmd.Flags().BoolVar(&force, "force", false, "Skip validation checks (draft PRs, failing CI)")
 	cmd.Flags().BoolVar(&wait, "wait", true, "Wait for merge to complete")
 	cmd.Flags().StringVar(&method, "method", "", "Merge method (squash, merge, rebase). Uses config merge.method if not specified")
-	cmd.Flags().StringVar(&scope, "scope", "", "Consolidate all branches within the specified scope")
+	cmd.Flags().StringVar(&scope, shipScopeFlag, "", "Consolidate all branches within the specified scope")
 	cmd.Flags().StringVar(&branch, "branch", "", "Target branch to merge from (default: current branch)")
 	cmd.Flags().StringSliceVar(&stacks, "stacks", nil, "Combine multiple stacks (comma-separated stack roots)")
 	cmd.Flags().BoolVar(&skipLocalCI, "skip-local-ci", false, "Skip local CI validation for multi-stack merge")
-	cmd.MarkFlagsMutuallyExclusive("scope", "branch")
-	cmd.MarkFlagsMutuallyExclusive("stacks", "scope")
+	cmd.MarkFlagsMutuallyExclusive(shipScopeFlag, "branch")
+	cmd.MarkFlagsMutuallyExclusive("stacks", shipScopeFlag)
 	cmd.MarkFlagsMutuallyExclusive("stacks", "branch")
 	cmd.MarkFlagsMutuallyExclusive("stacks", "force")
 

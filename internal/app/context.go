@@ -193,6 +193,8 @@ func (c *Context) Worktree() engine.WorktreeRegistry { return c.Engine }
 
 // GlobalOptions holds settings from global flags
 type GlobalOptions struct {
+	// AllowUninitialized permits remote reconciliation from a fresh clone.
+	AllowUninitialized       bool
 	Interactive              bool
 	Verify                   bool
 	Debug                    bool
@@ -434,7 +436,7 @@ func GetContextWithWriter(ctx context.Context, opts GlobalOptions, writer io.Wri
 	if err != nil {
 		return nil, fmt.Errorf("failed to load config: %w", err)
 	}
-	if !cfg.IsInitialized() {
+	if !opts.AllowUninitialized && !cfg.IsInitialized() {
 		return nil, errors.New("stackit not initialized. Run 'stackit init' first")
 	}
 

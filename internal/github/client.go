@@ -20,15 +20,19 @@ const (
 // PullRequestInfo contains information about a pull request
 // This is a simplified struct to avoid coupling to go-github library
 type PullRequestInfo struct {
-	Number  git.PRNumber
-	NodeID  string
-	HTMLURL string
-	Title   string
-	Body    string
-	State   git.PRState
-	Draft   bool
-	Base    string
-	Head    string
+	Number    git.PRNumber
+	NodeID    string
+	HTMLURL   string
+	Title     string
+	Body      string
+	State     git.PRState
+	Draft     bool
+	Base      string
+	Head      string
+	HeadSHA   string
+	HeadRepo  string
+	BaseRepo  string
+	AutoMerge bool
 	// Warnings contains non-fatal issues that occurred during PR creation/update
 	// (e.g., failed to add labels or assignees)
 	Warnings []string
@@ -212,7 +216,12 @@ func ToPullRequestInfo(pr *github.PullRequest) *PullRequestInfo {
 		return nil
 	}
 
-	info := &PullRequestInfo{}
+	info := &PullRequestInfo{
+		HeadSHA:   pr.GetHead().GetSHA(),
+		HeadRepo:  pr.GetHead().GetRepo().GetFullName(),
+		BaseRepo:  pr.GetBase().GetRepo().GetFullName(),
+		AutoMerge: pr.AutoMerge != nil,
+	}
 
 	if pr.Number != nil {
 		info.Number = git.PRNumber(*pr.Number)

@@ -4,10 +4,6 @@ set -euo pipefail
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_root"
 
-export GOCACHE="${GOCACHE:-$project_root/.gocache}"
-export GOLANGCI_LINT_CACHE="${GOLANGCI_LINT_CACHE:-$project_root/.golangci-cache}"
-mkdir -p "$GOCACHE" "$GOLANGCI_LINT_CACHE"
-
 log_dir="${TMPDIR:-/tmp}/stackit-check-quiet-$(
   date +%Y%m%d-%H%M%S
 )-$$"

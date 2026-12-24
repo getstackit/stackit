@@ -36,6 +36,8 @@ const (
 )
 
 type Options struct {
+	// VerifiedHeads pins a drain that adopted a native GitHub restack.
+	VerifiedHeads        engine.RevisionMap
 	Branch               string
 	StackRange           engine.StackRange
 	Force                bool
@@ -380,6 +382,12 @@ func preparePlan(ctx context.Context, deps Deps, opts Options, handler *submissi
 	var remoteStatuses engine.BranchRemoteStatuses
 	if remoteStatusCh != nil {
 		remoteStatuses = <-remoteStatusCh
+		for name, tip := range opts.VerifiedHeads {
+			status := remoteStatuses[name]
+			if !status.Matches() || status.RemoteSha != tip {
+				return nil, fmt.Errorf("branch %s changed after verifying the remote restack", name)
+			}
+		}
 	}
 
 	// Branches with no commits still submit (an empty PR can be a placeholder),

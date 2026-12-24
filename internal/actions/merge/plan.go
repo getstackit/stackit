@@ -78,6 +78,7 @@ type BranchMergeInfo struct {
 	IsDraft       bool
 	ChecksStatus  ChecksStatus
 	MatchesRemote bool
+	remoteTip     string
 }
 
 // MergeBranches is an ordered collection of branches to merge.
@@ -437,6 +438,7 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 			IsDraft:       prInfo.IsDraft,
 			ChecksStatus:  checksStatus,
 			MatchesRemote: matchesRemote,
+			remoteTip:     remoteStatus.RemoteSha,
 		}
 	})
 

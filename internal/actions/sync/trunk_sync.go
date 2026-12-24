@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 )
@@ -26,7 +27,7 @@ func syncFetchedTrunk(ctx context.Context, deps Deps, opts *Options, handler Han
 			return fmt.Errorf("failed to update trunk from remote: %w", err)
 		}
 		reason := fmt.Sprintf("worktree %s %s", held.WorktreePath, held.Reason)
-		summary.recordHold(held.Branch, reason)
+		summary.recordHold(actions.RestackHeldInfo{Branch: held.Branch, Reason: reason})
 		handler.EmitEvent(Event{
 			Phase:  PhaseTrunk,
 			Type:   EventCompleted,

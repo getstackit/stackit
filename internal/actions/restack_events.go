@@ -146,8 +146,10 @@ func (s RestackSummary) resolveStack(stack []string) RestackSummary {
 
 // RestackHeldInfo is a branch a worktree held back, with the reason.
 type RestackHeldInfo struct {
-	Branch string `json:"branch"`
-	Reason string `json:"reason"`
+	Branch         string `json:"branch"`
+	Reason         string `json:"reason"`
+	IgnoredFiles   bool   `json:"-"`
+	DetachWorktree string `json:"-"`
 }
 
 // Incomplete reports whether the restack left any branch behind.

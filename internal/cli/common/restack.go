@@ -195,6 +195,12 @@ func WorktreeHints(holds []actions.RestackHeldInfo, retry, indent string) string
 		reason, _, _ := strings.Cut(hold.Reason, " (holds the stack rooted at ")
 		action := "Inspect the worktree and resolve the hold"
 		switch {
+		case hold.IgnoredFiles:
+			action = "Move ignored files out of the worktree"
+			if hold.DetachWorktree != "" {
+				command := "st worktree detach -- " + branchArgument(hold.DetachWorktree)
+				action += "\n" + indent + "Or delete the checkout and all ignored files, keeping branches\n" + indent + "  " + style.ColorCyan(command)
+			}
 		case strings.HasSuffix(reason, "uncommitted changes"):
 			action = "Commit or stash the changes there"
 		case strings.HasSuffix(reason, "rebase in progress"):

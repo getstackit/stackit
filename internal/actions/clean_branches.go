@@ -474,7 +474,19 @@ func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletio
 			out.Warn("Cannot delete %s. Switch branches in the main worktree, then sync again.", output.BranchName(name))
 			return false
 		case inspectErr != nil:
-			checkoutHolds = append(checkoutHolds, RestackHeldInfo{Branch: name, Reason: inspectErr.Error()})
+			hold := RestackHeldInfo{Branch: name, Reason: inspectErr.Error()}
+			if errors.Is(inspectErr, worktreeutil.ErrIgnoredFiles) {
+				hold.IgnoredFiles = true
+				// An unmanaged checkout has no Stackit selector. Never guess from the path.
+				managed, _ := eng.ListManagedWorktrees(c)
+				for _, wt := range managed {
+					if wt.Path == path {
+						hold.DetachWorktree = wt.DisplayName()
+						break
+					}
+				}
+			}
+			checkoutHolds = append(checkoutHolds, hold)
 			out.Warn("Could not remove worktree for branch %s: %v", name, inspectErr)
 			worktreesFailed++
 			return false

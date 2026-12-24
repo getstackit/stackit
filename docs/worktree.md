@@ -96,6 +96,12 @@ if it contains ignored files. This includes warm-started files such as
 `.env` and generated build artifacts. Move files you want to keep outside the
 checkout and clear disposable artifacts before retrying sync.
 
+When ignored files block branch cleanup, sync shows up to three top-level
+entries. To review the full list, run `git -C <path> status --short --ignored -uall`.
+If all ignored files are disposable and the managed worktree still has branches,
+run `st worktree detach <name>` from the main checkout, then `st sync`.
+Detach keeps the branches so sync can decide which ones have landed.
+
 Git does not back up ignored files.
 `worktree remove` and `worktree prune` delete the worktree directory and
 everything in it, including every warm-started file — a `.env` you edited in

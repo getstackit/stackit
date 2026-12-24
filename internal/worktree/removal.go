@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/getstackit/stackit/internal/engine"
 )
@@ -56,6 +58,31 @@ func RemovePath(ctx context.Context, eng WorktreeRemover, path engine.WorktreePa
 	return true, nil
 }
 
+// ErrIgnoredFiles identifies a checkout Git would silently discard local files from.
+var ErrIgnoredFiles = errors.New("contains ignored files")
+
+// Show a bounded sample of top-level entries, even for large build caches.
+func ignoredEntries(files []string) string {
+	var entries []string
+	seen := make(map[string]bool)
+	for _, file := range files {
+		root, _, nested := strings.Cut(file, "/")
+		if nested {
+			root += "/"
+		}
+		if seen[root] {
+			continue
+		}
+		if len(entries) == 3 {
+			entries = append(entries, "…")
+			break
+		}
+		seen[root] = true
+		entries = append(entries, strconv.Quote(root))
+	}
+	return strings.Join(entries, ", ")
+}
+
 // CheckAutomaticRemoval protects local files Git silently discards even on
 // non-forced worktree removal. Explicit user-requested removals use Git's rules.
 func CheckAutomaticRemoval(ctx context.Context, eng WorktreeRemover, path engine.WorktreePath) error {
@@ -64,7 +91,7 @@ func CheckAutomaticRemoval(ctx context.Context, eng WorktreeRemover, path engine
 		return err
 	}
 	if len(ignored) != 0 {
-		return fmt.Errorf("worktree %s contains ignored files. Move them out before retrying sync", path)
+		return fmt.Errorf("worktree %s %w (%s)", path, ErrIgnoredFiles, ignoredEntries(ignored))
 	}
 	return nil
 }

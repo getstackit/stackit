@@ -36,6 +36,8 @@ When run without a subcommand, launches an interactive wizard to guide you
 through the merge process.
 
 Subcommands:
+  finalize  Reconcile an externally landed consolidation
+  abort     Abandon a withdrawn external consolidation
   status  Show shippability status of your stacks
   next    Merge the next (bottom-most) unmerged PR in the stack
   drain   Merge all PRs bottom-up, waiting for each to complete
@@ -128,6 +130,7 @@ Examples:
 	cmd.AddCommand(NewStatusCmd())
 	cmd.AddCommand(NewNextCmd(postMergeHandler))
 	cmd.AddCommand(NewShipCmd(postMergeHandler))
+	cmd.AddCommand(newReconcileCmd(false), newReconcileCmd(true))
 	cmd.AddCommand(NewDrainCmd())
 
 	return cmd

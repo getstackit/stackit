@@ -1,0 +1,96 @@
+package merge
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
+)
+
+func (f *queueForge) ClosePullRequest(_ context.Context, n git.PRNumber) error {
+	if n == f.failClose {
+		return errors.New("interrupted after footer")
+	}
+	f.pulls[n].State = git.PRStateClosed
+	return nil
+}
+
+func acceptCandidate(Candidate) error { return nil }
+
+func TestExternalFinalize(t *testing.T) {
+	e, f := queueFixture(t)
+	ctx := t.Context()
+	require.NoError(t, e.Prepare(ctx, "f", false, acceptPlan))
+	c := *e.Result.Consolidation
+	input := Candidate{Revision: c.Revision, PR: c.PR}
+	input.Branch = ""
+	require.Error(t, e.Reconcile(ctx, input, false, acceptCandidate))
+	require.Equal(t, "not_landed", e.Result.Code)
+	run := func(args ...string) string { return fixtureGit(t, e.git, args...) }
+	tree := run("rev-parse", c.SHA+"^{tree}")
+	same := run("commit-tree", tree, "-p", "main", "-m", "identical tree")
+	run("push", "origin", same+":refs/heads/main")
+	require.Error(t, e.Reconcile(ctx, input, false, acceptCandidate))
+	require.Equal(t, "not_landed", e.Result.Code)
+	landed := run("commit-tree", tree, "-p", same, "-p", c.SHA, "-m", "queue merge")
+	later := run("commit-tree", tree, "-p", landed, "-m", "later")
+	run("push", "origin", later+":refs/heads/main", ":"+headRef(c.Branch))
+	dir := filepath.Join(t.TempDir(), "clone")
+	run("clone", "--no-local", "--branch", "main", run("remote", "get-url", "origin"), dir)
+	fresh := git.NewRunnerWithPath(dir, nil)
+	eng, err := engine.NewEngine(ctx, engine.Options{Trunk: "main", Git: fresh, RepoRoot: dir})
+	require.NoError(t, err)
+	e = &External{git: fresh, client: f, remote: "origin", repo: fixtureRepo, deps: Deps{Engine: eng}}
+	require.Empty(t, run("for-each-ref", git.MetadataRefPrefix))
+	require.Error(t, e.Reconcile(ctx, input, true, acceptCandidate))
+	require.Equal(t, "already_landed", e.Result.Code)
+	wrong := input
+	wrong.SHA = same
+	require.Error(t, e.Reconcile(ctx, wrong, false, acceptCandidate))
+	require.Equal(t, mismatch, e.Result.Code)
+	f.pulls[102].State = git.PRStateMerged
+	f.pulls[103].State = git.PRStateClosed
+	f.pulls[104].HeadSHA = later
+	f.failClose = 105
+	require.Error(t, e.Reconcile(ctx, input, false, acceptCandidate))
+	require.Equal(t, "cleanup_incomplete", e.Result.Code)
+	require.Equal(t, "failed", e.Result.Results[4].Action)
+	f.failClose = 0
+	for range 2 {
+		require.NoError(t, e.Reconcile(ctx, input, false, acceptCandidate))
+		require.Equal(t, "finalized", e.Result.State)
+		require.Equal(t, "already_merged", e.Result.Results[1].Action)
+		require.Equal(t, "already_closed", e.Result.Results[2].Action)
+		require.Equal(t, "preserved_changed", e.Result.Results[3].Action)
+		require.Equal(t, git.PRStateOpen, f.pulls[104].State)
+		require.Equal(t, later, run("rev-parse", "HEAD"))
+		for _, n := range []git.PRNumber{101, 105, 106} {
+			require.Equal(t, 1, strings.Count(f.pulls[n].Body, "Merged via consolidation into #123"))
+			require.Equal(t, git.PRStateClosed, f.pulls[n].State)
+		}
+	}
+}
+
+func TestExternalAbort(t *testing.T) {
+	e, f := queueFixture(t)
+	ctx := t.Context()
+	require.NoError(t, e.Prepare(ctx, "f", false, acceptPlan))
+	c := *e.Result.Consolidation
+	for range 2 {
+		require.NoError(t, e.Reconcile(ctx, clearBranch(c), true, acceptCandidate))
+		require.Equal(t, "aborted", e.Result.State)
+		require.Equal(t, git.PRStateClosed, f.pulls[c.PR].State)
+		for _, m := range e.Result.Members {
+			require.Equal(t, git.PRStateOpen, f.pulls[m.PR].State)
+			require.Empty(t, f.pulls[m.PR].Body)
+		}
+	}
+}
+
+func clearBranch(c Candidate) Candidate { c.Branch = ""; return c }

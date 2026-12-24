@@ -23,7 +23,9 @@ type MockGitHubServerConfig struct {
 	// CreatedPRs stores PRs that were created (for testing)
 	CreatedPRs []*github.PullRequest
 	// UpdatedPRs stores PRs that were updated (for testing)
-	UpdatedPRs map[int]*github.PullRequest
+	UpdatedPRs        map[int]*github.PullRequest
+	AutoMergeRequests []git.PRNumber
+	AutoMergeError    error
 	// CreatedStacks records the PR numbers submitted as native GitHub Stacks.
 	CreatedStacks [][]git.PRNumber
 	// StackError, when set, is returned by every native GitHub Stacks API call.

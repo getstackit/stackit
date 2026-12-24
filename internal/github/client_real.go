@@ -92,6 +92,21 @@ func (c *StackitGitHubClient) MergePullRequest(ctx context.Context, branchName s
 	return MergePullRequest(ctx, c.client, c.repo, branchName, opts)
 }
 
+// EnableAutoMerge resolves the GraphQL node ID and preserves an existing request.
+func (c *StackitGitHubClient) EnableAutoMerge(ctx context.Context, number git.PRNumber, method MergeMethod) error {
+	pr, err := c.GetPullRequest(ctx, number)
+	if err != nil {
+		return err
+	}
+	if pr.AutoMerge {
+		return nil
+	}
+	if pr.NodeID == "" {
+		return fmt.Errorf("PR #%d has no node ID", number)
+	}
+	return EnableAutoMerge(ctx, c.runner, pr.NodeID, EnableAutoMergeOptions{MergeMethod: method})
+}
+
 // GetAllowedMergeMethods returns the allowed merge methods for the repository
 func (c *StackitGitHubClient) GetAllowedMergeMethods(ctx context.Context) (*MergeMethodSettings, error) {
 	repo, _, err := c.client.Repositories.Get(ctx, c.repo.Owner, c.repo.Name)

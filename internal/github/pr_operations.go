@@ -54,7 +54,6 @@ type UpdatePROptions struct {
 	TeamReviewers   []string
 	Labels          []string
 	Assignees       []string
-	MergeWhenReady  *bool
 	RerequestReview bool
 }
 

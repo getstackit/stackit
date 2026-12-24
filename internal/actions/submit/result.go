@@ -1,9 +1,6 @@
 package submit
 
 import (
-	"net/url"
-	"path"
-	"strconv"
 	"sync"
 
 	"github.com/getstackit/stackit/internal/git"
@@ -98,7 +95,7 @@ func (h *submission) complete(e CompletionEvent) {
 
 // Only the worker that performed the PR write can finalize a branch.
 // Footer progress can never turn a skipped branch into a submitted one.
-func (h *submission) finishBranch(name, url string, err error) {
+func (h *submission) finishBranch(name string, number *git.PRNumber, url string, err error) {
 	h.mu.Lock()
 	b := h.branch(name)
 	status := StatusDone
@@ -108,9 +105,7 @@ func (h *submission) finishBranch(name, url string, err error) {
 	}
 	b.Status = string(status)
 	b.URL = url
-	if b.PR == nil && url != "" {
-		b.PR = prNumberFromPullURL(url)
-	}
+	b.PR = number
 	h.mu.Unlock()
 	h.notify(BranchProgressEvent{BranchName: name, Status: status, URL: url, Error: err})
 }
@@ -166,17 +161,4 @@ func (h *submission) branch(name string) *BranchResult {
 	h.index[name] = len(h.result.Branches)
 	h.result.Branches = append(h.result.Branches, BranchResult{Branch: name})
 	return &h.result.Branches[len(h.result.Branches)-1]
-}
-
-// prNumberFromPullURL extracts the PR number from a GitHub pull URL.
-func prNumberFromPullURL(raw string) *git.PRNumber {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return nil
-	}
-	n, err := strconv.Atoi(path.Base(u.Path))
-	if err != nil {
-		return nil
-	}
-	return new(git.PRNumber(n))
 }

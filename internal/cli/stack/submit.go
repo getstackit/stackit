@@ -47,7 +47,7 @@ func addSubmitFlags(cmd *cobra.Command, f *submitFlags) {
 	cmd.Flags().BoolVar(&f.opts.NoEditDescription, "no-edit-description", false, "Don't prompt for the PR description.")
 	cmd.Flags().StringVar(&f.opts.Reviewers, "reviewers", "", "If set without an argument, prompt to manually set reviewers. Alternatively, accepts a comma separated string of reviewers.")
 	cmd.Flags().StringVar(&f.opts.TeamReviewers, "team-reviewers", "", "Comma separated list of team slugs.")
-	cmd.Flags().BoolVar(&f.opts.MergeWhenReady, "merge-when-ready", false, "If set, marks all PRs being submitted as merge when ready.")
+	cmd.Flags().BoolVar(&f.opts.MergeWhenReady, "merge-when-ready", false, "Enable GitHub auto-merge for all submitted PRs, including unchanged PRs.")
 	cmd.Flags().BoolVar(&f.opts.RerequestReview, "rerequest-review", false, "Rerequest review from current reviewers.")
 	cmd.Flags().BoolVarP(&f.opts.View, "view", "v", false, "Open the PR in your browser after submitting.")
 	cmd.Flags().BoolVarP(&f.opts.Web, "web", "w", false, "Open a web browser to edit PR metadata.")

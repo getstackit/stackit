@@ -90,8 +90,10 @@ so a normal trunk advance allows reuse of the original candidate and base.
 The candidate SHA comes from Git and the PR number from GitHub. The utility
 metadata records the prepared SHA and subsequently the PR number.
 
-Eligible originals receive a consolidation footer and are closed. GitHub
-may already have merged or closed some of them. Per-member actions include
+After proving ancestry, Stackit adds a landing notice above the author’s
+text on matching member PRs and closes those still open. The notice links
+the exact prepared commit included on trunk. GitHub may already have
+merged or closed some members. Per-member actions include
 `closed`, `already_merged`, `already_closed`, `preserved_changed`, `preserved`
 and `failed`. GitHub checks and body or state updates are separate requests.
 Avoid concurrent edits during cleanup. Run `stackit sync --restack` in the
@@ -139,3 +141,31 @@ reported abort command. Abort retains the utility ref for recovery. Only
 consider deleting it once the queue is inactive, cleanup has finished and
 the remote ref still matches the recorded SHA. Use an explicit Git lease
 on that exact SHA. Investigate any moved ref and leave it intact.
+
+## Refresh an existing preparation
+
+In the developer clone with the submitted member branches, preview the
+original PR and full SHA before making changes.
+
+```sh
+stackit merge refresh --pr "$number" --head "$head" --dry-run --json --no-interactive
+```
+
+A clean trunk advance with unchanged members returns `action=reuse` and
+keeps the original PR, head and captured base. For conflicts, withdraw
+the exact request, resolve on the source stack, test, submit the corrected
+members and preview again. Compare `previous_members` with `members`.
+Refresh requires the same ordered PRs, branches and targets.
+
+A changed SHA changes the v1 utility name. For `action=replace`, confirm
+the old request has been withdrawn or was never active before running
+
+```sh
+stackit merge refresh --pr "$number" --head "$head" --withdrawn --yes --json --no-interactive
+```
+
+The flag attests to withdrawal for that exact pair. Stackit cannot query
+the queue. It reserves one successor, links both PRs and closes the old
+utility PR. Repeat the identical command after interruption. The response
+includes `previous` and `consolidation`. Submit only the new identity to
+the queue for fresh approval and checks. No approval is copied.

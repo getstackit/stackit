@@ -28,6 +28,7 @@ func acceptCandidate(Candidate) error { return nil }
 func TestExternalFinalize(t *testing.T) {
 	e, f := queueFixture(t)
 	ctx := t.Context()
+	f.pulls[103].Body = "Author text"
 	require.NoError(t, e.Prepare(ctx, "f", false, acceptPlan))
 	c := *e.Result.Consolidation
 	input := Candidate{Revision: c.Revision, PR: c.PR}
@@ -71,6 +72,9 @@ func TestExternalFinalize(t *testing.T) {
 	require.Error(t, e.Reconcile(ctx, input, false, acceptCandidate))
 	require.Equal(t, "cleanup_incomplete", e.Result.Code)
 	require.Equal(t, "failed", e.Result.Results[4].Action)
+	require.NoError(t, e.Inspect(ctx, input))
+	require.Equal(t, "close", e.Result.Results[4].Action)
+	require.Equal(t, "preserve_changed", e.Result.Results[3].Action)
 	f.failClose = 0
 	for range 2 {
 		require.NoError(t, e.Reconcile(ctx, input, false, acceptCandidate))
@@ -80,8 +84,16 @@ func TestExternalFinalize(t *testing.T) {
 		require.Equal(t, "preserved_changed", e.Result.Results[3].Action)
 		require.Equal(t, git.PRStateOpen, f.pulls[104].State)
 		require.Equal(t, later, run("rev-parse", "HEAD"))
+		require.True(t, strings.HasSuffix(f.pulls[103].Body, "Author text"))
+		require.NotContains(t, f.pulls[104].Body, "Landed through")
+		require.Equal(t, git.PRStateMerged, f.pulls[102].State)
+		for _, n := range []git.PRNumber{101, 102, 103, 105, 106} {
+			require.True(t, strings.HasPrefix(f.pulls[n].Body, "> **Landed through #123**"))
+			require.Contains(t, f.pulls[n].Body, c.SHA)
+			require.Contains(t, f.pulls[n].Body, f.pulls[n].HeadSHA)
+			require.Equal(t, 1, strings.Count(f.pulls[n].Body, "Landed through"))
+		}
 		for _, n := range []git.PRNumber{101, 105, 106} {
-			require.Equal(t, 1, strings.Count(f.pulls[n].Body, "Merged via consolidation into #123"))
 			require.Equal(t, git.PRStateClosed, f.pulls[n].State)
 		}
 	}

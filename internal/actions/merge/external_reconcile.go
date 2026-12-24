@@ -91,11 +91,11 @@ func (e *External) Reconcile(ctx context.Context, c Candidate, abort bool, confi
 			edits.remote[ref] = meta.WithPrInfo(info)
 		}
 	}
-	cleaner := NewPRCleaner(e.deps, e.deps.Engine, PRCleanupConfig{Source: CleanupSourceConsolidate, ConsolidationPRNumber: c.PR})
+
 	var failures []error
 	for _, m := range p.Members {
 		result := MemberResult{PR: m.PR}
-		result.Action, err = e.reconcileMember(ctx, c, m, abort, cleaner.buildFooter())
+		result.Action, err = e.reconcileMember(ctx, c, m, abort)
 		if err != nil {
 			result.Action = "failed"
 			result.Message = err.Error()
@@ -166,7 +166,7 @@ func (e *External) abortCandidate(ctx context.Context, c Candidate) error {
 	}
 }
 
-func (e *External) reconcileMember(ctx context.Context, c Candidate, m pr.Member, abort bool, footer string) (string, error) {
+func (e *External) reconcileMember(ctx context.Context, c Candidate, m pr.Member, abort bool) (string, error) {
 	if c.PR == 0 {
 		return "preserved", nil
 	}
@@ -178,18 +178,20 @@ func (e *External) reconcileMember(ctx context.Context, c Candidate, m pr.Member
 		if p == nil {
 			return "", errors.New("missing member PR")
 		}
-		if p.State == git.PRStateMerged {
-			return "already_merged", nil
+		if p.Draft || !e.matches(p, m) {
+			return "preserved_changed", nil
 		}
-		if p.State == git.PRStateClosed {
-			return "already_closed", nil
-		}
-		if p.State != git.PRStateOpen || p.Draft || !e.matches(p, m) {
+		if p.State != git.PRStateOpen && p.State != git.PRStateClosed && p.State != git.PRStateMerged {
 			return "preserved_changed", nil
 		}
 		body := strings.ReplaceAll(p.Body, notice(c), "")
-		if !abort && !strings.Contains(body, footer) {
-			body += footer
+		// readCandidate verified the ordered member ancestry, and
+		// checkLanding proved that the exact prepared commit is on trunk.
+		if !abort {
+			banner := fmt.Sprintf("> **Landed through #%d** in [%s](https://github.com/%s/commit/%s). This PR's pinned head `%s` is included on `%s`.\n\n", c.PR, c.SHA[:8], e.repo, c.SHA, m.SHA, e.Result.Base.Branch)
+			if !strings.Contains(body, banner) {
+				body = banner + body
+			}
 		}
 		if body != p.Body {
 			if pass > 0 {
@@ -199,6 +201,12 @@ func (e *External) reconcileMember(ctx context.Context, c Candidate, m pr.Member
 				return "", err
 			}
 			continue
+		}
+		if p.State == git.PRStateMerged {
+			return "already_merged", nil
+		}
+		if p.State == git.PRStateClosed {
+			return "already_closed", nil
 		}
 		if abort {
 			return "preserved", nil

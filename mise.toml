@@ -13,9 +13,10 @@ STACKIT_NO_LOGGING = "1"                                    # Used for tests
 # STACKIT_TEST_DATABASE_URL yourself to point them at an external DB instead
 # (CI does this with a service container in .github/workflows/test.yml).
 STACKIT_DATABASE_URL = "postgres://stackit:stackit@localhost:5432/stackit?sslmode=disable"
+# GOCACHE and GOLANGCI_LINT_CACHE stay at their user-level defaults: a
+# per-checkout cache would make every worktree build cold and hold up
+# `stackit sync` cleanup, which refuses to delete ignored files.
 GOBIN = "{{ config_root }}/bin"
-GOCACHE = "{{ config_root }}/.gocache"
-GOLANGCI_LINT_CACHE = "{{ config_root }}/.golangci-cache"
 PROJECT_ROOT = "{{ config_root }}"
 _.path = ["{{ config_root }}/bin", "{{ env.HOME }}/go/bin"]
 # Local secrets / OAuth config for `mise run dev`. .env is gitignored; see

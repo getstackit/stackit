@@ -106,6 +106,11 @@ func (e *External) Reconcile(ctx context.Context, c Candidate, abort bool, confi
 	if err = confirm(c); err != nil {
 		return err
 	}
+	if c.PR > 0 {
+		if _, err = e.candidatePR(ctx, c); err != nil {
+			return err
+		}
+	}
 	r.Code = "cleanup_incomplete"
 	r.Retryable = true
 	if abort {

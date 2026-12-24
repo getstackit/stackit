@@ -88,6 +88,9 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 	if err != nil {
 		return err
 	}
+	if _, err = e.git.Run(ctx, "--no-replace-objects", "merge-base", "--is-ancestor", headRef(r.Base.Branch), r.Base.SHA); err != nil {
+		return fmt.Errorf("local trunk diverges or contains unpushed commits: %w", err)
+	}
 	parent := r.Base.Branch
 	for _, b := range plan.BranchesToMerge {
 		sha, err := e.git.Run(ctx, "rev-parse", "--verify", headRef(b.BranchName))
@@ -126,7 +129,10 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 			c.URL = existing.HTMLURL
 		}
 		info := meta.GetPrInfo()
-		if sha == "" || info == nil || info.PreparedHead != sha || (info.State != nil && *info.State == git.PRStateClosed) || (info.Number != nil && (existing == nil || *info.Number != existing.Number)) || meta.GetBranchType() != git.BranchTypeUtility || (existing != nil && (existing.HeadSHA != sha || existing.State != git.PRStateOpen)) {
+		if sha == "" || info == nil || meta.GetBranchType() != git.BranchTypeUtility || info.PreparedHead != sha ||
+			(info.State != nil && *info.State == git.PRStateClosed) ||
+			(info.Number != nil && (existing == nil || *info.Number != existing.Number)) ||
+			(existing != nil && (existing.HeadSHA != sha || existing.State != git.PRStateOpen)) {
 			return e.fail(mismatch, false, errors.New("previous candidate changed or closed; verify its status before retrying"))
 		}
 		if err = e.fetch(ctx, headRef(name)); err != nil {
@@ -139,8 +145,16 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 		if !slices.Equal(original.Members, r.Members) {
 			return e.fail(changed, false, errors.New("previous candidate has different members"))
 		}
-		if _, err = e.git.Run(ctx, "merge-base", "--is-ancestor", original.Base.SHA, r.Base.SHA); err != nil {
+		if _, err = e.git.Run(ctx, "--no-replace-objects", "merge-base", "--is-ancestor", original.Base.SHA, r.Base.SHA); err != nil {
 			return e.fail(mismatch, false, errors.New("captured base is no longer on trunk"))
+		}
+		if err = e.checkLanding(ctx, *c, r.Base.SHA, true); err != nil {
+			return err
+		}
+		if existing != nil {
+			if err = e.checkOpen(ctx, *c); err != nil {
+				return err
+			}
 		}
 		r.Base = original.Base
 		r.Reused = true
@@ -161,6 +175,9 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 		return nil
 	}
 	if err = confirm(plan); err != nil {
+		return err
+	}
+	if err = e.verifyMembers(ctx); err != nil {
 		return err
 	}
 	executor := NewConsolidateMergeExecutor(plan, e.deps.Engine, e.deps)
@@ -189,6 +206,19 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 		return err
 	}
 	if existing == nil {
+		// Git can report an already identical push as successful for both
+		// publishers. Look again before creating and let GitHub arbitrate races.
+		existing, err = e.client.GetPullRequestByBranch(ctx, name)
+		if err != nil {
+			return err
+		}
+		if existing != nil {
+			r.Reused = true
+			c.PR = existing.Number
+			c.URL = existing.HTMLURL
+		}
+	}
+	if existing == nil {
 		existing, err = executor.createConsolidationPR(ctx, name, "An external queue owns landing this consolidation. Do not merge manually.\n\n")
 		if err != nil {
 			return err
@@ -200,7 +230,7 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 		return err
 	}
 	// Bind the PR number after creation, even if the previous response was lost.
-	if !r.Reused {
+	if create != nil {
 		meta = edits.remote[utility]
 	}
 	info := meta.GetPrInfo()
@@ -242,6 +272,16 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 				return fmt.Errorf("missing consolidation lock for %s", m.Branch)
 			}
 		}
+	}
+	current, err := e.trunk(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err = e.git.Run(ctx, "--no-replace-objects", "merge-base", "--is-ancestor", r.Base.SHA, current); err != nil {
+		return e.fail(mismatch, false, errors.New("captured base is no longer on trunk"))
+	}
+	if err = e.checkLanding(ctx, *c, current, true); err != nil {
+		return err
 	}
 	e.success("prepared")
 	return nil

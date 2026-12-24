@@ -415,7 +415,7 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 		}
 		if status := allCheckStatuses.Get(name); status != nil {
 			switch {
-			case status.Pending:
+			case status.Pending && (!opts.PrepareOnly || status.Passing):
 				checksStatus = ChecksPending
 			case !status.Passing:
 				checksStatus = ChecksFailing

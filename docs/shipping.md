@@ -31,6 +31,12 @@ stackit merge ship         # Consolidate stack into single atomic PR (waits by d
 
 Shipping stacked changes is fundamentally different from shipping linear PRs. Stackit provides multiple merge strategies optimized for different scenarios, plus advanced multi-stack consolidation for high-velocity teams.
 
+## External merge queues
+
+Use `stackit merge ship --prepare-only` to publish a single consolidation PR
+for an external queue. Follow the [handoff and recovery guide](external-queue.md)
+to validate the candidate and reconcile its members after landing or withdrawal.
+
 ## GitHub Merge Methods
 
 GitHub supports three PR merge methods through the merge button. Stackit must

@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "repository": "github.com/example/project",
+  "base": {
+    "branch": "main",
+    "sha": "15e72878efd388391ee46d87f048b3b7bd016ce8"
+  },
+  "members": [
+    {
+      "branch": "a",
+      "sha": "497a00caaa0dc4019fcbccdfabef425c70398c43",
+      "pr": 101,
+      "base": "main"
+    },
+    {
+      "branch": "b",
+      "sha": "0e44a40db6cdced725a575a6ca3ba45501e33c42",
+      "pr": 102,
+      "base": "a"
+    },
+    {
+      "branch": "c",
+      "sha": "7a54700d66fa65cb354e80f04303ce4eb86fa0de",
+      "pr": 103,
+      "base": "b"
+    },
+    {
+      "branch": "d",
+      "sha": "96f2e82fd512269837cee14ed3fffadfaa261e41",
+      "pr": 104,
+      "base": "c"
+    },
+    {
+      "branch": "e",
+      "sha": "83bf4aab601f55fb5fcba496c424e700400bbd91",
+      "pr": 105,
+      "base": "d"
+    },
+    {
+      "branch": "f",
+      "sha": "e7d56f0530373f6c9e02931f6c82d2b71274333b",
+      "pr": 106,
+      "base": "e"
+    }
+  ],
+  "state": "prepared",
+  "consolidation": {
+    "branch": "stack-merge-external-bd472f5ace2bcae783718e0b414edf219fb6661780f9a8ed6aff741c6647956c",
+    "sha": "70b0057a2005fcddf2c07965492bfc3ffe853a84",
+    "pr": 123,
+    "url": "https://github.com/example/project/pull/123"
+  },
+  "reused": true,
+  "warnings": [],
+  "retryable": false
+}

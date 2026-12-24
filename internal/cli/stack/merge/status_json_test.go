@@ -6,19 +6,18 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/getstackit/stackit/internal/actions/stackview"
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/mergestatus"
 	"github.com/getstackit/stackit/internal/output"
-	"github.com/getstackit/stackit/internal/shippable"
 )
 
 func TestMergeStatusJSONScope(t *testing.T) {
 	t.Parallel()
 	out := output.NewTestOutput()
-	err := PrintMergeStatusJSON(out, &shippable.AnalysisResult{Stacks: []shippable.Stack{
-		{Stack: stackview.StackInfo{RootBranch: "a", Scope: engine.NewScope("feature")}},
-		{Stack: stackview.StackInfo{RootBranch: "b"}},
-	}})
+	snapshot := engine.NewStackSnapshot("main", "main", []engine.BranchSnapshot{
+		{Name: "main"}, {Name: "a", Parent: "main", ExplicitScope: engine.NewScope("feature")}, {Name: "b", Parent: "main"},
+	}, engine.SortStrategyAlphabetical)
+	err := printMergeStatusJSON(out, mergestatus.Build(snapshot, nil, nil, true))
 	require.NoError(t, err)
 	var result struct {
 		Stacks []struct{ Scope json.RawMessage }

@@ -114,27 +114,32 @@ works from the bottom and is unaffected.
 
 ## Merge Status View
 
-Use `stackit merge status` to see an overview of your mergeable work:
+Run `st merge status` to see open GitHub PRs, including branches you haven't
+checked out. Stackit groups PRs by their GitHub head and base branches and adds
+local scope, branch differences and unpublished work. Reading status doesn't
+fetch branches or change Stackit metadata.
 
+```text
+3 PRs · 1 ready to merge · 2 stacks
+
+add-oauth · auth · 2 eligible to drain
+  #41  Add OAuth  ·  ready · @alex
+    #42  Cover login  ·  waiting on #41 · @sam
+  → st merge drain --count 2 --branch login-tests
+
+fix-search
+  #43  Repair search  ·  failed · Test · @alex
 ```
-📦 Your Mergeable Work
 
-Ready (2):
-  ✅ add-oauth              3 branches  All approved, CI passing
-  ✅ fix-login              1 branch    All approved, CI passing
+The default view includes whole stacks containing one of your PRs or an
+unpublished local branch. Use `--all` for the team. If GitHub is unavailable,
+Stackit warns and shows local work only. Cached PRs have unknown readiness.
 
-Pending (1):
-  ⏳ new-dashboard          3 branches  CI running
-
-Blocked (1):
-  ❌ perf-improvements      2 branches  CI failed
-```
-
-This helps you understand what's ready to ship before diving into the merge wizard.
-
-**Filtering:**
-- By default, shows only your stacks (matched by PR author)
-- Use `--all` to see the entire team's work
+Use `--json` for stack totals and per-PR `entries`. The `ready_count` counts
+PRs ready at their current GitHub base. A stack can have a ready root and a
+blocked child. The `drainable_depth` estimates the linear prefix starting at
+trunk that could land in order. Checks and branch protections can change as
+each PR is retargeted. The merge commands still run their own preflight.
 
 ## Merge Strategies
 

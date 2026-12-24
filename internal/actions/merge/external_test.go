@@ -74,7 +74,6 @@ func (f *queueForge) CreatePullRequest(ctx context.Context, opts github.CreatePR
 }
 func (f *queueForge) UpdatePullRequest(_ context.Context, n git.PRNumber, opts github.UpdatePROptions) ([]string, error) {
 	require.Nil(f.t, opts.Base)
-	require.Nil(f.t, opts.MergeWhenReady)
 	f.pulls[n].Body = *opts.Body
 	return nil, nil
 }

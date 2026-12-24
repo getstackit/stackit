@@ -22,8 +22,8 @@ func TestSubmissionCollectsPlanAndResults(t *testing.T) {
 	h.OnEvent(BranchPlanEvent{BranchName: "update-me", Action: "update", PRNumber: &pr})
 	h.OnEvent(BranchPlanEvent{BranchName: "create-me", Action: "create"})
 	h.OnEvent(BranchPlanEvent{BranchName: "skip-me", Skipped: true, SkipReason: "no changes"})
-	h.finishBranch("create-me", "https://github.com/getstackit/stackit/pull/935", nil)
-	h.finishBranch("update-me", "", errors.New("remote rejected"))
+	h.finishBranch("create-me", new(git.PRNumber(935)), "https://github.com/getstackit/stackit/pull/935", nil)
+	h.finishBranch("update-me", &pr, "", errors.New("remote rejected"))
 	h.OnEvent(BranchProgressEvent{BranchName: "skip-me", Status: StatusDone})
 	h.OnEvent(BranchWarningEvent{BranchName: "create-me", Warning: "failed to add labels"})
 	// Footer sync re-emits done without a URL; learned fields must survive.
@@ -44,7 +44,7 @@ func TestSubmissionCollectsPlanAndResults(t *testing.T) {
 	created := h.result.Branches[1]
 	require.Equal(t, string(StatusDone), created.Status)
 	require.Equal(t, "https://github.com/getstackit/stackit/pull/935", created.URL)
-	require.Equal(t, git.PRNumber(935), *created.PR, "PR number derives from the URL when the plan had none")
+	require.Equal(t, git.PRNumber(935), *created.PR)
 	require.Equal(t, []string{"failed to add labels"}, created.Warnings)
 
 	skipped := h.result.Branches[2]
@@ -111,7 +111,7 @@ func TestSubmissionSerializesObserverCallbacks(t *testing.T) {
 		wg.Go(func() {
 			name := strconv.Itoa(i)
 			h.OnEvent(BranchWarningEvent{BranchName: name, Warning: "warning"})
-			h.finishBranch(name, "", nil)
+			h.finishBranch(name, nil, "", nil)
 		})
 	}
 	wg.Wait()

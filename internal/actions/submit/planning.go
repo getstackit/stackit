@@ -165,7 +165,7 @@ func submissionSkipReason(status engine.PRSubmissionStatus, action engine.Submit
 	if opts.UpdateOnly && action == engine.SubmitActionCreate {
 		return "no existing PR", true
 	}
-	if action == engine.SubmitActionUpdate && !status.NeedsUpdate && !opts.Edit && !opts.Always && !opts.regenerate() && !opts.Draft && !opts.Publish {
+	if action == engine.SubmitActionUpdate && !status.NeedsUpdate && !opts.Edit && !opts.Always && !opts.regenerate() && !opts.Draft && !opts.Publish && !opts.MergeWhenReady {
 		return status.Reason, true
 	}
 	return "", false

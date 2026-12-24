@@ -37,6 +37,7 @@ type Engine interface {
 type Config interface {
 	GitHubStack() bool
 	LinearStacks() bool
+	MergeMethod() github.MergeMethod
 }
 
 // Deps are the collaborators submit needs. Adapters build them from their own

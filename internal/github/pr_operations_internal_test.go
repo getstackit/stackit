@@ -2,8 +2,11 @@ package github
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -146,4 +149,21 @@ func TestClassifyEnableAutoMergeError(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEnableAutoMergePreservesExistingRequest(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/repos/acme/widget/pulls/42" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		_, _ = w.Write([]byte(`{"number":42,"auto_merge":{"merge_method":"merge"}}`))
+	}))
+	defer server.Close()
+
+	baseURL := server.URL + "/"
+	client, err := github.NewClient(github.WithHTTPClient(server.Client()), github.WithURLs(&baseURL, &baseURL))
+	require.NoError(t, err)
+	c := &StackitGitHubClient{client: client, repo: Repo{Owner: "acme", Name: "widget"}}
+	require.NoError(t, c.EnableAutoMerge(t.Context(), 42, MergeMethodSquash))
 }

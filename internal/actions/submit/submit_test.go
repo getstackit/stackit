@@ -1369,3 +1369,49 @@ func TestSubmitTopologyReadsPerPhase(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, reads.reads, "planning starts with a fresh topology after restack")
 }
+
+func TestSubmitMergeWhenReady(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).
+		WithStack(map[string]string{"base": "main", "api": "base"})
+	_, err := s.Scene.Repo.CreateBareRemote("origin")
+	require.NoError(t, err)
+
+	mock := testhelpers.NewMockGitHubServerConfig()
+	rawClient, owner, repo := testhelpers.NewMockGitHubClient(t, mock)
+	s.Context.GitHubClient = testhelpers.NewMockGitHubClientInterface(rawClient, owner, repo, mock)
+	deps := submit.DepsFrom(s.Context)
+	opts := submit.Options{NoEdit: true, StackRange: engine.StackRangeFull(), MergeWhenReady: true, DryRun: true}
+	run := func() (submit.Result, error) {
+		return submit.Run(s.Context.Context, deps, opts, nil)
+	}
+
+	_, err = run()
+	require.NoError(t, err)
+	require.Empty(t, mock.AutoMergeRequests)
+
+	opts.DryRun = false
+	mock.AutoMergeError = github.ErrAutoMergeNotEnabled
+	result, err := run()
+	require.ErrorIs(t, err, github.ErrAutoMergeNotEnabled)
+	require.ErrorContains(t, err, "PR #1")
+	require.ErrorContains(t, err, "PR #2")
+	require.Equal(t, submit.OutcomeFailed, result.Outcome)
+	require.Len(t, result.Submitted(), 2)
+	require.ElementsMatch(t, []git.PRNumber{1, 2}, mock.AutoMergeRequests)
+
+	// The PR writes landed, so the retry has no branch changes to submit.
+	mock.AutoMergeRequests = nil
+	mock.AutoMergeError = nil
+	_, err = run()
+	require.NoError(t, err)
+	require.Len(t, mock.CreatedPRs, 2)
+	require.ElementsMatch(t, []git.PRNumber{1, 2}, mock.AutoMergeRequests)
+
+	mock.AutoMergeRequests = nil
+	opts.MergeWhenReady = false
+	opts.Always = true
+	_, err = run()
+	require.NoError(t, err)
+	require.Empty(t, mock.AutoMergeRequests)
+}

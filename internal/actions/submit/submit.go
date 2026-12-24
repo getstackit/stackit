@@ -175,7 +175,12 @@ func (handler *submission) execute(ctx context.Context, deps Deps, opts Options)
 	if err := handler.writePRs(ctx, deps, opts, plan); err != nil {
 		return err
 	}
-	if err := plan.finalize(ctx, deps, opts, handler); err != nil {
+	err = plan.finalize(ctx, deps, opts, handler)
+	// Finish all PR and metadata writes before any PR can auto-merge.
+	if err == nil && opts.MergeWhenReady {
+		err = enableAutoMerge(ctx, deps, handler.result.Branches)
+	}
+	if err != nil {
 		handler.complete(CompletionEvent{Outcome: OutcomeFailed, Message: msgSubmitFailed})
 		return err
 	}
@@ -496,9 +501,9 @@ func (handler *submission) writePRs(ctx context.Context, deps Deps, opts Options
 		var url string
 		err := ctx.Err()
 		if err == nil {
-			url, err = submitBranch(ctx, deps, info, opts, handler, pushResults)
+			url, err = submitBranch(ctx, deps, &info, opts, handler, pushResults)
 		}
-		handler.finishBranch(info.BranchName, url, err)
+		handler.finishBranch(info.BranchName, info.PRNumber, url, err)
 		return err
 	})
 
@@ -563,7 +568,7 @@ func (p *submitPlan) finalize(ctx context.Context, deps Deps, opts Options, hand
 }
 
 // submitBranch creates or updates one PR using its batched push outcome.
-func submitBranch(ctx context.Context, deps Deps, info Info, opts Options, handler Handler, pushResults map[string]error) (string, error) {
+func submitBranch(ctx context.Context, deps Deps, info *Info, opts Options, handler Handler, pushResults map[string]error) (string, error) {
 	handler.OnEvent(BranchProgressEvent{
 		BranchName: info.BranchName,
 		Status:     StatusSubmitting,
@@ -582,7 +587,7 @@ func submitBranch(ctx context.Context, deps Deps, info Info, opts Options, handl
 	if info.Action == engine.SubmitActionCreate {
 		prURL, err = createPullRequestQuiet(ctx, deps, info, handler)
 	} else {
-		prURL, err = updatePullRequestQuiet(ctx, deps, info, opts, handler)
+		prURL, err = updatePullRequestQuiet(ctx, deps, *info, opts, handler)
 	}
 
 	if err != nil {
@@ -708,7 +713,7 @@ func retryRewrittenToSameContent(ctx context.Context, deps Deps, remote string, 
 }
 
 // createPullRequestQuiet creates a new pull request without logging
-func createPullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info, handler Handler) (string, error) {
+func createPullRequestQuiet(ctx context.Context, deps Deps, submissionInfo *Info, handler Handler) (string, error) {
 	eng := deps.Engine
 
 	// If body is empty, try to generate one from commits
@@ -743,6 +748,7 @@ func createPullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info,
 
 	// Update PR info
 	prNumber := prResult.Number
+	submissionInfo.PRNumber = &prNumber
 	prURL := prResult.HTMLURL
 	branch := eng.GetBranch(submissionInfo.BranchName)
 	// Use bodyToCreate (the body that was actually sent) instead of submissionInfo.Metadata.Body
@@ -793,7 +799,6 @@ func updatePullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info,
 		TeamReviewers:   submissionInfo.Metadata.TeamReviewers,
 		Labels:          submissionInfo.Metadata.Labels,
 		Assignees:       submissionInfo.Metadata.Assignees,
-		MergeWhenReady:  &opts.MergeWhenReady,
 		RerequestReview: opts.RerequestReview,
 	}
 

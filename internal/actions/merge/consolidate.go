@@ -76,7 +76,7 @@ func (c *ConsolidateMergeExecutor) Execute(ctx context.Context, opts ExecuteOpti
 		return nil, fmt.Errorf("failed to create consolidation branch: %w", err)
 	}
 
-	pr, err := c.createConsolidationPR(ctx, consolidationBranch)
+	pr, err := c.createConsolidationPR(ctx, consolidationBranch, "")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create consolidation PR: %w", err)
 	}
@@ -210,12 +210,12 @@ func (c *ConsolidateMergeExecutor) createMergeBranch(ctx context.Context) (strin
 	return branchName, nil
 }
 
-func (c *ConsolidateMergeExecutor) createConsolidationPR(ctx context.Context, branchName string) (*github.PullRequestInfo, error) {
+func (c *ConsolidateMergeExecutor) createConsolidationPR(ctx context.Context, branchName, notice string) (*github.PullRequestInfo, error) {
 	content := c.prGenerator.GenerateConsolidationPR(ctx, c.plan.BranchesToMerge)
 
 	opts := github.CreatePROptions{
 		Title: content.Title,
-		Body:  content.Body,
+		Body:  notice + content.Body,
 		Head:  branchName,
 		Base:  c.engine.Trunk().Name(),
 		Draft: false,

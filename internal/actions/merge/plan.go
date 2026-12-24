@@ -158,6 +158,7 @@ type PlanValidation struct {
 
 // CreatePlanOptions contains options for creating a merge plan
 type CreatePlanOptions struct {
+	PrepareOnly  bool
 	Strategy     Strategy
 	Force        bool
 	Scope        string
@@ -168,6 +169,7 @@ type CreatePlanOptions struct {
 // CollectedBranches holds the intermediate result of branch collection.
 // This allows the wizard to collect branches once, then build plans with different strategies.
 type CollectedBranches struct {
+	PrepareOnly     bool
 	BranchesToMerge MergeBranches
 	UpstackBranches []string
 	CurrentBranch   string
@@ -267,6 +269,29 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 		planCurrentBranch = targetBranch.Name()
 	}
 
+	if opts.PrepareOnly {
+		selected := make([]string, 0, len(allBranches))
+		parent := eng.Trunk().Name()
+		for _, name := range allBranches {
+			b := eng.GetBranch(name)
+			if b.ParentOrTrunk() != parent {
+				return nil, fmt.Errorf("disconnected stack at %s", name)
+			}
+			if b.IsWorktreeAnchor() {
+				if name == planCurrentBranch || len(selected) > 0 {
+					return nil, fmt.Errorf("unsupported worktree anchor %s", name)
+				}
+				commits, err := b.CommitIDs(ctx)
+				if err != nil || len(commits) > 0 {
+					return nil, fmt.Errorf("anchor %s has changes or unknown history", name)
+				}
+			} else {
+				selected = append(selected, name)
+			}
+			parent = name
+		}
+		allBranches = selected
+	}
 	// 3. Identify upstack branches that need restacking (moved up for batch loading)
 	upstackBranches := []string{}
 	mergedMap := xslices.Set(allBranches)
@@ -300,7 +325,11 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 	// Fetch CI statuses in batch if possible
 	var allCheckStatuses github.ChecksByBranch
 	if githubClient != nil {
-		allCheckStatuses, _ = githubClient.BatchGetPRChecksStatus(remoteCtx, allBranches)
+		var checkErr error
+		allCheckStatuses, checkErr = githubClient.BatchGetPRChecksStatus(remoteCtx, allBranches)
+		if opts.PrepareOnly && checkErr != nil {
+			return nil, fmt.Errorf("cannot validate checks: %w", checkErr)
+		}
 	}
 
 	statusBranchBuilder := engine.NewBranchesBuilder(len(allBranches) + 1)
@@ -347,7 +376,7 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 			}
 		}
 		if state != git.PRStateOpen {
-			if state == git.PRStateMerged {
+			if state == git.PRStateMerged && !opts.PrepareOnly {
 				splog.Debug("Skipping %s: PR #%d is already merged", name, *prInfo.Number)
 				branchValid[idx] = true // Not an error, just skip
 				return
@@ -358,7 +387,7 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 		}
 
 		// Check if draft
-		if prInfo.IsDraft && !opts.Force {
+		if prInfo.IsDraft && !opts.Force && !opts.PrepareOnly {
 			branchValid[idx] = false
 			branchErrors[idx] = fmt.Sprintf("Branch %s PR #%d is a draft", name, *prInfo.Number)
 		}
@@ -380,6 +409,10 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 
 		// Get CI check status from batch-loaded results
 		checksStatus := ChecksNone
+		if opts.PrepareOnly && allCheckStatuses.Get(name) == nil {
+			branchValid[idx] = false
+			branchErrors[idx] = fmt.Sprintf("cannot verify CI for %s", name)
+		}
 		if status := allCheckStatuses.Get(name); status != nil {
 			switch {
 			case status.Pending:
@@ -455,6 +488,7 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 	}
 
 	return &CollectedBranches{
+		PrepareOnly:     opts.PrepareOnly,
 		BranchesToMerge: finalBranchesToMerge,
 		UpstackBranches: upstackBranches,
 		CurrentBranch:   planCurrentBranch,
@@ -494,7 +528,11 @@ func BuildMergePlan(collected *CollectedBranches, strategy Strategy, wait bool) 
 	var steps []PlanStep
 	switch strategy {
 	case StrategyShip:
-		steps = buildShipSteps(collected.BranchesToMerge, collected.UpstackBranches, wait)
+		if collected.PrepareOnly {
+			steps = []PlanStep{{StepType: StepConsolidate, Description: "Publish a consolidation PR and stop for the external queue"}}
+		} else {
+			steps = buildShipSteps(collected.BranchesToMerge, collected.UpstackBranches, wait)
+		}
 	default: // StrategyBottomUp or default
 		steps = buildBottomUpSteps(collected.BranchesToMerge, collected.UpstackBranches)
 	}

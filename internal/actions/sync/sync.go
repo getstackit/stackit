@@ -389,10 +389,10 @@ func (s *Summary) Incomplete() bool {
 }
 
 // recordHold notes a branch a worktree held back, once per branch.
-func (s *Summary) recordHold(branch, reason string) {
-	if !slices.Contains(s.HeldBranches, branch) {
-		s.HeldBranches = append(s.HeldBranches, branch)
-		s.WorktreeHolds = append(s.WorktreeHolds, actions.RestackHeldInfo{Branch: branch, Reason: reason})
+func (s *Summary) recordHold(hold actions.RestackHeldInfo) {
+	if !slices.Contains(s.HeldBranches, hold.Branch) {
+		s.HeldBranches = append(s.HeldBranches, hold.Branch)
+		s.WorktreeHolds = append(s.WorktreeHolds, hold)
 	}
 }
 

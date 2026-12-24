@@ -123,7 +123,7 @@ func cleanBranches(ctx context.Context, deps Deps, opts *Options, dirtyAnchors d
 	}
 
 	for _, hold := range result.CheckoutHolds {
-		summary.recordHold(hold.Branch, hold.Reason)
+		summary.recordHold(hold)
 	}
 
 	// Warn about branches skipped due to unpushed changes

@@ -27,3 +27,9 @@ func TestRemovePath_MissingPathDoesNotFail(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, removed)
 }
+
+func TestIgnoredEntries(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, `".gocache/", ".golangci-cache/"`, ignoredEntries([]string{".gocache/a", ".gocache/b", ".golangci-cache/c"}))
+	require.Equal(t, `".env", "a\nb", "build/", …`, ignoredEntries([]string{".env", "a\nb", "build/output", "other"}))
+}

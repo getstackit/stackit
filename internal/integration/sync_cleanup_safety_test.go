@@ -63,11 +63,29 @@ func TestSyncProtectsIgnoredLinkedCheckout(t *testing.T) {
 	require.Equal(t, "b", sh.Engine.GetBranch("c").ParentOrTrunk())
 	require.Equal(t, []string{"b"}, handler.summary.HeldBranches)
 	require.Len(t, handler.summary.WorktreeHolds, 1)
-	require.Contains(t, handler.summary.WorktreeHolds[0].Reason, "ignored")
+	hints := common.WorktreeHints(handler.summary.WorktreeHolds, "st sync", "  ")
+	require.Contains(t, hints, ".env")
+	require.Contains(t, hints, "Move ignored files")
+	require.NotContains(t, hints, "detach")
 	require.NoError(t, os.Remove(draft))
 	require.NoError(t, sync.Action(sh.Context.Context, deps, opts, &sync.NullHandler{}))
 	require.NoDirExists(t, path)
 	require.Equal(t, "a", sh.Engine.GetBranch("c").ParentOrTrunk())
+}
+
+func TestSyncSuggestsDetachForIgnoredManagedCheckout(t *testing.T) {
+	t.Parallel()
+	sh, path := mergedParentCheckout(t)
+	require.NoError(t, sh.Engine.SetBranchType(t.Context(), sh.Engine.GetBranch("a"), git.BranchTypeWorktreeAnchor))
+	require.NoError(t, sh.Engine.RegisterWorktree(t.Context(), engine.WorktreeRegistration{AnchorBranch: "a", Name: "my-cart", Path: engine.WorktreePath(path)}))
+	draft := writeIgnoredDraft(t, sh, path)
+	handler := &reparentRecordingHandler{}
+	require.NoError(t, sync.Action(sh.Context.Context, common.SyncDeps(sh.Context), sync.Options{}, handler))
+	require.FileExists(t, draft)
+	hints := common.WorktreeHints(handler.summary.WorktreeHolds, "st sync", "  ")
+	require.Contains(t, hints, "st worktree detach -- my-cart")
+	require.Contains(t, hints, "delete the checkout and all ignored files")
+	require.NotContains(t, hints, "Inspect the worktree")
 }
 
 func TestSyncProtectsIgnoredEmptyManagedCheckout(t *testing.T) {

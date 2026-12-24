@@ -13,9 +13,11 @@ import (
 
 // MemberResult records independent reconciliation outcomes for callers.
 type MemberResult struct {
-	PR      git.PRNumber `json:"pr"`
-	Action  string       `json:"action"`
-	Message string       `json:"message,omitempty"`
+	PR         git.PRNumber `json:"pr"`
+	RemoteHead string       `json:"remote_head,omitempty"`
+	Locked     bool         `json:"locked,omitempty"`
+	Action     string       `json:"action"`
+	Message    string       `json:"message,omitempty"`
 }
 
 // Reconcile verifies the caller's expected revision against the forge and
@@ -43,44 +45,11 @@ func (e *External) Reconcile(ctx context.Context, c Candidate, abort bool, confi
 	} else if !abort || c.PR != 0 || c.Branch == "" {
 		return errors.New("provide --pr, or --branch alone to abort before PR creation")
 	}
-	if !strings.HasPrefix(c.Branch, "stack-merge-external-") {
-		return errors.New("expected an external consolidation branch")
-	}
-	if _, err := e.git.Run(ctx, "check-ref-format", headRef(c.Branch)); err != nil {
+	if err := e.loadCandidate(ctx, c); err != nil {
 		return err
 	}
-	r.Consolidation = &c
-	trunk, err := e.trunk(ctx)
-	if err != nil {
-		return err
-	}
-	refs, err := e.refs(ctx, headRef(c.Branch))
-	if err != nil {
-		return err
-	}
-	if sha := refs[headRef(c.Branch)]; sha != "" {
-		if sha != c.SHA {
-			return e.fail(mismatch, false, errors.New("utility head changed"))
-		}
-		if err = e.fetch(ctx, headRef(c.Branch)); err != nil {
-			return err
-		}
-	} else if _, objectErr := e.git.Run(ctx, "cat-file", "-e", c.SHA+"^{commit}"); objectErr != nil && c.PR > 0 {
-		if err = e.fetch(ctx, fmt.Sprintf("refs/pull/%d/head", c.PR)); err != nil {
-			return err
-		}
-	}
-	p, err := e.readCandidate(ctx, c)
-	if err != nil {
-		return e.fail(mismatch, false, err)
-	}
-	r.Preparation = p
-	for _, m := range p.Members {
-		if m.PR == c.PR {
-			return errors.New("consolidation cannot be its own member")
-		}
-	}
-	if err = e.checkLanding(ctx, c, trunk, abort); err != nil {
+	p := r.Preparation
+	if err := e.checkLanding(ctx, c, r.TrunkHead, abort); err != nil {
 		return err
 	}
 	s, err := e.snapshot(ctx, p)

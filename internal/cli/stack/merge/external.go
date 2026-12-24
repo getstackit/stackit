@@ -17,9 +17,9 @@ import (
 )
 
 type externalOptions struct {
-	prepare, abort, dry, yes, json bool
-	branch, head                   string
-	number                         int
+	inspect, prepare, abort, dry, yes, json bool
+	branch, head                            string
+	number                                  int
 }
 
 func newReconcileCmd(abort bool) *cobra.Command {
@@ -72,7 +72,7 @@ func runExternal(cmd *cobra.Command, o externalOptions) error {
 		cmd.SetOut(cmd.ErrOrStderr())
 		defer cmd.SetOut(stdout)
 	}
-	if !opts.Interactive && !o.yes && !o.dry {
+	if !opts.Interactive && !o.yes && !o.dry && !o.inspect {
 		return writePermissionError(stdout, o.json, cmd.CommandPath())
 	}
 	var result action.ExternalResult
@@ -95,6 +95,9 @@ func runExternal(cmd *cobra.Command, o externalOptions) error {
 			})
 		}
 		c := action.Candidate{Revision: pr.Revision{Branch: o.branch, SHA: o.head}, PR: git.PRNumber(o.number)}
+		if o.inspect {
+			return e.Inspect(ctx.Context, c)
+		}
 		return e.Reconcile(ctx.Context, c, o.abort, func(candidate action.Candidate) error {
 			if o.yes {
 				return nil
@@ -114,6 +117,18 @@ func runExternal(cmd *cobra.Command, o externalOptions) error {
 	}
 	for _, w := range result.Warnings {
 		cmd.PrintErrln(w)
+	}
+	if o.inspect && err == nil {
+		cmd.Printf("%s %s captured %s current %s, utility head %s, PR %s, queue %s\n", result.Repository, result.Base.Branch, result.Base.SHA, result.TrunkHead, result.UtilityHead, result.PRState, result.Queue)
+		for i, m := range result.Members {
+			x := result.Results[i]
+			cmd.Printf("#%d %s %s remote %s locked=%t %s\n", m.PR, m.Branch, m.SHA, x.RemoteHead, x.Locked, x.Action)
+		}
+		cmd.Println(result.State)
+		if result.Command != "" {
+			cmd.Println(result.Command)
+		}
+		return nil
 	}
 	for _, m := range result.Results {
 		cmd.Printf("#%d %s %s\n", m.PR, m.Action, m.Message)

@@ -10,6 +10,8 @@ import (
 	"github.com/getstackit/stackit/internal/pr"
 )
 
+const externalLanded = "landed"
+
 func (e *External) loadCandidate(ctx context.Context, c Candidate) error {
 	r := &e.Result
 	if !pr.FullOID(c.SHA) {
@@ -149,6 +151,15 @@ func (e *External) Inspect(ctx context.Context, c Candidate) error {
 	if (meta != nil || c.PR == 0) && (info == nil || meta.GetBranchType() != git.BranchTypeUtility || info.PreparedHead != c.SHA || info.Number != nil && *info.Number != c.PR) {
 		return e.fail(mismatch, false, errors.New("conflicting utility metadata"))
 	}
+	if info != nil {
+		r.Successor = info.SupersededBy
+		if r.Successor != "" {
+			digest, ok := strings.CutPrefix(r.Successor, "stack-merge-external-")
+			if !ok || len(digest) != 64 || !pr.FullOID(digest) {
+				return errors.New("invalid successor branch")
+			}
+		}
+	}
 	state := "unlanded"
 	target := fmt.Sprintf("--pr %d", c.PR)
 	if c.PR == 0 {
@@ -157,7 +168,7 @@ func (e *External) Inspect(ctx context.Context, c Candidate) error {
 	r.Command = "stackit merge abort " + target + " --head " + c.SHA
 	switch {
 	case base == c.SHA:
-		state = "landed"
+		state = externalLanded
 		r.Command = ""
 		if c.PR > 0 {
 			r.Command = "stackit merge finalize " + target + " --head " + c.SHA
@@ -165,6 +176,9 @@ func (e *External) Inspect(ctx context.Context, c Candidate) error {
 	case r.PRState == string(git.PRStateMerged):
 		state = "merged_without_ancestry"
 		r.Command = ""
+	case r.Successor != "":
+		state = "superseded"
+		r.Command = "stackit merge status --branch " + r.Successor
 	case info != nil && info.State != nil && *info.State == git.PRStateClosed:
 		state = "aborted"
 	}
@@ -184,7 +198,7 @@ func (e *External) Inspect(ctx context.Context, c Candidate) error {
 		action := "preserve_changed"
 		if e.matches(p, m) && !p.Draft {
 			action = string(p.State)
-			if state == "landed" && p.State == git.PRStateOpen {
+			if state == externalLanded && p.State == git.PRStateOpen {
 				action = "close"
 			}
 		}

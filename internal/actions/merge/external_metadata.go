@@ -116,6 +116,12 @@ func (e *External) editLocks(ctx context.Context, s lockSnapshot, p pr.Preparati
 			if side.meta == nil && release {
 				continue
 			}
+			if old := e.Result.Previous; old != nil && !release && side.meta.GetLockReason() == git.LockReasonConsolidating {
+				side.meta, err = memberLock(side.meta, m, old.Branch, true)
+				if err != nil {
+					return edits, err
+				}
+			}
 			next, err := memberLock(side.meta, m, p.UtilityBranch(), release)
 			if err != nil {
 				return edits, err

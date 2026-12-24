@@ -309,11 +309,18 @@ func PRFromGitHub(pr *github.PullRequestInfo) *engine.PrInfo {
 	}
 }
 
-// RefreshedPR preserves the locally recorded lock reason during a remote refresh.
+// RefreshedPR preserves the locally recorded lock reason during a remote
+// refresh. While the branch is locked for consolidation it also keeps the
+// owning merge branch: GitHub knows neither, and dropping the owner leaves a
+// consolidating lock that its preparation can no longer release. Once the lock
+// is gone, the association is dropped with it.
 func RefreshedPR(branch engine.Branch, pr *github.PullRequestInfo) *engine.PrInfo {
 	info := PRFromGitHub(pr)
 	if existing, err := branch.PrInfo(); err == nil && existing != nil {
 		info.LockReason = existing.LockReason
+		if branch.LockReason() == engine.LockReasonConsolidating {
+			info.MergeBranch = existing.MergeBranch
+		}
 	}
 	return info
 }

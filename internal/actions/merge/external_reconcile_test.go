@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 )
@@ -90,6 +91,34 @@ func TestExternalAbort(t *testing.T) {
 			require.Equal(t, git.PRStateOpen, f.pulls[m.PR].State)
 			require.Empty(t, f.pulls[m.PR].Body)
 		}
+	}
+}
+
+func TestExternalAbortAfterSync(t *testing.T) {
+	e, f := queueFixture(t)
+	ctx := t.Context()
+	require.NoError(t, e.Prepare(ctx, "f", false, acceptPlan))
+	c := *e.Result.Consolidation
+	members := e.Result.Members
+
+	// A routine sync refreshes PR info from GitHub in a fresh process.
+	eng, err := engine.NewEngine(ctx, engine.Options{Trunk: "main", Git: e.git, RepoRoot: e.deps.RepoRoot})
+	require.NoError(t, err)
+	updates := map[string]*engine.PrInfo{}
+	for _, m := range members {
+		updates[m.Branch] = actions.RefreshedPR(eng.GetBranch(m.Branch), f.pulls[m.PR])
+	}
+	require.NoError(t, eng.BatchUpsertPrInfo(ctx, updates))
+
+	require.NoError(t, e.Reconcile(ctx, clearBranch(c), true, acceptCandidate))
+	require.Equal(t, "aborted", e.Result.State)
+	for _, m := range members {
+		sha := fixtureGit(t, e.git, "rev-parse", git.MetadataRefName(m.Branch))
+		meta, err := e.metadata(ctx, sha)
+		require.NoError(t, err)
+		require.Equal(t, git.LockReasonNone, meta.GetLockReason(), m.Branch)
+		info := meta.GetPrInfo()
+		require.True(t, info.MergeBranch == nil || *info.MergeBranch == "", m.Branch)
 	}
 }
 

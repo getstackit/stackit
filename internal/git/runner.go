@@ -735,7 +735,7 @@ func (r *runner) DeleteRemoteMetadataRefs(ctx context.Context, branches ...strin
 }
 
 func (r *runner) TestRemoteRefCompatibility(ctx context.Context) error {
-	testRef := "refs/stackit/metadata/stackit-compat-test"
+	testRef := MetadataRefName("stackit-compat-test")
 	testContent := fmt.Sprintf(`{"test":true,"timestamp":%d}`, time.Now().Unix())
 
 	sha, err := One(r.CreateBlobs(ctx, testContent))

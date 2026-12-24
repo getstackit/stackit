@@ -79,7 +79,7 @@ func (h *SimpleCheckoutHandler) SelectBranch(context.Context, checkout.Options) 
 func previousBranch(ctx *app.Context) func() string {
 	return func() string {
 		ref, err := git.NewRunnerWithPath(ctx.RepoRoot, ctx.Logger).Run(ctx.Context, "rev-parse", "--symbolic-full-name", "--verify", "@{-1}")
-		name, ok := strings.CutPrefix(strings.TrimSpace(ref), "refs/heads/")
+		name, ok := strings.CutPrefix(strings.TrimSpace(ref), git.BranchRefPrefix)
 		if err != nil || !ok {
 			return ""
 		}

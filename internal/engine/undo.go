@@ -632,7 +632,7 @@ func (e *engineImpl) RestoreSnapshot(ctx context.Context, snapshotID string) err
 
 	for branchName, sha := range snapshot.MetadataSHAs {
 		updates = append(updates, git.RefUpdate{
-			RefName: fmt.Sprintf("refs/stackit/metadata/%s", branchName),
+			RefName: git.MetadataRefName(branchName),
 			NewSHA:  sha,
 		})
 	}
@@ -649,7 +649,7 @@ func (e *engineImpl) RestoreSnapshot(ctx context.Context, snapshotID string) err
 		var toDelete []string
 		for branchName := range currentMetadataRefs {
 			if _, exists := snapshot.MetadataSHAs[branchName]; !exists {
-				toDelete = append(toDelete, fmt.Sprintf("refs/stackit/metadata/%s", branchName))
+				toDelete = append(toDelete, git.MetadataRefName(branchName))
 			}
 		}
 		if len(toDelete) > 0 {

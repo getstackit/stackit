@@ -278,7 +278,7 @@ func (s *Scenario) SyncRemoteTrunkToLocal() *Scenario {
 	}
 	sha, err := s.Scene.Repo.RunGitCommandAndGetOutput("rev-parse", "--verify", trunk)
 	require.NoError(s.T, err)
-	err = s.Scene.Repo.RunGitCommand("update-ref", "refs/remotes/origin/"+trunk, strings.TrimSpace(sha))
+	err = s.Scene.Repo.RunGitCommand("update-ref", git.RemoteBranchRefName("origin", trunk), strings.TrimSpace(sha))
 	require.NoError(s.T, err)
 	return s
 }

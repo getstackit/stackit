@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -33,6 +34,16 @@ func TestGitHubLazyClientIsSharedAcrossContextCopies(t *testing.T) {
 	require.Same(t, client, ctxCopy.GitHub())
 	require.Equal(t, 1, initCalls)
 	require.Same(t, client, ctxCopy.GitHubClient)
+}
+
+func TestDemoContextHasIsolatedDefaultConfig(t *testing.T) {
+	t.Setenv("STACKIT_DEMO", "1")
+
+	ctx, err := NewContextAutoWithWriter(t.Context(), "", GlobalOptions{}, io.Discard)
+	require.NoError(t, err)
+	require.NotNil(t, ctx.Config)
+	require.Equal(t, []string{"main"}, ctx.Config.AllTrunks())
+	require.Nil(t, ctx.Config.ProjectConfig(), "demo mode must not pick up hooks from the working directory")
 }
 
 func TestGitHubLazyErrorIsSharedAcrossContextCopies(t *testing.T) {

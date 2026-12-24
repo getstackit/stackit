@@ -11,7 +11,6 @@ import (
 	"github.com/getstackit/stackit/internal/actions/submit"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
-	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/internal/term"
@@ -65,7 +64,7 @@ func addSubmitFlags(cmd *cobra.Command, f *submitFlags) {
 
 func executeSubmit(cmd *cobra.Command, f *submitFlags) error {
 	return common.Run(cmd, func(ctx *app.Context) error {
-		cfg, _ := config.LoadConfig(ctx.RepoRoot)
+		cfg := ctx.Config
 		opts := f.opts
 		opts.StackRange = engine.StackRangeDownstack(engine.IncludeCurrentBranch)
 		if f.stack {

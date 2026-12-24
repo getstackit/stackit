@@ -9,6 +9,10 @@ import (
 	"github.com/getstackit/stackit/internal/github"
 )
 
+// RepoRoot is the simulated repository's root. It does not exist on disk, so
+// config loaded from it is all defaults and never touches the user's own repo.
+const RepoRoot = "/demo"
+
 // Delay constants for simulating real operations
 const (
 	delayShort  = 150 * time.Millisecond
@@ -37,7 +41,7 @@ func NewDemoEngine(ctx context.Context) (engine.Engine, github.GitCommandRunner,
 
 func newDemoEngineWithRunner(ctx context.Context, runner git.Runner) (engine.Engine, error) {
 	return engine.NewEngine(ctx, engine.Options{
-		RepoRoot: "/demo",
+		RepoRoot: RepoRoot,
 		Trunk:    demoTrunkBranch,
 		Git:      runner,
 	})

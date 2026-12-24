@@ -11,7 +11,6 @@ import (
 	"github.com/getstackit/stackit/internal/actions/split"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
-	"github.com/getstackit/stackit/internal/config"
 )
 
 // NewSplitCmd creates the split command
@@ -137,11 +136,6 @@ Examples:
 					return err
 				}
 
-				// Load config for branch pattern and hunk selector
-				cfg, _ := config.LoadConfig(ctx.RepoRoot)
-				branchPattern := cfg.GetBranchPattern()
-				hunkSelector := cfg.SplitHunkSelector()
-
 				handler := NewSplitUI(ctx.Output)
 
 				// Determine if we should use wizard mode
@@ -154,12 +148,12 @@ Examples:
 					Style:         style,
 					Direction:     direction,
 					Pathspecs:     byFile,
-					BranchPattern: branchPattern,
+					BranchPattern: ctx.Config.GetBranchPattern(),
 					AsSibling:     asSibling,
 					Name:          name,
 					Message:       resolvedMessage,
 					UseWizard:     useWizard,
-					HunkSelector:  split.HunkSelector(hunkSelector),
+					HunkSelector:  split.HunkSelector(ctx.Config.SplitHunkSelector()),
 					PatchFile:     patchFile,
 					DryRun:        dryRun,
 				}, handler)

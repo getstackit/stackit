@@ -11,7 +11,6 @@ import (
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
 	wtcli "github.com/getstackit/stackit/internal/cli/worktree"
-	"github.com/getstackit/stackit/internal/config"
 )
 
 // NewCreateCmd creates the create command
@@ -66,10 +65,6 @@ Examples:
 					return err
 				}
 
-				// Get config values
-				cfg, _ := config.LoadConfig(ctx.RepoRoot)
-				branchPattern := cfg.GetBranchPattern()
-
 				// Prepare options
 				opts := create.Options{
 					BranchName:    branchName,
@@ -81,7 +76,7 @@ Examples:
 					Patch:         patch,
 					Update:        update,
 					Verbose:       verbose,
-					BranchPattern: branchPattern,
+					BranchPattern: ctx.Config.GetBranchPattern(),
 					Worktree:      worktree,
 					AllowEmpty:    allowEmpty,
 				}

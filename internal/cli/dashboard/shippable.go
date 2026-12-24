@@ -3,7 +3,6 @@ package dashboard
 
 import (
 	"errors"
-	"fmt"
 	"os"
 
 	"github.com/getstackit/stackit/internal/term"
@@ -11,7 +10,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/getstackit/stackit/internal/app"
-	"github.com/getstackit/stackit/internal/config"
 )
 
 // RunShippable starts the shippable work dashboard.
@@ -20,18 +18,12 @@ func RunShippable(ctx *app.Context, opts ShippableOptions) error {
 		return errors.New("dashboard requires an interactive terminal")
 	}
 
-	// Load config for CI settings
-	cfg, err := config.LoadConfig(ctx.RepoRoot)
-	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
-	}
-
-	m := newShippableModel(ctx, cfg, opts)
+	m := newShippableModel(ctx, ctx.Config, opts)
 
 	// Note: The dashboard uses alt-screen mode which is not directly supported
 	// by tui.Runner. We use tea.NewProgram directly with appropriate options.
 	// The model embeds core.BaseModel for ready signaling and common handling.
 	p := tea.NewProgram(m, tea.WithInput(os.Stdin), tea.WithOutput(os.Stdout))
-	_, err = p.Run()
+	_, err := p.Run()
 	return err
 }

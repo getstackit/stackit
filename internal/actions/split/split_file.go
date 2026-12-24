@@ -243,8 +243,9 @@ func (s fileSplit) createChild(ctx context.Context, guard *actions.RewriteGuard,
 	}
 
 	// Delete the partially created child branch on restore
+	cleanupCtx := context.WithoutCancel(ctx)
 	cleanupChildBranch := func() {
-		_ = s.eng.DeleteBranch(ctx, s.eng.GetBranch(s.name))
+		_ = s.eng.DeleteBranch(cleanupCtx, s.eng.GetBranch(s.name))
 	}
 	guard.OnRestore(cleanupChildBranch)
 
@@ -257,7 +258,7 @@ func (s fileSplit) createChild(ctx context.Context, guard *actions.RewriteGuard,
 		// Leave the stash for manual recovery rather than rolling back.
 		guard.Release()
 		cleanupChildBranch()
-		_ = s.eng.CheckoutBranch(ctx, s.original)
+		_ = s.eng.CheckoutBranch(cleanupCtx, s.original)
 		return err
 	}
 
@@ -286,9 +287,10 @@ func (s fileSplit) createSibling(ctx context.Context, parentBranch engine.Branch
 		return fmt.Errorf("failed to checkout parent branch: %w", err)
 	}
 
+	cleanupCtx := context.WithoutCancel(ctx)
 	newBranch := s.eng.GetBranch(s.name)
 	if err := s.eng.CreateAndCheckoutBranch(ctx, newBranch); err != nil {
-		_ = s.eng.CheckoutBranch(ctx, s.original)
+		_ = s.eng.CheckoutBranch(cleanupCtx, s.original)
 		return fmt.Errorf("failed to create branch: %w", err)
 	}
 
@@ -296,8 +298,8 @@ func (s fileSplit) createSibling(ctx context.Context, parentBranch engine.Branch
 	var succeeded bool
 	defer func() {
 		if !succeeded {
-			_ = s.eng.DeleteBranch(ctx, newBranch)
-			_ = s.eng.CheckoutBranch(ctx, s.original)
+			_ = s.eng.DeleteBranch(cleanupCtx, newBranch)
+			_ = s.eng.CheckoutBranch(cleanupCtx, s.original)
 		}
 	}()
 

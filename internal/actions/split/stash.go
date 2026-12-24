@@ -31,6 +31,8 @@ func stashAndCommitRemaining(ctx context.Context, eng changeSplitEngine, guard *
 		return nil, err
 	}
 	pop := sync.OnceValue(func() error {
+		// Rollback pops too, so a canceled split must still get here.
+		ctx := context.WithoutCancel(ctx)
 		// Stash indices can shift if another worktree pushes a stash.
 		ref, err := splitStashRef(ctx, eng, marker)
 		if err == nil {

@@ -39,6 +39,8 @@ type detachForRewriteEngine interface {
 // registered first), a reset of the branch ref when RestoreRefTo was called,
 // then a force checkout of the branch. A restore failure never masks the
 // operation's error: it is appended to it along with a recovery command.
+// Canceling the operation does not cancel the restore. Hooks capture their own
+// context, so they must detach it with context.WithoutCancel too.
 type RewriteGuard struct {
 	eng         rewriteGuardEngine
 	branch      engine.Branch
@@ -86,6 +88,7 @@ func (g *RewriteGuard) Release() {
 // RestoreUnlessReleased does not restore twice.
 func (g *RewriteGuard) Restore(ctx context.Context, opErr error) error {
 	g.released = true
+	ctx = context.WithoutCancel(ctx)
 
 	for _, v := range slices.Backward(g.hooks) {
 		v()

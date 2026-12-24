@@ -11,7 +11,7 @@ func (r *runner) CherryPick(ctx context.Context, commitSHA, onto string) (string
 	}
 
 	if _, err := r.Run(ctx, "cherry-pick", commitSHA); err != nil {
-		_, _ = r.Run(ctx, "cherry-pick", "--abort")
+		_, _ = r.Run(context.WithoutCancel(ctx), "cherry-pick", "--abort")
 		return "", fmt.Errorf("failed to cherry-pick %s: %w", commitSHA, err)
 	}
 

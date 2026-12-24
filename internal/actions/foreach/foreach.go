@@ -196,7 +196,7 @@ func foreachSequential(ctx context.Context, deps Deps, opts Options, branches en
 	defer func() {
 		// Always try to return to the original branch
 		if originalBranchName != "" {
-			if err := eng.CheckoutBranch(ctx, eng.GetBranch(originalBranchName)); err != nil {
+			if err := eng.CheckoutBranch(context.WithoutCancel(ctx), eng.GetBranch(originalBranchName)); err != nil {
 				out.Error("Failed to return to original branch %s: %v", originalBranchName, err)
 			}
 		}

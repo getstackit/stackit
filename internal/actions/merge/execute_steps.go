@@ -126,11 +126,12 @@ func executeUpdatePRBase(ctx context.Context, deps Deps, eng mergeExecuteEngine,
 	deps.Out.Debug("Rebasing %s onto trunk %s (old base %s)", step.BranchName, trunkName, oldParentRev)
 	gitResult, err := eng.Rebase(ctx, git.RebaseSpec{Branch: step.BranchName, Onto: trunkName, OldBase: oldParentRev})
 
-	// Restore original branch state
+	// Restore original branch state, even if the merge was canceled mid-rebase
+	restoreCtx := context.WithoutCancel(ctx)
 	if currentBranch != "" {
-		_ = eng.CheckoutBranch(ctx, eng.GetBranch(currentBranch))
+		_ = eng.CheckoutBranch(restoreCtx, eng.GetBranch(currentBranch))
 	} else if currentRev != "" {
-		_ = eng.Detach(ctx, currentRev)
+		_ = eng.Detach(restoreCtx, currentRev)
 	}
 
 	if err != nil {

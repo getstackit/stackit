@@ -243,7 +243,7 @@ func unlockConsolidatingStacks(ctx context.Context, eng engine.Engine, out outpu
 		}
 	}
 	if selected := branches.Build(); len(selected) > 0 {
-		if _, err := eng.SetLocked(ctx, selected, engine.LockReasonNone); err != nil {
+		if _, err := eng.SetLocked(context.WithoutCancel(ctx), selected, engine.LockReasonNone); err != nil {
 			out.Warn("Failed to unlock excluded multi-stack branches: %v", err)
 		}
 	}

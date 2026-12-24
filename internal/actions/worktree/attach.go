@@ -74,7 +74,7 @@ func AttachAction(ctx context.Context, deps Deps, opts AttachOptions) (*Worktree
 	})
 	if err != nil {
 		if needsCheckout && currentBranch != nil {
-			if restoreErr := eng.CheckoutBranch(ctx, *currentBranch); restoreErr != nil {
+			if restoreErr := eng.CheckoutBranch(context.WithoutCancel(ctx), *currentBranch); restoreErr != nil {
 				out.Warn("Could not return to %s: %v", output.BranchName(currentBranch.Name()), restoreErr)
 			}
 		}

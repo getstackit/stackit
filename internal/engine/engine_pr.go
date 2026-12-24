@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -61,7 +62,7 @@ func (e *engineImpl) UpsertPrInfo(ctx context.Context, branch Branch, prInfo *Pr
 		tx := e.BeginTx(fmt.Sprintf("upsert PR info: %s", branchName))
 		meta, err := tx.ReadMetadata(ctx, branchName).One()
 		if err != nil {
-			meta = git.NewMeta()
+			return fmt.Errorf("failed to read metadata: %w", err)
 		}
 		meta = mergePrInfoIntoMeta(meta, prInfo)
 		if err := tx.UpdateMeta(branchName, meta); err != nil {
@@ -74,6 +75,10 @@ func (e *engineImpl) UpsertPrInfo(ctx context.Context, branch Branch, prInfo *Pr
 // BatchUpsertPrInfo updates PR information for multiple branches in one atomic
 // transaction, replacing N serial git ref writes with a single batched write.
 // The updates map is keyed by branch name; nil PrInfo clears the PR info.
+//
+// Branches whose metadata cannot be read are left untouched and reported in the
+// returned error; the remaining branches are still updated, so one corrupt
+// record cannot stop sync from refreshing everyone else's PR state.
 func (e *engineImpl) BatchUpsertPrInfo(ctx context.Context, updates map[string]*PrInfo) error {
 	if len(updates) == 0 {
 		return nil
@@ -83,12 +88,20 @@ func (e *engineImpl) BatchUpsertPrInfo(ctx context.Context, updates map[string]*
 
 	return e.WithRetry(ctx, func() error {
 		tx := e.BeginTx(fmt.Sprintf("batch upsert PR info: %d branches", len(updates)))
-		metas, _ := tx.ReadMetadata(ctx, branchNames...).Split()
+		metas, readErrs := tx.ReadMetadata(ctx, branchNames...).ValuesAndErrors()
+		var readErr error
+		if len(readErrs) > 0 {
+			readErr = fmt.Errorf("failed to read metadata: %w", errors.Join(readErrs...))
+		}
+		if len(metas) == 0 {
+			tx.Rollback()
+			return readErr
+		}
 
 		for _, name := range branchNames {
 			meta, ok := metas[name]
-			if !ok || meta == nil {
-				meta = git.NewMeta()
+			if !ok {
+				continue
 			}
 			meta = mergePrInfoIntoMeta(meta, updates[name])
 			if err := tx.UpdateMeta(name, meta); err != nil {
@@ -97,7 +110,10 @@ func (e *engineImpl) BatchUpsertPrInfo(ctx context.Context, updates map[string]*
 			}
 		}
 
-		return tx.Commit(ctx)
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		return readErr
 	})
 }
 
@@ -281,7 +297,7 @@ func (e *engineImpl) SetNavigationCommentID(ctx context.Context, branch Branch, 
 
 	localMeta, err := e.readLocalMetadata(branch.Name())
 	if err != nil {
-		localMeta = &git.LocalMeta{}
+		return fmt.Errorf("failed to read local metadata: %w", err)
 	}
 
 	localMeta.NavigationCommentID = &commentID

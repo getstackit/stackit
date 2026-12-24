@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/getstackit/stackit/internal/git"
@@ -77,30 +78,32 @@ func (e *engineImpl) ClearBranchesSubmitPending(ctx context.Context, branchNames
 // setLocalFlag batch-reads local metadata for every named branch, applies
 // mutate, and writes the changed blobs in one `git hash-object` call followed
 // by one atomic ref update. mutate reports whether it changed anything, so
-// branches already in the target state cost no ref write.
+// branches already in the target state cost no ref write. Branches whose local
+// metadata cannot be read are left untouched and reported in the returned error.
 func (e *engineImpl) setLocalFlag(ctx context.Context, branchNames []string, mutate func(*git.LocalMeta) bool) error {
 	if len(branchNames) == 0 {
 		return nil
 	}
 
 	// Batch read all local metadata in parallel
-	allMeta := e.batchReadLocalMetadata(branchNames)
+	allMeta, readErrs := e.metadata.ReadLocalMetadata(ctx, branchNames...).ValuesAndErrors()
+	var readErr error
+	if len(readErrs) > 0 {
+		readErr = fmt.Errorf("failed to read local metadata: %w", errors.Join(readErrs...))
+	}
 
 	metas := make([]*git.LocalMeta, 0, len(branchNames))
 	orderedNames := make([]string, 0, len(branchNames))
 	for _, name := range branchNames {
-		meta := allMeta[name]
-		if meta == nil {
-			meta = &git.LocalMeta{}
-		}
-		if !mutate(meta) {
+		meta, ok := allMeta[name]
+		if !ok || !mutate(meta) {
 			continue
 		}
 		metas = append(metas, meta)
 		orderedNames = append(orderedNames, name)
 	}
 	if len(orderedNames) == 0 {
-		return nil
+		return readErr
 	}
 
 	shas, err := e.metadata.WriteLocalMetadataBlobs(ctx, metas)
@@ -126,5 +129,5 @@ func (e *engineImpl) setLocalFlag(ctx context.Context, branchNames []string, mut
 	// local-metadata write compares against this write rather than the
 	// pre-flag version.
 	e.metadata.RecordCommitted(git.MetadataTierLocal, committed...)
-	return nil
+	return readErr
 }

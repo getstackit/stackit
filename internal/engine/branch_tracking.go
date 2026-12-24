@@ -112,7 +112,7 @@ func (e *engineImpl) TrackBranchPastLandedParent(ctx context.Context, branchName
 		tx := e.BeginTx(fmt.Sprintf("record prior parent: %s -> %s", branchName, prior.Branch))
 		meta, err := tx.ReadMetadata(ctx, branchName).One()
 		if err != nil {
-			meta = git.NewMeta()
+			return fmt.Errorf("failed to read metadata: %w", err)
 		}
 		meta = meta.WithParentBranchName(&prior.Branch).WithParentBranchRevision(&prior.Revision)
 		if err := tx.UpdateMeta(branchName, meta); err != nil {
@@ -671,9 +671,9 @@ func (e *engineImpl) SetScopeAndMarkForUpdate(ctx context.Context, branch Branch
 			meta = meta.WithScope(new(scope.String()))
 		}
 
-		localMeta, _ := tx.ReadLocalMetadata(ctx, branchName).One()
-		if localMeta == nil {
-			localMeta = &git.LocalMeta{}
+		localMeta, err := tx.ReadLocalMetadata(ctx, branchName).One()
+		if err != nil {
+			return fmt.Errorf("failed to read local metadata: %w", err)
 		}
 		localMeta.NeedsPRBodyUpdate = true
 		if err := tx.UpdateMeta(branchName, meta); err != nil {
@@ -790,13 +790,19 @@ func (e *engineImpl) SetFrozen(ctx context.Context, branches Branches, state Fre
 
 		// Prepare all local records and their versions together.
 		tx := e.BeginTx(fmt.Sprintf("freeze: set frozen=%t on %d branches", frozen, len(branches)))
-		metas := tx.ReadLocalMetadata(ctx, branchNames...).Values()
+		metas, readErrs := tx.ReadLocalMetadata(ctx, branchNames...).Split()
+		for name, readErr := range readErrs {
+			result.Errors[name] = fmt.Errorf("failed to read local metadata: %w", readErr)
+		}
+		if len(metas) == 0 {
+			return errors.New("failed to read local metadata for any branches")
+		}
 
 		// Stage all updates
 		for _, name := range branchNames {
-			meta := metas[name]
-			if meta == nil {
-				meta = &git.LocalMeta{}
+			meta, ok := metas[name]
+			if !ok {
+				continue // Skip branches that had read errors
 			}
 			meta.Frozen = frozen
 			if stageErr := tx.UpdateLocalMeta(name, meta); stageErr != nil {

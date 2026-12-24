@@ -459,6 +459,11 @@ changes made after reading, including changes made before staging. A missing ref
 is an explicit absent-ref expectation, so a concurrent creation also conflicts.
 An existing empty blob retains its SHA and is distinct from a missing ref.
 
+A missing ref reads as an empty record without an error, so a read error always
+means a record that exists but could not be loaded. Never substitute an empty
+record for a failed read: committing it erases the branch's parent, scope, lock,
+or frozen state. Return the error, or skip that branch and report it.
+
 Higher-level operations use `WithRetry` to rebuild and retry concurrent
 modifications with exponential backoff. `Commit` itself does not retry.
 

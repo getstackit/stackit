@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -243,14 +244,13 @@ func (e *engineImpl) batchSetStackID(ctx context.Context, branchNames []string, 
 
 	return e.WithRetry(ctx, func() error {
 		tx := e.BeginTx(fmt.Sprintf("set stack ID: %d branches -> %s", len(branchNames), stackID))
-		metas, _ := tx.ReadMetadata(ctx, branchNames...).Split()
+		metas, readErrs := tx.ReadMetadata(ctx, branchNames...).ValuesAndErrors()
+		if len(readErrs) > 0 {
+			tx.Rollback()
+			return fmt.Errorf("failed to read metadata: %w", errors.Join(readErrs...))
+		}
 		for _, name := range branchNames {
-			meta := metas[name]
-			if meta == nil {
-				meta = git.NewMeta()
-			}
-			meta = meta.WithStackID(&stackID)
-			if err := tx.UpdateMeta(name, meta); err != nil {
+			if err := tx.UpdateMeta(name, metas[name].WithStackID(&stackID)); err != nil {
 				return err
 			}
 		}

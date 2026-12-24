@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/getstackit/stackit/internal/actions"
@@ -118,6 +119,13 @@ func (h *submission) validateBaseRevisions(ctx context.Context, branches []strin
 		case validatedBranches[parentBranchName]:
 			// Parent is in the submission list
 			if !statuses.IsUpToDate(branch) {
+				if b, ok := topology.Branch(branchName); ok && canRefreshParent(ctx, eng, b, parentBranchName) {
+					quote := func(name string) string { return "'" + strings.ReplaceAll(name, "'", "'\\''") + "'" }
+					reason := fmt.Sprintf("Parent already included. Refresh metadata with stackit track %s --parent %s --no-interactive", quote(branchName), quote(parentBranchName))
+					skip(branchName, reason)
+					out.Warn("Skipping %s — %s, then submit again.", output.BranchName(branchName), reason)
+					continue
+				}
 				skip(branchName, fmt.Sprintf("Needs a restack on %s", parentBranchName))
 				out.Warn("Skipping %s — it has not been restacked on its parent %s. Run 'stackit restack', then submit again.",
 					output.BranchName(branchName), output.BranchName(parentBranchName))
@@ -175,4 +183,26 @@ func warnMergedOrClosedBranches(branches []string, eng engine.BranchReader, out 
 	for _, branchName := range mergedOrClosedBranches {
 		out.Debug("Branch %s already has a merged/closed PR", branchName)
 	}
+}
+
+// Only suggest a metadata repair if the recorded revision is on the
+// configured parent's history and the child contains the current parent.
+// Git ancestry includes second parents of conflict-resolution merges.
+func canRefreshParent(ctx context.Context, eng engine.BranchReader, b engine.BranchSnapshot, parent string) bool {
+	if b.Parent != parent || b.ParentBranchRevision == "" {
+		return false
+	}
+	if info := b.PRInfo(); info != nil && info.Base != "" && info.Base != parent {
+		return false
+	}
+	head, err := eng.GetRevision(ctx, eng.GetBranch(parent))
+	if err != nil || head == b.ParentBranchRevision {
+		return false
+	}
+	advanced, err := eng.IsAncestor(ctx, b.ParentBranchRevision, head)
+	if err != nil || !advanced {
+		return false
+	}
+	included, err := eng.IsAncestor(ctx, head, "refs/heads/"+b.Name)
+	return err == nil && included
 }

@@ -26,6 +26,7 @@ type queueForge struct {
 	pulls        map[git.PRNumber]*github.PullRequestInfo
 	creates      int
 	loseResponse bool
+	failClose    git.PRNumber
 }
 
 func (f *queueForge) BatchGetPRChecksStatus(_ context.Context, names []string) (github.ChecksByBranch, error) {

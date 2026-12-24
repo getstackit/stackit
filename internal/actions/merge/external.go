@@ -20,6 +20,7 @@ type Candidate struct {
 
 // ExternalResult is the v1 response shared by external queue operations.
 type ExternalResult struct {
+	Results []MemberResult `json:"results,omitempty"`
 	pr.Preparation
 	State         string       `json:"state"`
 	Consolidation *Candidate   `json:"consolidation,omitempty"`

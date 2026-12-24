@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/getstackit/stackit/internal/git"
@@ -133,6 +134,7 @@ func (e *External) editLocks(ctx context.Context, s lockSnapshot, p pr.Preparati
 func (e *External) applyLocks(ctx context.Context, s lockSnapshot, edits lockEdits, create *Candidate) error {
 	args := []string{"push", "--atomic", "--no-verify", "--no-follow-tags"}
 	var specs []string
+	published := map[string]string{}
 	add := func(ref, old, sha string) {
 		args = append(args, "--force-with-lease="+ref+":"+old)
 		specs = append(specs, sha+":"+ref)
@@ -163,6 +165,7 @@ func (e *External) applyLocks(ctx context.Context, s lockSnapshot, edits lockEdi
 				}
 			} else if sha != s.remote[ref] {
 				add(ref, s.remote[ref], sha)
+				published[ref] = sha
 			}
 		}
 	}
@@ -171,5 +174,6 @@ func (e *External) applyLocks(ctx context.Context, s lockSnapshot, edits lockEdi
 			return fmt.Errorf("atomic publication failed; retry to reconcile: %w", err)
 		}
 	}
+	maps.Copy(s.remote, published)
 	return e.git.UpdateRefs(ctx, updates, "stackit external consolidation")
 }

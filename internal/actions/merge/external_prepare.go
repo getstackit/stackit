@@ -126,7 +126,7 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 			c.URL = existing.HTMLURL
 		}
 		info := meta.GetPrInfo()
-		if sha == "" || info == nil || info.PreparedHead != sha || meta.GetBranchType() != git.BranchTypeUtility || (existing != nil && (existing.HeadSHA != sha || existing.State != git.PRStateOpen)) {
+		if sha == "" || info == nil || info.PreparedHead != sha || (info.State != nil && *info.State == git.PRStateClosed) || (info.Number != nil && (existing == nil || *info.Number != existing.Number)) || meta.GetBranchType() != git.BranchTypeUtility || (existing != nil && (existing.HeadSHA != sha || existing.State != git.PRStateOpen)) {
 			return e.fail(mismatch, false, errors.New("previous candidate changed or closed; verify its status before retrying"))
 		}
 		if err = e.fetch(ctx, headRef(name)); err != nil {
@@ -199,6 +199,18 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 	if err = e.checkOpen(ctx, *c); err != nil {
 		return err
 	}
+	// Bind the PR number after creation, even if the previous response was lost.
+	if !r.Reused {
+		meta = edits.remote[utility]
+	}
+	info := meta.GetPrInfo()
+	if info.Number == nil {
+		info.Number = &c.PR
+		bound := lockEdits{remote: map[string]*git.Meta{utility: meta.WithPrInfo(info)}}
+		if err = e.applyLocks(ctx, s, bound, nil); err != nil {
+			return err
+		}
+	}
 	e.notify(ctx, *c)
 	if err = e.verifyMembers(ctx); err != nil {
 		return err
@@ -209,6 +221,14 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 	latest, err := e.snapshot(ctx, r.Preparation)
 	if err != nil {
 		return err
+	}
+	boundMeta, err := e.metadata(ctx, latest.remote[utility])
+	if err != nil {
+		return err
+	}
+	boundInfo := boundMeta.GetPrInfo()
+	if boundInfo == nil || boundInfo.Number == nil || *boundInfo.Number != c.PR || boundInfo.PreparedHead != c.SHA || boundInfo.State != nil {
+		return errors.New("incomplete utility PR metadata")
 	}
 	for _, m := range r.Members {
 		ref := git.MetadataRefName(m.Branch)

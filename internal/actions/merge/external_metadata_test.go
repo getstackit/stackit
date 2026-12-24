@@ -45,6 +45,7 @@ func TestExternalReservation(t *testing.T) {
 	after, err := e.snapshot(ctx, p)
 	require.NoError(t, err)
 	require.NotEmpty(t, after.remote[ref])
+	before.remote[ref] = ""
 	edits.remote[ref] = meta.WithLockReason(git.LockReasonUser)
 	require.Error(t, e.applyLocks(ctx, before, edits, nil), "stale lease")
 	_, err = memberLock(edits.remote[ref], m, candidate.Branch, false)

@@ -30,8 +30,9 @@ var (
 	dotRunRegex    = regexp.MustCompile(`\.{2,}`)
 	slashRunRegex  = regexp.MustCompile(`/{2,}`)
 
-	// conventionalCommitPrefixRegex matches conventional commit prefixes like "feat:", "fix(scope):", etc.
-	conventionalCommitPrefixRegex = regexp.MustCompile(`^(feat|fix|chore|docs|style|refactor|perf|test|build|ci)(\([^)]+\))?:\s*`)
+	// conventionalCommitPrefixRegex matches conventional commit prefixes like "feat:", "fix(scope):",
+	// and the breaking-change forms "feat!:" and "fix(scope)!:".
+	conventionalCommitPrefixRegex = regexp.MustCompile(`^(feat|fix|chore|docs|style|refactor|perf|test|build|ci)(\([^)]+\))?!?:\s*`)
 )
 
 // Sanitize turns arbitrary text into a valid branch name by replacing invalid

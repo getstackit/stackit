@@ -288,6 +288,16 @@ func TestFromMessage(t *testing.T) {
 			expected: "update-config",
 		},
 		{
+			name:     "breaking change marker",
+			message:  "feat!: drop legacy config",
+			expected: "drop-legacy-config",
+		},
+		{
+			name:     "breaking change marker after scope",
+			message:  "fix(api)!: rename status field",
+			expected: "rename-status-field",
+		},
+		{
 			name:     "message with conventional commit prefix ci",
 			message:  "ci: update pipeline",
 			expected: "update-pipeline",

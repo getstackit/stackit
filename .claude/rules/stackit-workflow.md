@@ -13,6 +13,10 @@ This project uses stackit for stacked changes. **NEVER use raw git commands for 
 
 **Exception:** `git commit` is allowed when adding commits to an existing stacked branch.
 
+To land work on `main`, use `trib land`, never `stackit merge` or GitHub's merge button. `trib commit`
+may replace `git commit` everywhere, and saves running the checks again. See "Landing Work" in
+`AGENTS.md`.
+
 ## Required Workflow
 
 ```bash

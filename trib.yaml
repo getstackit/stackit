@@ -1,0 +1,68 @@
+# What trib checks before work lands on main. See AGENTS.md, "Landing work".
+#
+# GitHub Actions still runs on every push to main and on pull requests. It is what checks the
+# whole suite with -race and replays the terminal demos, so those aren't here.
+
+# These only change documents that no check here reads.
+ignore: ["*.md", docs, .claude, .github, .trib]
+
+# With anywhere, a pass on somebody's Mac counts for landing, too.
+checks:
+  format:
+    run: test -z "$(goimports -local github.com/getstackit/stackit -l apps internal testhelpers | tee /dev/stderr)"
+    anywhere: true
+    files: &go [apps/cli, apps/server, apps/st-tui, internal, testhelpers, api, scripts, go.mod, go.sum, .golangci.yml, mise.toml]
+  lint:
+    run: golangci-lint run --allow-parallel-runners --timeout=5m
+    anywhere: true
+    files: *go
+  # The three tiers are all Go tests. They are apart so that several can run at once.
+  test-fast:
+    run: bash scripts/with-test-binary.sh go test $(bash scripts/go-test-packages.sh fast)
+    anywhere: true
+    files: *go
+  test-git:
+    run: bash scripts/with-test-binary.sh go test $(bash scripts/go-test-packages.sh git)
+    anywhere: true
+    files: *go
+  test-integration:
+    run: bash scripts/with-test-binary.sh go test $(bash scripts/go-test-packages.sh integration)
+    anywhere: true
+    files: *go
+  # The store's tests skip themselves without a database, and then a pass says nothing. So this
+  # doesn't take a pass from another kind of machine, and fails if there is no database here.
+  store:
+    run: bash scripts/with-postgres.sh go test ./internal/api/store/...
+    files: [internal, scripts/with-postgres.sh, go.mod, go.sum]
+  race:
+    run: go test -race $(bash scripts/go-test-packages.sh race)
+    anywhere: true
+    files: *go
+  web:
+    run: |
+      set -e
+      pnpm install --frozen-lockfile
+      pnpm --filter @stackit/web test
+      pnpm --filter @stackit/web typecheck
+    anywhere: true
+    files: &web [apps/web, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, .pnpmfile.cjs, mise.toml]
+  build:
+    run: |
+      set -e
+      mkdir -p bin
+      pnpm install --frozen-lockfile
+      pnpm --filter @stackit/web build
+      ./scripts/sync-web-static.sh
+      go build -o bin/stackit ./apps/cli
+      go build -o bin/stackit-server ./apps/server
+      go build -o bin/st-tui ./apps/st-tui
+    anywhere: true
+
+stages:
+  - name: fast
+    checks: [format, lint, test-fast, test-git, test-integration, store, race, web, build]
+
+adapters:
+  # An open pull request waits for a person's approval. Without one, work just lands.
+  forge: github
+  stacks: stackit

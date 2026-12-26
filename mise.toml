@@ -47,6 +47,12 @@ golangci-lint = "2.16.0"
 "aqua:goreleaser/goreleaser" = "latest" # Release automation
 "aqua:sqlc-dev/sqlc" = "latest"         # Type-safe SQL codegen for the repo store
 
+# Landing work on main, see "Landing Work" in AGENTS.md. All three from the same commit, and
+# not newer than what the watcher and .trib/worker.Dockerfile run.
+"go:github.com/getstackit/trib/apps/trib" = "46518a407550"
+"go:github.com/getstackit/trib/adapters/trib-forge-github" = "46518a407550"
+"go:github.com/getstackit/trib/adapters/trib-stacks-stackit" = "46518a407550"
+
 # CLI utilities (recommended in AGENTS.md)
 "aqua:BurntSushi/ripgrep" = "latest" # Fast text search (rg)
 "aqua:sharkdp/fd" = "latest"         # Fast file search

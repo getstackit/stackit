@@ -131,6 +131,11 @@ fix-search
   #43  Repair search  ·  failed · Test · @alex
 ```
 
+In a terminal, use ↑/↓ or j/k to inspect a PR, r to refresh and q to quit.
+The details show the selected PR's base, checks, unresolved thread count
+and URL. Suggested commands apply to the stack and never run automatically.
+Pipe the output or pass `--no-interactive` for the text snapshot above.
+
 The default view includes whole stacks containing one of your PRs or an
 unpublished local branch. Use `--all` for the team. If GitHub is unavailable,
 Stackit warns and shows local work only. Cached PRs have unknown readiness.

@@ -143,13 +143,14 @@ func ParseDiffOutput(diffOutput string) (Hunks, error) {
 
 		// Detect new file via "--- /dev/null" as fallback when "new file mode" is missing.
 		// This can happen with certain git diff formats (e.g., git diff main..HEAD).
-		if line == "--- /dev/null" {
+		// Inside a hunk the same text is a removed "-- /dev/null" line, not a header.
+		if currentHunk == nil && line == "--- /dev/null" {
 			currentIsNewFile = true
 			continue
 		}
 
 		// Detect deleted file via "+++ /dev/null" as fallback when "deleted file mode" is missing.
-		if line == "+++ /dev/null" {
+		if currentHunk == nil && line == "+++ /dev/null" {
 			currentIsDeletedFile = true
 			continue
 		}
@@ -364,13 +365,15 @@ func GenerateNewFileHunk(filePath string, content []byte) Hunk {
 	}
 }
 
-// LineCounts returns the number of added and removed lines in a hunk
+// LineCounts returns the number of added and removed lines in a hunk. Content
+// starts at the @@ header, so a "+++" or "---" line is a change whose own text
+// starts with "++" or "--", never a file header.
 func (h Hunk) LineCounts() (added, removed int) {
 	lines := strings.SplitSeq(h.Content, "\n")
 	for line := range lines {
-		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
+		if strings.HasPrefix(line, "+") {
 			added++
-		} else if strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---") {
+		} else if strings.HasPrefix(line, "-") {
 			removed++
 		}
 	}

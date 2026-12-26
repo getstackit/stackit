@@ -60,6 +60,21 @@ index 3333333..4444444 100644
 	require.Equal(t, "my dir/second file.go", hunks[1].File)
 }
 
+func TestParseDiffOutput_HeaderLookalikesInsideHunk(t *testing.T) {
+	t.Parallel()
+
+	content := "@@ -1,2 +1,2 @@\n--- /dev/null\n-old\n+++ /dev/null\n+new"
+	diff := "diff --git a/notes.txt b/notes.txt\nindex 1111111..2222222 100644\n--- a/notes.txt\n+++ b/notes.txt\n" +
+		content + "\n@@ -10 +10 @@\n-c\n+d"
+
+	hunks, err := ParseDiffOutput(diff)
+	require.NoError(t, err)
+	require.Len(t, hunks, 2)
+	require.Equal(t, content, hunks[0].Content)
+	require.False(t, hunks[1].IsNewFile)
+	require.False(t, hunks[1].IsDeletedFile)
+}
+
 func TestParseHunkHeader(t *testing.T) {
 	t.Parallel()
 

@@ -227,6 +227,15 @@ func TestHunkLineCounts(t *testing.T) {
 			expectedAdded:   3,
 			expectedRemoved: 2,
 		},
+		{
+			name: "changed lines that look like file headers",
+			content: `@@ -1,2 +1,1 @@
+--- drop table users;
+----
++++counter;`,
+			expectedAdded:   1,
+			expectedRemoved: 2,
+		},
 	}
 
 	for _, tt := range tests {
@@ -943,6 +952,13 @@ func TestHunkNewFileContent(t *testing.T) {
 				Content: "@@ -0,0 +1,3 @@\n+line1\n+line2\n+line3\n\\ No newline at end of file",
 			},
 			expected: "line1\nline2\nline3",
+		},
+		{
+			name: "keeps lines that start with plus signs",
+			hunk: Hunk{
+				Content: "@@ -0,0 +1,3 @@\n+int i = 0;\n+++i;\n+++ b/file.go",
+			},
+			expected: "int i = 0;\n++i;\n++ b/file.go\n",
 		},
 	}
 

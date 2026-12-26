@@ -354,8 +354,8 @@ func (h Hunk) NewFileContent() string {
 			hasNoNewlineMarker = true
 			continue
 		}
-		// Include lines that start with + (but not the +++ header)
-		if added, ok := strings.CutPrefix(line, "+"); ok && !strings.HasPrefix(line, "+++") {
+		// Content has no +++ file header, so "+++x" is an added line reading "++x"
+		if added, ok := strings.CutPrefix(line, "+"); ok {
 			lines = append(lines, added)
 		}
 	}

@@ -124,3 +124,18 @@ owned notices on unchanged open members and releases matching locks.
 It retains the utility branch and marks its metadata closed. A closed
 candidate blocks silent republication of that identical selection. Prepare
 a new revision after updating the stack. Repeating abort is safe.
+
+## Inspect a preparation
+
+From a full clone, run `stackit merge status --pr "$number" --json` or
+`stackit merge status --branch "$member" --json`. Member lookup follows
+the remote lock. After cleanup use the PR number. A utility branch also
+works if publication stopped before PR creation. Inspection fetches objects
+without updating tracking refs. Compare each pinned SHA with its remote
+head and check which members still have locks or need closing.
+
+Queue state is unknown. Verify withdrawal separately before using the
+reported abort command. Abort retains the utility ref for recovery. Only
+consider deleting it once the queue is inactive, cleanup has finished and
+the remote ref still matches the recorded SHA. Use an explicit Git lease
+on that exact SHA. Investigate any moved ref and leave it intact.

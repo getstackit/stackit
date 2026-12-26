@@ -193,6 +193,8 @@ func TestExternalInterruptedPublication(t *testing.T) {
 			c := *e.Result.Consolidation
 			require.NotEmpty(t, c.SHA)
 			require.Zero(t, c.PR)
+			require.NoError(t, e.Inspect(ctx, c))
+			require.Contains(t, e.Result.Command, "abort --branch "+c.Branch+" --head "+c.SHA)
 			f.failCreate = false
 			if abort {
 				for range 2 {

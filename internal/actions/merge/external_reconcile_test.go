@@ -12,6 +12,7 @@ import (
 	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/internal/pr"
 )
 
 func (f *queueForge) ClosePullRequest(_ context.Context, n git.PRNumber) error {
@@ -48,6 +49,14 @@ func TestExternalFinalize(t *testing.T) {
 	eng, err := engine.NewEngine(ctx, engine.Options{Trunk: "main", Git: fresh, RepoRoot: dir})
 	require.NoError(t, err)
 	e = &External{git: fresh, client: f, remote: "origin", repo: fixtureRepo, deps: Deps{Engine: eng}}
+	before := run("ls-remote", "origin")
+	require.NoError(t, e.Inspect(ctx, Candidate{Revision: pr.Revision{Branch: "b"}}))
+	require.Equal(t, "landed", e.Result.State)
+	require.Equal(t, "unknown", e.Result.Queue)
+	require.Contains(t, e.Result.Command, "finalize --pr 123 --head "+c.SHA)
+	require.Len(t, e.Result.Results, 6)
+	require.True(t, e.Result.Results[0].Locked)
+	require.Equal(t, before, run("ls-remote", "origin"))
 	require.Empty(t, run("for-each-ref", git.MetadataRefPrefix))
 	require.Error(t, e.Reconcile(ctx, input, true, acceptCandidate))
 	require.Equal(t, "already_landed", e.Result.Code)
@@ -86,6 +95,10 @@ func TestExternalAbort(t *testing.T) {
 	for range 2 {
 		require.NoError(t, e.Reconcile(ctx, clearBranch(c), true, acceptCandidate))
 		require.Equal(t, "aborted", e.Result.State)
+		require.NoError(t, e.Inspect(ctx, Candidate{PR: c.PR}))
+		require.Equal(t, "aborted", e.Result.State)
+		require.Equal(t, c.SHA, e.Result.UtilityHead)
+		require.False(t, e.Result.Results[0].Locked)
 		require.Equal(t, git.PRStateClosed, f.pulls[c.PR].State)
 		for _, m := range e.Result.Members {
 			require.Equal(t, git.PRStateOpen, f.pulls[m.PR].State)
@@ -112,6 +125,10 @@ func TestExternalAbortAfterSync(t *testing.T) {
 
 	require.NoError(t, e.Reconcile(ctx, clearBranch(c), true, acceptCandidate))
 	require.Equal(t, "aborted", e.Result.State)
+	require.NoError(t, e.Inspect(ctx, Candidate{PR: c.PR}))
+	require.Equal(t, "aborted", e.Result.State)
+	require.Equal(t, c.SHA, e.Result.UtilityHead)
+	require.False(t, e.Result.Results[0].Locked)
 	for _, m := range members {
 		sha := fixtureGit(t, e.git, "rev-parse", git.MetadataRefName(m.Branch))
 		meta, err := e.metadata(ctx, sha)

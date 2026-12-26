@@ -130,7 +130,7 @@ Examples:
 	cmd.AddCommand(NewStatusCmd())
 	cmd.AddCommand(NewNextCmd(postMergeHandler))
 	cmd.AddCommand(NewShipCmd(postMergeHandler))
-	cmd.AddCommand(newReconcileCmd(false), newReconcileCmd(true))
+	cmd.AddCommand(newRefreshCmd(), newReconcileCmd(false), newReconcileCmd(true))
 	cmd.AddCommand(NewDrainCmd())
 
 	return cmd

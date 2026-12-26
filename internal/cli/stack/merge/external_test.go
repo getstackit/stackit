@@ -33,7 +33,7 @@ func TestExternalJSONFlags(t *testing.T) {
 	}
 	test(t, "confirmation_required", "ship", "--prepare-only")
 	test(t, "invalid_selection", "ship")
-	for _, name := range []string{"abort", "finalize"} {
+	for _, name := range []string{"abort", "finalize", "refresh"} {
 		test(t, "confirmation_required", name, "--pr", "123", "--head", strings.Repeat("a", 40))
 		test(t, "invalid_selection", name, "--pr", "123", "--head", "short", "--yes")
 	}

@@ -250,6 +250,17 @@ func TestSplitAsSibling(t *testing.T) {
 		sh.OutputContains("main") // feature_split's parent is also main
 	})
 
+	run("split --by-file --as-sibling keeps added lines that start with plus signs", func(_ *testing.T, sh *TestShell) {
+		sh.Write("counter", "int i = 0;\n++i;\nreturn i;\n").
+			Write("keep", "keep content").
+			Run("create feature -m 'Add feature'")
+
+		sh.Run("split --by-file counter_test.txt --as-sibling")
+
+		sh.Git("show feature_split:counter_test.txt").
+			OutputContains("++i;")
+	})
+
 	run("split --by-file --as-sibling with custom name", func(t *testing.T, sh *TestShell) {
 		sh.Write("extract", "content").
 			Write("keep", "keep content").

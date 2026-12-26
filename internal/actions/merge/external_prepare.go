@@ -65,6 +65,9 @@ func (e *External) candidatePR(ctx context.Context, c Candidate) (*github.PullRe
 		return nil, err
 	}
 	if !e.matches(p, pr.Member{Revision: c.Revision, PR: c.PR, Base: e.Result.Base.Branch}) {
+		if p != nil && e.Result.Previous != nil && e.Result.Previous.PR == c.PR {
+			e.Result.Previous = &Candidate{Revision: pr.Revision{Branch: p.Head, SHA: p.HeadSHA}, PR: p.Number, URL: p.HTMLURL}
+		}
 		return nil, e.fail(mismatch, false, errors.New("consolidation PR repository, head or target mismatch"))
 	}
 	return p, nil
@@ -73,10 +76,19 @@ func (e *External) candidatePR(ctx context.Context, c Candidate) (*github.PullRe
 // Prepare freezes the plan before confirmation. Execution stops at publication,
 // independent of normal ship's wait, method and cleanup settings.
 func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm func(*Plan) error) error {
+	return e.prepare(ctx, tip, dry, confirm, nil)
+}
+
+func (e *External) prepare(ctx context.Context, tip string, dry bool, confirm func(*Plan) error, old *ExternalResult) error {
 	if err := e.start(ctx); err != nil {
 		return err
 	}
 	r := &e.Result
+	if old != nil {
+		r.Previous = old.Consolidation
+		r.PreviousMembers = old.Members
+		r.Queue = "unknown"
+	}
 	plan, v, err := CreateMergePlan(ctx, e.deps.Engine, e.deps.Out, e.client, CreatePlanOptions{Strategy: StrategyShip, TargetBranch: tip, PrepareOnly: true})
 	if err != nil {
 		return err
@@ -104,6 +116,11 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 		return err
 	}
 	name := r.UtilityBranch()
+	if old != nil {
+		if err = e.planRefresh(ctx, old); err != nil || r.Action == "reuse" {
+			return err
+		}
+	}
 	refs, err := e.refs(ctx, headRef(name))
 	if err != nil {
 		return err
@@ -129,7 +146,7 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 			c.URL = existing.HTMLURL
 		}
 		info := meta.GetPrInfo()
-		if sha == "" || info == nil || meta.GetBranchType() != git.BranchTypeUtility || info.PreparedHead != sha ||
+		if sha == "" || info == nil || meta.GetBranchType() != git.BranchTypeUtility || info.PreparedHead != sha || info.SupersededBy != "" ||
 			(info.State != nil && *info.State == git.PRStateClosed) ||
 			(info.Number != nil && (existing == nil || *info.Number != existing.Number)) ||
 			(existing != nil && (existing.HeadSHA != sha || existing.State != git.PRStateOpen)) {
@@ -156,6 +173,9 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 				return err
 			}
 		}
+		if err = e.checkMerge(ctx, r.Base.SHA, c.SHA); err != nil {
+			return err
+		}
 		r.Base = original.Base
 		r.Reused = true
 	}
@@ -169,6 +189,11 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 	tree, err := e.mergeTree(ctx, r.Preparation)
 	if err != nil {
 		return e.fail("merge_conflict", false, err)
+	}
+	if old != nil {
+		if err = e.reserveReplacement(ctx, s, edits); err != nil {
+			return err
+		}
 	}
 	if dry {
 		e.success("planned")
@@ -195,6 +220,11 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 		}
 		r.Consolidation = create
 		edits.remote[utility] = git.NewMeta().WithBranchType(git.BranchTypeUtility).WithPrInfo(&git.PrInfoPersistence{PreparedHead: sha})
+	}
+	if old != nil {
+		if err = e.verifyPrevious(ctx); err != nil {
+			return err
+		}
 	}
 	r.Code = incomplete
 	r.Retryable = true
@@ -241,6 +271,11 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 			return err
 		}
 	}
+	if old != nil {
+		if err = e.finishReplacement(ctx, *c); err != nil {
+			return err
+		}
+	}
 	e.notify(ctx, *c)
 	if err = e.verifyMembers(ctx); err != nil {
 		return err
@@ -248,16 +283,36 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 	if err = e.checkOpen(ctx, *c); err != nil {
 		return err
 	}
+	if err = e.verifyPreparationLocks(ctx, *c); err != nil {
+		return err
+	}
+	current, err := e.trunk(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err = e.git.Run(ctx, "--no-replace-objects", "merge-base", "--is-ancestor", r.Base.SHA, current); err != nil {
+		return e.fail(mismatch, false, errors.New("captured base is no longer on trunk"))
+	}
+	if err = e.checkLanding(ctx, *c, current, true); err != nil {
+		return err
+	}
+	e.success("prepared")
+	return nil
+}
+
+func (e *External) verifyPreparationLocks(ctx context.Context, c Candidate) error {
+	r := &e.Result
+	name := c.Branch
 	latest, err := e.snapshot(ctx, r.Preparation)
 	if err != nil {
 		return err
 	}
-	boundMeta, err := e.metadata(ctx, latest.remote[utility])
+	boundMeta, err := e.metadata(ctx, latest.remote[git.MetadataRefName(name)])
 	if err != nil {
 		return err
 	}
 	boundInfo := boundMeta.GetPrInfo()
-	if boundInfo == nil || boundInfo.Number == nil || *boundInfo.Number != c.PR || boundInfo.PreparedHead != c.SHA || boundInfo.State != nil {
+	if boundInfo == nil || boundInfo.Number == nil || *boundInfo.Number != c.PR || boundInfo.PreparedHead != c.SHA || boundInfo.State != nil || boundInfo.SupersededBy != "" || boundMeta.GetBranchType() != git.BranchTypeUtility {
 		return errors.New("incomplete utility PR metadata")
 	}
 	for _, m := range r.Members {
@@ -273,17 +328,6 @@ func (e *External) Prepare(ctx context.Context, tip string, dry bool, confirm fu
 			}
 		}
 	}
-	current, err := e.trunk(ctx)
-	if err != nil {
-		return err
-	}
-	if _, err = e.git.Run(ctx, "--no-replace-objects", "merge-base", "--is-ancestor", r.Base.SHA, current); err != nil {
-		return e.fail(mismatch, false, errors.New("captured base is no longer on trunk"))
-	}
-	if err = e.checkLanding(ctx, *c, current, true); err != nil {
-		return err
-	}
-	e.success("prepared")
 	return nil
 }
 
@@ -306,6 +350,9 @@ func (e *External) notify(ctx context.Context, c Candidate) {
 	for _, m := range e.Result.Members {
 		p, err := e.client.GetPullRequest(ctx, m.PR)
 		if err == nil && e.matches(p, m) && p.State == git.PRStateOpen && !p.Draft && !strings.Contains(p.Body, notice(c)) {
+			if old := e.Result.Previous; old != nil {
+				p.Body = strings.ReplaceAll(p.Body, notice(*old), "")
+			}
 			_, err = e.client.UpdatePullRequest(ctx, m.PR, github.UpdatePROptions{Body: new(p.Body + notice(c))})
 		}
 		if err != nil {

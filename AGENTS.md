@@ -57,6 +57,35 @@ stackit submit
 `-m "literal message"` still works for one-off use; switch to `-F -` once a
 flow is repeated so permission rules cover every invocation.
 
+### Landing Work
+
+[trib](https://github.com/getstackit/trib) is the only thing that merges into `main`. It runs
+the checks in `trib.yaml` on the merged result, together with whatever else is waiting, and
+moves `main` when they pass. `mise install` installs it. Leave landing to it: don't use
+`stackit merge`, the merge button or auto-merge in this repository, and never push to `main`.
+
+```bash
+stackit create fix/queue-order   # Before editing, so the branch starts without a commit
+git add -A
+trib commit -wait 90s -m "fix: keep the order of the queue"
+trib land
+```
+
+- `trib commit` runs the checks and records in the commit what passed, so that landing doesn't
+  run them again. A commit made with `stackit create -F -` or `stackit modify` works too, but
+  then all of its checks run while it waits to land.
+- **Without a pull request, work lands as soon as its checks pass. With an open one, it waits
+  for a person's approval first.** So for work that should be looked at, run `stackit submit`
+  before `trib land`, say that it waits for approval, and stop. A person approves with a review,
+  or with a comment that only says `approve` on a pull request that was opened as themselves.
+  Never write that yourself.
+- For a stack, run `trib land` on each branch, from the bottom up, or `trib land --stack` on the
+  top one to land them all at once. That one needs Stackit 0.32 or later.
+- If `trib commit` or `trib land` ends with exit status 3, run the same command again. If a
+  machine can't run a check, commit with `git commit`: it then runs before landing.
+
+`.claude/skills/trib/SKILL.md` has the rest, such as what to do when work is handed back.
+
 ### PR recordings
 
 Decide per PR, including within a stack. **Skip the VHS recording and GIF

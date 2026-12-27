@@ -95,11 +95,15 @@ func ParseDiffOutput(diffOutput string) (Hunks, error) {
 	var currentIsDeletedFile bool
 	var currentFileMode string
 	var hunkLines []string
+	var crlfPatch bool
 
-	for line := range strings.SplitSeq(diffOutput, "\n") {
-		line = strings.TrimRight(line, "\r")
+	for rawLine := range strings.SplitSeq(diffOutput, "\n") {
+		line := strings.TrimRight(rawLine, "\r")
 		// Check for file header (starts with "diff --git" or "--- a/" or "+++ b/")
 		if strings.HasPrefix(line, "diff --git") {
+			// Git ends its own header lines with a bare LF, so a CR here means
+			// the patch file itself was saved with CRLF line endings.
+			crlfPatch = strings.HasSuffix(rawLine, "\r")
 			// Save previous hunk if exists
 			if currentHunk != nil {
 				currentHunk.Content = strings.Join(hunkLines, "\n")
@@ -198,9 +202,14 @@ func ParseDiffOutput(diffOutput string) (Hunks, error) {
 			continue
 		}
 
-		// Accumulate hunk content
+		// Accumulate hunk content. A CR is part of the file's own line ending, so
+		// keep it: a patch without it does not apply to a CRLF file. Only the CR
+		// added by a CRLF patch file is dropped.
 		if currentHunk != nil {
-			hunkLines = append(hunkLines, line)
+			if crlfPatch {
+				rawLine = strings.TrimSuffix(rawLine, "\r")
+			}
+			hunkLines = append(hunkLines, rawLine)
 		}
 	}
 

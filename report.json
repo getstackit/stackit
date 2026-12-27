@@ -1,1 +1,1 @@
-[{"n":75,"time":"2026-12-27T22:20:24.116Z","kind":"noted","changes":{"queue/main":[{"to":{"batch":64}}]}}]
+[{"n":76,"time":"2026-12-27T22:20:25.413Z","kind":"stage-stuck","why":"reading trib.yaml: git cat-file: exit status 128\nfatal: path 'trib.yaml' does not exist in 'refs/remotes/origin/main'"}]

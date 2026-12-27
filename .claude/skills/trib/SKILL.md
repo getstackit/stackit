@@ -21,6 +21,8 @@ says what to do next, so follow that where it differs from this. `trib help` has
    your change. If you don't see what is wrong, or to see how the other checks did, run the same
    command again before you look into it. If it says that your change isn't why a check failed,
    mend that apart from your work, or use `git commit`, and `trib land` has the checks run elsewhere.
+   While you still work on something, `trib check name` runs only that check on what is staged.
+   `trib commit` doesn't run it again if it passed, as it would if you ran its command by hand.
 3. `trib land` hands the branch over to be merged into main, says where it is in line, and
    returns. Leave the queue to trib while you build. Go on with what comes next, on this branch or one on top of it if it needs this work.
    If the work is handed back, the next `trib` command that you run says so. Where the project
@@ -31,7 +33,7 @@ says what to do next, so follow that where it differs from this. `trib help` has
 | Exit status | Meaning | Do |
 |---|---|---|
 | 0 | it is committed, handed over, or landed | go on with what comes next |
-| 1 | a check failed, or the work was handed back | mend what the output says, then go back to 2 |
+| 1 | a check failed, the work conflicts with main, or it was handed back | mend what the output says, then go back to 2 |
 | 2 | trib couldn't get an answer | read why; it may not be about your change. If a check couldn't tell, do what it says is missing, or run the same command again later |
 | 3 | the checks are still running, or it is still queued | run the same command again |
 
@@ -39,9 +41,10 @@ If trib says "handed back" about earlier work, mend that first, on the branch th
 and run `trib land` there. Then restack what you built on it, or merge that branch into it.
 `trib land -again` hands over the same commits once more, for when the reason wasn't in them.
 
-Both warn if the work conflicts with main, or with someone else's. If it is main, merge that
-before submitting, or restack if the branch is part of a stack, since the work can't land
-otherwise and the checks have to run again after it. If it is other work, go on, and expect to
+Both stop if the work conflicts with main, since it can't land like that and the checks have to
+run again after a merge. Commit with `git commit`, merge main, or restack if the branch is part
+of a stack, settle the conflicts, and run `trib commit` on the result. Both only warn if it
+conflicts with someone else's work. Then go on, and expect to
 merge once that has landed. `trib conflicts` looks again.
 
 If someone should look at the work first, open a pull request before `trib land`. trib then
@@ -145,4 +148,5 @@ work went through, compare with `trib bottlenecks -since 2h`.
 
 For evidence reuse, run `trib evidence -stats`. Look for missing passes on matching tips
 before changing which files a check sees. Try `-without 'web/*.css'` to estimate the effect
-of leaving files out. Verify that the check can run safely without them before changing it.
+of leaving files out. The table of checks that ran again though the files they mostly run for
+hadn't changed says where to look first. Verify that the check can run safely without them before changing it.

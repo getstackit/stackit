@@ -24,7 +24,7 @@ if ! command -v initdb >/dev/null 2>&1; then
   if docker info >/dev/null 2>&1; then
     exec "$@"
   fi
-  echo "no Postgres for the store tests: start Docker, install Postgres, or set STACKIT_TEST_DATABASE_URL" >&2
+  echo "no Postgres for the store tests: run it with scripts/with-tools.sh, start Docker, or set STACKIT_TEST_DATABASE_URL" >&2
   exit 1
 fi
 

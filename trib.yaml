@@ -4,58 +4,63 @@
 # whole suite with -race and replays the terminal demos, so those aren't here.
 
 # These only change documents that no check here reads.
-ignore: ["*.md", docs, .claude, .github, .trib]
+ignore: ["*.md", docs, .claude, .github]
 
-# With anywhere, a pass on somebody's Mac counts for landing, too.
+# The workers are shared with other projects, so each check gets its tools from mise.toml, with
+# scripts/with-tools.sh. With anywhere, a pass on somebody's Mac counts for landing, too.
 checks:
   format:
-    run: test -z "$(goimports -local github.com/getstackit/stackit -l apps internal testhelpers | tee /dev/stderr)"
+    run: |
+      bash scripts/with-tools.sh go,go:golang.org/x/tools/cmd/goimports sh -c '
+        test -z "$(goimports -local github.com/getstackit/stackit -l apps internal testhelpers | tee /dev/stderr)"'
     anywhere: true
     files: &go [apps/cli, apps/server, apps/st-tui, internal, testhelpers, api, scripts, go.mod, go.sum, .golangci.yml, mise.toml]
+  # Without a limit it takes 2 GB, which is all that a worker has.
   lint:
-    run: golangci-lint run --allow-parallel-runners --timeout=5m
+    run: GOMEMLIMIT=1GiB GOGC=50 bash scripts/with-tools.sh go,golangci-lint golangci-lint run --allow-parallel-runners --timeout=5m
     anywhere: true
     files: *go
   # The three tiers are all Go tests. They are apart so that several can run at once.
   test-fast:
-    run: bash scripts/with-test-binary.sh go test $(bash scripts/go-test-packages.sh fast)
+    run: bash scripts/with-tools.sh go sh -c 'bash scripts/with-test-binary.sh go test $(bash scripts/go-test-packages.sh fast)'
     anywhere: true
     files: *go
   test-git:
-    run: bash scripts/with-test-binary.sh go test $(bash scripts/go-test-packages.sh git)
+    run: bash scripts/with-tools.sh go sh -c 'bash scripts/with-test-binary.sh go test $(bash scripts/go-test-packages.sh git)'
     anywhere: true
     files: *go
+  # On a machine that it shares with other checks, Go's limit of 10 minutes can be too short.
   test-integration:
-    run: bash scripts/with-test-binary.sh go test $(bash scripts/go-test-packages.sh integration)
+    run: bash scripts/with-tools.sh go sh -c 'bash scripts/with-test-binary.sh go test -timeout 25m $(bash scripts/go-test-packages.sh integration)'
     anywhere: true
     files: *go
   # The store's tests skip themselves without a database, and then a pass says nothing. So this
   # doesn't take a pass from another kind of machine, and fails if there is no database here.
   store:
-    run: bash scripts/with-postgres.sh go test ./internal/api/store/...
-    files: [internal, scripts/with-postgres.sh, go.mod, go.sum]
+    run: bash scripts/with-tools.sh go,conda:postgresql bash scripts/with-postgres.sh go test ./internal/api/store/...
+    files: [internal, scripts/with-postgres.sh, scripts/with-tools.sh, go.mod, go.sum, mise.toml]
   race:
-    run: go test -race $(bash scripts/go-test-packages.sh race)
+    run: bash scripts/with-tools.sh go sh -c 'go test -race $(bash scripts/go-test-packages.sh race)'
     anywhere: true
     files: *go
   web:
     run: |
-      set -e
-      pnpm install --frozen-lockfile
-      pnpm --filter @stackit/web test
-      pnpm --filter @stackit/web typecheck
+      bash scripts/with-tools.sh node,pnpm sh -ec '
+        pnpm install --frozen-lockfile
+        pnpm --filter @stackit/web test
+        pnpm --filter @stackit/web typecheck'
     anywhere: true
-    files: &web [apps/web, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, .pnpmfile.cjs, mise.toml]
+    files: &web [apps/web, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, .pnpmfile.cjs, mise.toml, scripts/with-tools.sh]
   build:
     run: |
-      set -e
-      mkdir -p bin
-      pnpm install --frozen-lockfile
-      pnpm --filter @stackit/web build
-      ./scripts/sync-web-static.sh
-      go build -o bin/stackit ./apps/cli
-      go build -o bin/stackit-server ./apps/server
-      go build -o bin/st-tui ./apps/st-tui
+      bash scripts/with-tools.sh go,node,pnpm sh -ec '
+        mkdir -p bin
+        pnpm install --frozen-lockfile
+        pnpm --filter @stackit/web build
+        ./scripts/sync-web-static.sh
+        go build -o bin/stackit ./apps/cli
+        go build -o bin/stackit-server ./apps/server
+        go build -o bin/st-tui ./apps/st-tui'
     anywhere: true
 
 stages:

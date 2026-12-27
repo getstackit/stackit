@@ -42,13 +42,16 @@ pnpm = "12.30.1"
 # golangci-lint-action version in .github/workflows/{test,release}.yml.
 golangci-lint = "2.16.0"
 
+# For the store tests, see scripts/with-postgres.sh
+"conda:postgresql" = "18"
+
 # Development tools
 "aqua:watchexec/watchexec" = "latest"   # File watcher for dev auto-reload
 "aqua:goreleaser/goreleaser" = "latest" # Release automation
 "aqua:sqlc-dev/sqlc" = "latest"         # Type-safe SQL codegen for the repo store
 
 # Landing work on main, see "Landing Work" in AGENTS.md. All three from the same commit, and
-# not newer than what the watcher and .trib/worker.Dockerfile run.
+# not newer than what trib's watcher runs.
 "go:github.com/getstackit/trib/apps/trib" = "46518a407550"
 "go:github.com/getstackit/trib/adapters/trib-forge-github" = "46518a407550"
 "go:github.com/getstackit/trib/adapters/trib-stacks-stackit" = "46518a407550"

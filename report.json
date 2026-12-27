@@ -1,1 +1,1 @@
-[{"n":87,"time":"2026-12-27T23:09:32.24Z","kind":"noted","writers":{"queue/main":{"id":"af5848be9519","began":"2026-12-27T23:09:28.151575087Z"}}}]
+[{"n":88,"time":"2026-12-27T23:09:34.432Z","kind":"stage-stuck","why":"there is no trib.yaml in origin/main, so trib can't check or land anything: add one, trib init drafts it"}]

@@ -18,6 +18,11 @@ Merging many PRs blindly causes conflict pain and wastes CI minutes. This skill 
 4. **Plan** — Synthesize into: _ship these together_, _hold these_ (minor concerns), _fix these_ (blocking issues)
 5. **Execute** — Run the merge command after user approval
 
+**In this repository trib does the merging** (see "Landing Work" in `AGENTS.md`). Steps 1 to 4 only
+look, so they stay the same. In the plan and for step 5, use `trib land` on each branch from the
+bottom up, or `trib land --stack` on the top one, instead of `stackit merge ship` and `drain`. trib
+tests stacks that wait at the same time together by itself.
+
 ## Execution
 
 ### Step 1: Launch the Ship Workflow

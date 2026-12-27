@@ -95,11 +95,15 @@ func ParseDiffOutput(diffOutput string) (Hunks, error) {
 	var currentIsDeletedFile bool
 	var currentFileMode string
 	var hunkLines []string
+	var crlfPatch bool
 
-	for line := range strings.SplitSeq(diffOutput, "\n") {
-		line = strings.TrimRight(line, "\r")
+	for rawLine := range strings.SplitSeq(diffOutput, "\n") {
+		line := strings.TrimRight(rawLine, "\r")
 		// Check for file header (starts with "diff --git" or "--- a/" or "+++ b/")
 		if strings.HasPrefix(line, "diff --git") {
+			// Git ends its own header lines with a bare LF, so a CR here means
+			// the patch file itself was saved with CRLF line endings.
+			crlfPatch = strings.HasSuffix(rawLine, "\r")
 			// Save previous hunk if exists
 			if currentHunk != nil {
 				currentHunk.Content = strings.Join(hunkLines, "\n")
@@ -143,13 +147,14 @@ func ParseDiffOutput(diffOutput string) (Hunks, error) {
 
 		// Detect new file via "--- /dev/null" as fallback when "new file mode" is missing.
 		// This can happen with certain git diff formats (e.g., git diff main..HEAD).
-		if line == "--- /dev/null" {
+		// Inside a hunk the same text is a removed "-- /dev/null" line, not a header.
+		if currentHunk == nil && line == "--- /dev/null" {
 			currentIsNewFile = true
 			continue
 		}
 
 		// Detect deleted file via "+++ /dev/null" as fallback when "deleted file mode" is missing.
-		if line == "+++ /dev/null" {
+		if currentHunk == nil && line == "+++ /dev/null" {
 			currentIsDeletedFile = true
 			continue
 		}
@@ -197,9 +202,14 @@ func ParseDiffOutput(diffOutput string) (Hunks, error) {
 			continue
 		}
 
-		// Accumulate hunk content
+		// Accumulate hunk content. A CR is part of the file's own line ending, so
+		// keep it: a patch without it does not apply to a CRLF file. Only the CR
+		// added by a CRLF patch file is dropped.
 		if currentHunk != nil {
-			hunkLines = append(hunkLines, line)
+			if crlfPatch {
+				rawLine = strings.TrimSuffix(rawLine, "\r")
+			}
+			hunkLines = append(hunkLines, rawLine)
 		}
 	}
 
@@ -364,13 +374,15 @@ func GenerateNewFileHunk(filePath string, content []byte) Hunk {
 	}
 }
 
-// LineCounts returns the number of added and removed lines in a hunk
+// LineCounts returns the number of added and removed lines in a hunk. Content
+// starts at the @@ header, so a "+++" or "---" line is a change whose own text
+// starts with "++" or "--", never a file header.
 func (h Hunk) LineCounts() (added, removed int) {
 	lines := strings.SplitSeq(h.Content, "\n")
 	for line := range lines {
-		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
+		if strings.HasPrefix(line, "+") {
 			added++
-		} else if strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---") {
+		} else if strings.HasPrefix(line, "-") {
 			removed++
 		}
 	}

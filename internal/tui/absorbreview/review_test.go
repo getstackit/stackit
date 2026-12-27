@@ -32,3 +32,11 @@ func TestReview(t *testing.T) {
 	press(tea.KeyEnter)
 	require.True(t, m.Done)
 }
+
+func TestReviewDropsCarriageReturns(t *testing.T) {
+	t.Parallel()
+	m := newAbsorbReview([]absorb.Proposal{
+		{Hunk: git.Hunk{File: "crlf", Content: "@@ -1 +1 @@\n-old\r\n+new\r\n"}},
+	}, nil)
+	require.Equal(t, []string{"@@ -1 +1 @@", "-old", "+new"}, m.rows[0].lines)
+}

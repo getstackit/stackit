@@ -1,6 +1,7 @@
 package git
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -60,6 +61,21 @@ index 3333333..4444444 100644
 	require.Equal(t, "my dir/second file.go", hunks[1].File)
 }
 
+func TestParseDiffOutput_HeaderLookalikesInsideHunk(t *testing.T) {
+	t.Parallel()
+
+	content := "@@ -1,2 +1,2 @@\n--- /dev/null\n-old\n+++ /dev/null\n+new"
+	diff := "diff --git a/notes.txt b/notes.txt\nindex 1111111..2222222 100644\n--- a/notes.txt\n+++ b/notes.txt\n" +
+		content + "\n@@ -10 +10 @@\n-c\n+d"
+
+	hunks, err := ParseDiffOutput(diff)
+	require.NoError(t, err)
+	require.Len(t, hunks, 2)
+	require.Equal(t, content, hunks[0].Content)
+	require.False(t, hunks[1].IsNewFile)
+	require.False(t, hunks[1].IsDeletedFile)
+}
+
 func TestParseHunkHeader(t *testing.T) {
 	t.Parallel()
 
@@ -105,6 +121,41 @@ func TestParseHunkHeader(t *testing.T) {
 			got, ok := parseHunkHeader(tt.line)
 			require.Equal(t, tt.wantOK, ok)
 			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestParseDiffOutput_CarriageReturns(t *testing.T) {
+	t.Parallel()
+
+	const (
+		header = "diff --git a/f.txt b/f.txt\nindex 1111111..2222222 100644\n--- a/f.txt\n+++ b/f.txt\n"
+		lfBody = "@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n"
+	)
+	crlfBody := "@@ -1,2 +1,2 @@\n one\r\n-two\r\n+TWO\r\n"
+
+	tests := []struct {
+		name string
+		diff string
+		want string
+	}{
+		{name: "CRLF file keeps its line endings", diff: header + crlfBody, want: crlfBody},
+		{name: "line ending change stays visible", diff: header + "@@ -1 +1 @@\n-one\r\n+one\n", want: "@@ -1 +1 @@\n-one\r\n+one\n"},
+		{name: "patch file saved with CRLF is normalized", diff: strings.ReplaceAll(header+lfBody, "\n", "\r\n"), want: lfBody},
+		{name: "CRLF file in a patch file saved with CRLF", diff: strings.ReplaceAll(header+crlfBody, "\n", "\r\n"), want: crlfBody},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			hunks, err := ParseDiffOutput(tt.diff)
+			require.NoError(t, err)
+			require.Len(t, hunks, 1)
+			require.Equal(t, "f.txt", hunks[0].File)
+			require.Equal(t, tt.want, hunks[0].Content)
+
+			preview, _, _ := hunks[0].Preview(10)
+			require.NotContains(t, preview, "\r")
 		})
 	}
 }

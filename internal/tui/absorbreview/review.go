@@ -40,7 +40,9 @@ func newAbsorbReview(items []absorb.Proposal, tips []absorb.Destination) *absorb
 		if h.IsNewFile {
 			label = h.File + " (new)"
 		}
-		row := absorbRow{label: label, lines: strings.Split(strings.TrimSuffix(h.Content, "\n"), "\n"), choices: []absorb.Destination{{Branch: "Leave staged"}}}
+		// Drop carriage returns from CRLF files; they would move the cursor mid-render.
+		content := strings.ReplaceAll(strings.TrimSuffix(h.Content, "\n"), "\r", "")
+		row := absorbRow{label: label, lines: strings.Split(content, "\n"), choices: []absorb.Destination{{Branch: "Leave staged"}}}
 		if p.SHA != "" {
 			row.choices = append(row.choices, absorb.Destination{Branch: p.Branch, SHA: p.SHA})
 			row.choice = 1

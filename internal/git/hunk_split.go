@@ -187,7 +187,8 @@ func countLines(lines []string) (oldCount, newCount int) {
 }
 
 // Preview returns a short preview of the hunk content.
-// maxLines specifies the maximum number of content lines to show.
+// maxLines specifies the maximum number of content lines to show. Carriage
+// returns from CRLF files are dropped because the preview is for display only.
 func (h Hunk) Preview(maxLines int) (preview string, totalLines int, hasMore bool) {
 	lines := strings.Split(h.Content, "\n")
 	contentLines := make([]string, 0, len(lines))
@@ -201,7 +202,7 @@ func (h Hunk) Preview(maxLines int) (preview string, totalLines int, hasMore boo
 		if strings.HasPrefix(line, "@@") {
 			continue
 		}
-		contentLines = append(contentLines, line)
+		contentLines = append(contentLines, strings.TrimSuffix(line, "\r"))
 	}
 
 	totalLines = len(contentLines)

@@ -15,9 +15,10 @@ checks:
         test -z "$(goimports -local github.com/getstackit/stackit -l apps internal testhelpers | tee /dev/stderr)"'
     anywhere: true
     files: &go [apps/cli, apps/server, apps/st-tui, internal, testhelpers, api, scripts, go.mod, go.sum, .golangci.yml, mise.toml]
-  # Without a limit it takes 2 GB, which is all that a worker has.
+  # Without a limit it takes 2 GB, which is all that a worker has. On a worker that starts from
+  # nothing and shares its 2 CPUs, it needs more than 5 minutes.
   lint:
-    run: GOMEMLIMIT=1GiB GOGC=50 bash scripts/with-tools.sh go,golangci-lint golangci-lint run --allow-parallel-runners --timeout=5m
+    run: GOMEMLIMIT=1GiB GOGC=50 bash scripts/with-tools.sh go,golangci-lint golangci-lint run --allow-parallel-runners --timeout=15m
     anywhere: true
     files: *go
   # The three tiers are all Go tests. They are apart so that several can run at once.

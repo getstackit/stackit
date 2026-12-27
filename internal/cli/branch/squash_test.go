@@ -208,7 +208,7 @@ func TestSquashCommand(t *testing.T) {
 		require.NoError(t, cmd.Run())
 
 		// Create a commit
-		cmd = exec.Command("git", "-C", tmpDir, "commit", "--allow-empty", "-m", "initial")
+		cmd = exec.Command("git", "-C", tmpDir, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial")
 		require.NoError(t, cmd.Run())
 
 		// Try to squash without initializing stackit

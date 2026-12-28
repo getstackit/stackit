@@ -1,1 +1,1 @@
-[{"n":166,"time":"2026-12-28T00:53:02.523Z","kind":"branches-deleted","commits":["9c7e07317d8ecf86272f8f80207cd595bb9c3d68"],"branches":["claude/project-thread-ypp8la"],"automatic":true}]
+[{"n":167,"time":"2026-12-28T09:11:40.694Z","kind":"noted","changes":{"queue/main":[{"at":["pulls","error"],"to":"trib-forge-github: context deadline exceeded (Client.Timeout or context cancellation while reading body)"}]}}]

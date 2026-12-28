@@ -62,8 +62,29 @@ func parseHunkHeader(line string) (header hunkHeader, ok bool) {
 // When the old and new paths match (everything but renames and copies), the
 // header is two equal halves around " b/", which also handles paths that
 // themselves contain " b/". Otherwise the last " b/" starts the new path.
+//
+// Paths with quotes, backslashes, or control characters are quoted, as are
+// non-ASCII ones in a patch file made with Git's default core.quotePath. Either
+// side of a rename can be quoted on its own.
 func diffGitHeaderPath(line string) (string, bool) {
-	rest, ok := strings.CutPrefix(line, "diff --git a/")
+	header, ok := strings.CutPrefix(line, "diff --git ")
+	if !ok {
+		return "", false
+	}
+	// An unquoted path never contains a quote, and a quote inside a quoted one is
+	// escaped, so ` "b/` can only be the start of a quoted new path.
+	if i := strings.LastIndex(header, ` "b/`); i >= 0 {
+		// Git's C-style escapes are a subset of Go's.
+		path, err := strconv.Unquote(header[i+1:])
+		if err != nil {
+			return "", false
+		}
+		return strings.TrimPrefix(path, "b/"), true
+	}
+	if quoted, err := strconv.QuotedPrefix(header); err == nil {
+		return strings.CutPrefix(header[len(quoted):], " b/")
+	}
+	rest, ok := strings.CutPrefix(header, "a/")
 	if !ok {
 		return "", false
 	}
@@ -111,9 +132,12 @@ func ParseDiffOutput(diffOutput string) (Hunks, error) {
 				currentHunk = nil
 				hunkLines = nil
 			}
-			if path, ok := diffGitHeaderPath(line); ok {
-				currentFile = path
+			path, ok := diffGitHeaderPath(line)
+			if !ok {
+				// Keeping the previous path would apply these hunks to that file.
+				return nil, fmt.Errorf("cannot read the file path in diff header %q", line)
 			}
+			currentFile = path
 			// Reset state for new file diff
 			currentIndexLine = ""
 			currentIsNewFile = false

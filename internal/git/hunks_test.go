@@ -22,7 +22,12 @@ func TestDiffGitHeaderPath(t *testing.T) {
 		{name: "path containing b/ segment", line: "diff --git a/x b/y.go b/x b/y.go", want: "x b/y.go", wantOK: true},
 		{name: "rename takes new path", line: "diff --git a/old.go b/new.go", want: "new.go", wantOK: true},
 		{name: "rename with spaces", line: "diff --git a/old name.go b/new name.go", want: "new name.go", wantOK: true},
-		{name: "quoted path is not parsed", line: `diff --git "a/caf\303\251" "b/caf\303\251"`, wantOK: false},
+		{name: "quoted non-ASCII path", line: `diff --git "a/caf\303\251" "b/caf\303\251"`, want: "café", wantOK: true},
+		{name: "quoted path with escapes", line: `diff --git "a/say \"hi\"\t\\.go" "b/say \"hi\"\t\\.go"`, want: "say \"hi\"\t\\.go", wantOK: true},
+		{name: "rename to quoted path", line: `diff --git a/cafe "b/caf\303\251"`, want: "café", wantOK: true},
+		{name: "rename from quoted path", line: `diff --git "a/caf\303\251" b/x b/cafe`, want: "x b/cafe", wantOK: true},
+		{name: "unterminated quote", line: `diff --git "a/x" "b/x`, wantOK: false},
+		{name: "header without prefixes", line: "diff --git file.go file.go", wantOK: false},
 		{name: "not a diff header", line: "--- a/file.go", wantOK: false},
 	}
 
@@ -59,6 +64,13 @@ index 3333333..4444444 100644
 	require.Len(t, hunks, 2)
 	require.Equal(t, "first.go", hunks[0].File)
 	require.Equal(t, "my dir/second file.go", hunks[1].File)
+}
+
+func TestParseDiffOutput_RejectsUnreadableHeader(t *testing.T) {
+	t.Parallel()
+
+	_, err := ParseDiffOutput("diff --git a/first.go b/first.go\n@@ -1 +1 @@\n-a\n+b\ndiff --git second.go second.go\n@@ -1 +1 @@\n-c\n+d")
+	require.ErrorContains(t, err, "second.go")
 }
 
 func TestParseDiffOutput_HeaderLookalikesInsideHunk(t *testing.T) {

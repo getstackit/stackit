@@ -165,7 +165,7 @@ func (r *runner) PreviewStagedHunks(ctx context.Context, opts StagingOptions) ([
 	if _, err := r.exec(ctx, add); err != nil {
 		return nil, err
 	}
-	diff := gitCommand("diff", "--cached")
+	diff := gitCommand(rawPatchArgs("--cached")...)
 	diff.env = env
 	diff.raw = true
 	raw, err := r.exec(ctx, diff)
@@ -176,7 +176,7 @@ func (r *runner) PreviewStagedHunks(ctx context.Context, opts StagingOptions) ([
 }
 
 func (r *runner) ParseStagedHunks(ctx context.Context) ([]Hunk, error) {
-	diffOutput, err := r.RunRaw(ctx, "diff", "--cached")
+	diffOutput, err := r.GetStagedDiff(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get staged diff: %w", err)
 	}

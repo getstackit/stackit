@@ -52,9 +52,9 @@ golangci-lint = "2.16.0"
 
 # Landing work on main, see "Landing Work" in AGENTS.md. All three from the same commit, and
 # not newer than what trib's watcher runs.
-"go:github.com/getstackit/trib/apps/trib" = "595350a025d2"
-"go:github.com/getstackit/trib/adapters/trib-forge-github" = "595350a025d2"
-"go:github.com/getstackit/trib/adapters/trib-stacks-stackit" = "595350a025d2"
+"go:github.com/getstackit/trib/apps/trib" = "32ceacc1011d"
+"go:github.com/getstackit/trib/adapters/trib-forge-github" = "32ceacc1011d"
+"go:github.com/getstackit/trib/adapters/trib-stacks-stackit" = "32ceacc1011d"
 
 # CLI utilities (recommended in AGENTS.md)
 "aqua:BurntSushi/ripgrep" = "latest" # Fast text search (rg)

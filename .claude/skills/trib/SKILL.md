@@ -12,7 +12,8 @@ says what to do next, so follow that where it differs from this. `trib help` has
 ## Landing work
 
 1. Work on a branch, not on main. Once you know what the work is, `trib start "what it is"`
-   shows people that it has begun. It is optional, and touches none of your files. Push your
+   shows people that it has begun. It is optional, and touches none of your files. With
+   `announce: true` in `trib.yaml`, your first `trib commit` does that. Push your
    commits as you go, so that they can see it move.
 2. Stage the files that belong to the change.
    `trib commit -wait 90s -m "what it does"` runs the project's checks on what is staged, and
@@ -50,7 +51,8 @@ merge once that has landed. `trib conflicts` looks again.
 If someone should look at the work first, open a pull request before `trib land`. trib then
 holds the work until a person approves it, and lands it after that, so say that it waits
 for them and stop. If trib says that the work needs an approval, open one too. Never
-approve work yourself, and don't close a pull request to get around it.
+approve work yourself or write `/trib land` on a pull request, and don't close one to get
+around it.
 
 If a person asks you to prioritize a change, or to get it in before the others, run
 `trib prioritize -by "their name" -why "their reason"` on its branch, or add the branch's name at
@@ -77,8 +79,9 @@ create and restack branches. Keep each change independently shippable.
 When `trib status` lists `progressive-stacks` for the worker, submit each ready
 branch with `trib land`, starting with the parent. Start the next
 branch as soon as submission succeeds. Submit it when ready, even if its
-parent is still checking. The queue lands them in order. Submitting only
-the tip can land unsubmitted ancestors with it. Without `progressive-stacks`,
+parent is still checking. The queue lands them in order. If `trib land` stops because
+a branch below isn't handed over, submit that one first. Add `-with-below` only if
+all of it is ready to land. Without `progressive-stacks`,
 keep developing but wait for the parent to land before submitting a child
 for a separate release.
 

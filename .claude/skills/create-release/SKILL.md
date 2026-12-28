@@ -1,7 +1,7 @@
 ---
 name: create-release
-description: Draft and publish a new GitHub release for stackit. Compares main against the latest release tag, generates release notes in the established format (Highlights, Features, Fixes, Performance, Refactors, Docs, Chore), pushes the tag (triggers goreleaser to build assets), then overwrites the release body with the curated notes. Keywords release, tag, changelog, ship.
-allowed-tools: Bash(bash:*), Bash(git:*), Bash(gh:*), Bash(mktemp:*), Bash(cat:*), Read, Write, AskUserQuestion
+description: Draft and publish a new GitHub release for stackit. Compares main against the latest release tag, generates release notes in the established format (Highlights, Features, Fixes, Performance, Refactors, Docs, Chore), then promotes main with trib, which tags the version, and waits for goreleaser to build the assets, and overwrites the release body with the curated notes. Keywords release, tag, changelog, ship.
+allowed-tools: Bash(bash:*), Bash(trib:*), Bash(git:*), Bash(gh:*), Bash(mktemp:*), Bash(cat:*), Read, Write, AskUserQuestion
 ---
 
 # /create-release
@@ -10,14 +10,14 @@ Cut a new GitHub release for stackit by comparing `main` against the latest rele
 
 ## Mental Model
 
-The repo is wired so that **pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yml`**, which runs goreleaser to build cross-platform binaries, publish the Homebrew tap, and create the GitHub release with an auto-generated body. Our job in this skill is to:
+A release is a promotion: `trib.yaml` has a stage `published`, and **promoting a commit there with a version makes trib push that tag**. The tag triggers `.github/workflows/release.yml`, which runs goreleaser to build cross-platform binaries, publish the Homebrew tap, and create the GitHub release with an auto-generated body. Our job in this skill is to:
 
 1. Determine the next version.
 2. Draft a curated release body in the project's established format.
-3. Tag and push so goreleaser can do its thing.
-4. Once goreleaser has created the release, overwrite the body with the curated notes.
+3. Promote `main` with that version. trib only takes a commit that passed its checks, tags it, and waits for goreleaser.
+4. Once the release is there, overwrite its body with the curated notes. trib doesn't keep them.
 
-Do **not** create the GitHub release yourself with `gh release create` — goreleaser owns release creation. We only *edit* the body after the fact.
+Do **not** create the GitHub release yourself with `gh release create` — goreleaser owns release creation. We only *edit* the body after the fact. Do **not** push the tag yourself either: trib would then refuse a release of another commit under that name, and no check would have looked at yours.
 
 ## Scripts
 
@@ -30,8 +30,7 @@ The deterministic steps live in `.claude/skills/create-release/scripts/`. Use th
 | `gather-changelog.sh <tag>` | Build stackit from source and print the stack-aware changelog since `<tag>` as JSON (`{commits: [...]}`) — collapses consolidated stacks into one entry listing their constituent PRs |
 | `gather-commits.sh <tag>` | Direct-push backstop: list commits since `<tag>` to spot pushes that bypassed PR review |
 | `bump-version.sh <current> <patch\|minor\|major>` | Compute next semver tag |
-| `tag-and-push.sh <tag>` | Create annotated tag + push to origin |
-| `wait-for-release.sh <tag> [timeout]` | Poll until goreleaser materializes the release (default 1200s; goreleaser typically takes 9-11 minutes) |
+| `promote-release.sh <tag> <last-tag>` | Promote HEAD to `published` with that version and wait for the release (typically 10-13 minutes) |
 | `apply-notes.sh <tag> <file>` | Overwrite release body with notes file, print URL |
 | `append-github-footer.sh <new> <prev> <file>` | Append GitHub's auto-generated "What's Changed" footer |
 
@@ -176,26 +175,25 @@ bash .claude/skills/create-release/scripts/append-github-footer.sh "$NEXT_TAG" "
 
 Default: include the footer. Skip only if the user explicitly asks for a minimal body.
 
-### Step 8: Final Confirmation Before Tagging
+### Step 8: Final Confirmation Before Releasing
 
 Read the notes file back and show the user both `$NEXT_TAG` and the full notes. Use `AskUserQuestion`:
 
-- Approve and tag — proceeds to Step 9.
+- Approve and release — proceeds to Step 9.
 - Edit notes — rewrite the file with the user's corrections, then re-confirm.
 - Change version — loop back to Step 6.
-- Cancel — stop without tagging.
+- Cancel — stop without releasing.
 
-Do **not** push the tag without explicit approval at this step.
+Do **not** promote without explicit approval at this step.
 
-### Step 9: Tag, Wait, Apply Notes
+### Step 9: Promote, Apply Notes
 
 ```bash
-bash .claude/skills/create-release/scripts/tag-and-push.sh "$NEXT_TAG"
-bash .claude/skills/create-release/scripts/wait-for-release.sh "$NEXT_TAG"
+bash .claude/skills/create-release/scripts/promote-release.sh "$NEXT_TAG" "$LAST_TAG"
 bash .claude/skills/create-release/scripts/apply-notes.sh "$NEXT_TAG" "$NOTES_FILE"
 ```
 
-`apply-notes.sh` prints the release URL on success.
+`apply-notes.sh` prints the release URL on success. If the wait for the promotion ends first, it goes on: `trib status` and `trib releases published` say how it stands. Apply the notes once the release is there. If trib refuses, it says why, such as checks on `main` that haven't passed yet. This needs a clone that may push `refs/trib/*`, so not a cloud session.
 
 ### Step 10: Report
 
@@ -210,7 +208,7 @@ Print to the user:
 Per `.claude/rules/stackit-workflow.md`:
 
 - Run one command per Bash call — don't chain with `&&`.
-- Pass release notes via a file path, never inline with `-m`/`--notes`.
+- Pass release notes via a file path, never inline.
 - Don't append `2>&1`.
 
 Calling the scripts (rather than inlining `gh`/`git` commands) keeps the command shape `bash .claude/skills/create-release/scripts/<name>.sh ...` across every invocation, so a single permission rule covers all of them.
@@ -221,9 +219,7 @@ Calling the scripts (rather than inlining `gh`/`git` commands) keeps the command
 |---------|-----|
 | Tagging from a non-main branch | `preflight.sh` aborts |
 | Tagging with a dirty tree | `preflight.sh` aborts |
-| Using `gh release create` directly | Goreleaser owns release creation; we only `edit` after |
-| Forgetting to push the tag | `tag-and-push.sh` does both atomically |
-| Overwriting goreleaser's release body before it's created | `wait-for-release.sh` polls until ready |
+| Using `gh release create` or pushing the tag directly | trib tags and goreleaser creates the release |
 | Patch bump when adding a user-visible feature | Re-check Step 6 — feat-level changes warrant a minor bump |
 | Emitting a stack-merge's own `prNumber` (the "Merging N PRs" rollup) | Emit its `stackPRs` children instead; never the consolidation number |
 | Skipping version confirmation | Step 6 requires `AskUserQuestion` every time |
@@ -231,6 +227,6 @@ Calling the scripts (rather than inlining `gh`/`git` commands) keeps the command
 ## Notes
 
 - Pre-1.0: minor bumps can carry breaking changes. Confirm with the user before assuming major.
-- The release workflow is `.github/workflows/release.yml`. If it fails (lint, build, or goreleaser step), the tag still exists — the user must either fix forward (next patch) or delete the tag and re-push.
+- The release workflow is `.github/workflows/release.yml`. If it fails (lint, build, or goreleaser step), the tag still exists — promoting the same commit and version again uses that tag, but starts no new workflow run. Re-run the failed one on GitHub first, or fix forward with the next patch.
 - `gh release edit` overwrites the body, not the title or assets. Goreleaser owns those.
 - `gather-changelog.sh` runs `stackit log --json`, whose shape (`commits[]` with `sha`, `message`, `kind`, `prNumber`, `stackSize`, `stackPRs`, `stackPRTitles`, `stackScope`) is a stability contract this skill depends on. Treat field changes in that command as breaking for the release flow.

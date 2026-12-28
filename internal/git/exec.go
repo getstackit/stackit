@@ -16,12 +16,24 @@ import (
 	"github.com/getstackit/stackit/internal/term"
 )
 
-// parsedOutputConfig overrides user config that injects extra text into output
-// stackit parses. With log.showSignature=true, `git log` prints signature
-// verification lines ahead of each record, so a -z parser reads them into the
-// SHA field. The streaming and interactive paths show output to the user and
-// keep the user's config.
-var parsedOutputConfig = []string{"-c", "log.showSignature=false"}
+// parsedOutputConfig overrides user config that changes the shape of output
+// stackit parses. The streaming and interactive paths show output to the user
+// and keep the user's config.
+var parsedOutputConfig = []string{
+	// `git log` would print signature verification lines ahead of each record,
+	// so a -z parser would read them into the SHA field.
+	"-c", "log.showSignature=false",
+	// Diffs are split into hunks and re-applied as patches, which needs plain
+	// text and the default "a/" and "b/" path prefixes.
+	"-c", "color.ui=false",
+	"-c", "color.diff=false",
+	"-c", "diff.noprefix=false",
+	"-c", "diff.mnemonicPrefix=false",
+	"-c", "diff.srcPrefix=a/",
+	"-c", "diff.dstPrefix=b/",
+	// Print non-ASCII paths as they are instead of quoted and octal-escaped.
+	"-c", "core.quotePath=false",
+}
 
 // untranslatedMessagesEnv pins git's messages to the untranslated English
 // text. Stackit recognizes several failures by their stderr (a rejected push,

@@ -44,7 +44,7 @@ const (
 // ShowDiff diffs the trees at rr.Base and rr.Head (two-endpoint form, not
 // the merge-base "..." form).
 func (r *runner) ShowDiff(ctx context.Context, rr RevRange, format DiffFormat) (string, error) {
-	args := []string{"-c", "color.ui=always", "--no-pager", gitCmdDiff, "--no-ext-diff"}
+	args := []string{"--no-pager", gitCmdDiff, "--color=always", "--no-ext-diff"}
 	if format == DiffFormatStat {
 		args = append(args, "--stat")
 	}
@@ -54,7 +54,7 @@ func (r *runner) ShowDiff(ctx context.Context, rr RevRange, format DiffFormat) (
 
 func (r *runner) ShowCommits(ctx context.Context, rr RevRange, format CommitLogFormat) (string, error) {
 	base, head := rr.Base, rr.Head
-	args := []string{"-c", "color.ui=always", "--no-pager", "log"}
+	args := []string{"--no-pager", "log", "--color=always"}
 	switch format {
 	case CommitLogStat:
 		args = append(args, "--stat")
@@ -74,8 +74,15 @@ func (r *runner) ShowCommits(ctx context.Context, rr RevRange, format CommitLogF
 	return r.Run(ctx, args...)
 }
 
+// rawPatchArgs builds a `git diff` whose patch can be parsed and re-applied:
+// external diff drivers and textconv filters replace the patch with output meant
+// for reading. Config that affects patches is overridden by parsedOutputConfig.
+func rawPatchArgs(args ...string) []string {
+	return append([]string{gitCmdDiff, "--no-ext-diff", "--no-textconv"}, args...)
+}
+
 func (r *runner) GetStagedDiff(ctx context.Context, files ...string) (string, error) {
-	args := []string{gitCmdDiff, "--cached"}
+	args := rawPatchArgs("--cached")
 	if len(files) > 0 {
 		args = append(args, "--")
 		args = append(args, files...)
@@ -84,7 +91,7 @@ func (r *runner) GetStagedDiff(ctx context.Context, files ...string) (string, er
 }
 
 func (r *runner) GetUnstagedDiff(ctx context.Context, files ...string) (string, error) {
-	args := []string{gitCmdDiff}
+	args := rawPatchArgs()
 	if len(files) > 0 {
 		args = append(args, "--")
 		args = append(args, files...)
@@ -100,7 +107,7 @@ func (r *runner) GetUnstagedDiff(ctx context.Context, files ...string) (string, 
 // `git apply`, so callers that reapply the captured diff to the working tree
 // (e.g. absorb's stash fallback) must use this instead of GetUnstagedDiff.
 func (r *runner) GetUnstagedDiffBinary(ctx context.Context, files ...string) (string, error) {
-	args := []string{gitCmdDiff, "--binary"}
+	args := rawPatchArgs("--binary")
 	if len(files) > 0 {
 		args = append(args, "--")
 		args = append(args, files...)
@@ -112,7 +119,7 @@ func (r *runner) GetUnstagedDiffBinary(ctx context.Context, files ...string) (st
 // Unlike ShowDiff, this returns uncolored output suitable for parsing.
 func (r *runner) GetDiffBetween(ctx context.Context, rr RevRange, files ...string) (string, error) {
 	base, head := rr.Base, rr.Head
-	args := []string{gitCmdDiff, base, head}
+	args := rawPatchArgs(base, head)
 	if len(files) > 0 {
 		args = append(args, "--")
 		args = append(args, files...)

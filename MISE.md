@@ -26,7 +26,7 @@ Install Python 3.10+, [VHS 2](https://github.com/charmbracelet/vhs) and ffmpeg f
 the full check. On Homebrew run `brew install vhs ffmpeg`. Use DejaVu Sans Mono
 when refreshing posters for consistent typography. On Ubuntu, install
 `ffmpeg` and `fonts-dejavu-core` with apt, then run
-`go install charm.land/vhs/v2@v2.0.0`. The Tests workflow uses the same
+`go install charm.land/vhs/v2@v2.0.1`. The Tests workflow uses the same
 dependencies in its terminal demo job.
 
 `mise run check` includes `mise run check:vhs`. It builds the current CLI,

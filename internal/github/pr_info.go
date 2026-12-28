@@ -9,8 +9,7 @@ import (
 
 	"github.com/getstackit/stackit/internal/workpool"
 
-	"github.com/google/go-github/v93/github"
-	"golang.org/x/oauth2"
+	"github.com/google/go-github/v94/github"
 
 	"github.com/getstackit/stackit/internal/git"
 )
@@ -66,7 +65,7 @@ func syncPrInfo(ctx context.Context, runner GitCommandRunner, branchNames []stri
 		return nil
 	}
 
-	client, err := createGitHubClient(ctx, remoteRepo.Host, token)
+	client, err := createGitHubClient(remoteRepo.Host, token)
 	if err != nil {
 		return nil //nolint:nilerr // Preserve best-effort PR sync behavior.
 	}
@@ -84,13 +83,8 @@ func syncPrInfo(ctx context.Context, runner GitCommandRunner, branchNames []stri
 
 // createGitHubClient creates a GitHub client configured for the given hostname
 // Supports both github.com and GitHub Enterprise instances
-func createGitHubClient(ctx context.Context, hostname, token string) (*github.Client, error) {
-	ts := oauth2.StaticTokenSource(
-		&oauth2.Token{AccessToken: token},
-	)
-	tc := oauth2.NewClient(ctx, ts)
-
-	opts := []github.ClientOptionsFunc{github.WithHTTPClient(tc)}
+func createGitHubClient(hostname, token string) (*github.Client, error) {
+	opts := []github.ClientOptionsFunc{github.WithAuthToken(token)}
 
 	// Configure for GitHub Enterprise if not github.com
 	if hostname != DefaultHost {

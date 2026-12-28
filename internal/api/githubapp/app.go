@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/bradleyfalzon/ghinstallation/v2"
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 )
 
 // appHTTPTimeout is the client-level ceiling for GitHub App HTTP calls
@@ -51,7 +51,7 @@ func NewTokenProvider(appID int64, privateKeyPEM []byte) (*TokenProvider, error)
 	if err != nil {
 		return nil, fmt.Errorf("github app transport: %w", err)
 	}
-	resolveClient, err := github.NewClient(github.WithHTTPClient(&http.Client{Transport: apps, Timeout: appHTTPTimeout}))
+	resolveClient, err := github.NewClient(github.WithTransport(apps), github.WithTimeout(appHTTPTimeout))
 	if err != nil {
 		return nil, fmt.Errorf("github app client: %w", err)
 	}

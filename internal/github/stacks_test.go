@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -33,7 +33,7 @@ func TestCreateStack(t *testing.T) {
 	defer server.Close()
 
 	baseURL := server.URL + "/"
-	client, err := github.NewClient(github.WithHTTPClient(server.Client()), github.WithURLs(&baseURL, &baseURL))
+	client, err := github.NewClient(github.WithTransport(server.Client().Transport), github.WithURLs(&baseURL, &baseURL))
 	require.NoError(t, err)
 	stackClient := &StackitGitHubClient{client: client, repo: Repo{Owner: "acme", Name: "widget"}}
 
@@ -83,7 +83,7 @@ func TestEnsureStackExtendsExistingStack(t *testing.T) {
 	defer server.Close()
 
 	baseURL := server.URL + "/"
-	client, err := github.NewClient(github.WithHTTPClient(server.Client()), github.WithURLs(&baseURL, &baseURL))
+	client, err := github.NewClient(github.WithTransport(server.Client().Transport), github.WithURLs(&baseURL, &baseURL))
 	require.NoError(t, err)
 	stackClient := &StackitGitHubClient{client: client, repo: Repo{Owner: "acme", Name: "widget"}}
 
@@ -105,7 +105,7 @@ func TestEnsureStackSkipsMatchingExistingStack(t *testing.T) {
 	defer server.Close()
 
 	baseURL := server.URL + "/"
-	client, err := github.NewClient(github.WithHTTPClient(server.Client()), github.WithURLs(&baseURL, &baseURL))
+	client, err := github.NewClient(github.WithTransport(server.Client().Transport), github.WithURLs(&baseURL, &baseURL))
 	require.NoError(t, err)
 	stackClient := &StackitGitHubClient{client: client, repo: Repo{Owner: "acme", Name: "widget"}}
 
@@ -145,7 +145,7 @@ func TestEnsureStackRebuildsDivergedStack(t *testing.T) {
 	defer server.Close()
 
 	baseURL := server.URL + "/"
-	client, err := github.NewClient(github.WithHTTPClient(server.Client()), github.WithURLs(&baseURL, &baseURL))
+	client, err := github.NewClient(github.WithTransport(server.Client().Transport), github.WithURLs(&baseURL, &baseURL))
 	require.NoError(t, err)
 	stackClient := &StackitGitHubClient{client: client, repo: Repo{Owner: "acme", Name: "widget"}}
 
@@ -178,7 +178,7 @@ func TestEnsureStackRefusesRebuildWhenMergedPRsRemain(t *testing.T) {
 	defer server.Close()
 
 	baseURL := server.URL + "/"
-	client, err := github.NewClient(github.WithHTTPClient(server.Client()), github.WithURLs(&baseURL, &baseURL))
+	client, err := github.NewClient(github.WithTransport(server.Client().Transport), github.WithURLs(&baseURL, &baseURL))
 	require.NoError(t, err)
 	stackClient := &StackitGitHubClient{client: client, repo: Repo{Owner: "acme", Name: "widget"}}
 
@@ -268,7 +268,7 @@ func (s *stackAPIStub) client(t *testing.T) *StackitGitHubClient {
 	t.Cleanup(server.Close)
 
 	baseURL := server.URL + "/"
-	client, err := github.NewClient(github.WithHTTPClient(server.Client()), github.WithURLs(&baseURL, &baseURL))
+	client, err := github.NewClient(github.WithTransport(server.Client().Transport), github.WithURLs(&baseURL, &baseURL))
 	require.NoError(t, err)
 	return &StackitGitHubClient{client: client, repo: Repo{Owner: "acme", Name: "widget"}}
 }

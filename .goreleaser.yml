@@ -1,5 +1,10 @@
 version: 2
 
+# trib moves this tag along with main, and it is no version.
+git:
+  ignore_tags:
+    - confidence/fast # each by its name, since a pattern is ignored for tags on HEAD
+
 before:
   hooks:
     - go mod tidy

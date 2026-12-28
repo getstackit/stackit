@@ -16,8 +16,8 @@ The fast, Git, and integration tiers together cover the full suite. Unit is a su
 
 ## Race detection
 
-Pull requests run the concurrency-sensitive packages under the race detector
-in a separate job. Reproduce it locally from the repository root with
+trib runs the concurrency-sensitive packages under the race detector before
+work lands. Reproduce it locally from the repository root with
 `go test -race $(bash scripts/go-test-packages.sh race)`. Keep this list in
 the selector script when introducing new worker pools or parallel callbacks.
 Pushes to `main` still run the entire suite with `-race`. Use

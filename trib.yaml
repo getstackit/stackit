@@ -1,7 +1,7 @@
 # What trib checks before work lands on main. See AGENTS.md, "Landing work".
 #
-# GitHub Actions still runs on every push to main and on pull requests. It is what checks the
-# whole suite with -race and replays the terminal demos, so those aren't here.
+# On a pull request GitHub Actions only replays the terminal demos, builds the docs and looks at
+# locks and the order of a stack. After landing it also runs the whole suite with -race.
 
 # These only change documents that no check here reads.
 ignore: ["*.md", docs, .claude, .github]

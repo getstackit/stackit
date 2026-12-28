@@ -10,7 +10,7 @@ import (
 
 	"github.com/getstackit/stackit/internal/workpool"
 
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 
 	"github.com/getstackit/stackit/internal/git"
 	githubpkg "github.com/getstackit/stackit/internal/github"

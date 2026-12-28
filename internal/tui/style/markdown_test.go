@@ -19,6 +19,9 @@ func TestRenderMarkdown(t *testing.T) {
 		{"![logo](image.png) &amp; ~~old~~", "logo & old"},
 		{"| Job | Result |\n| --- | --- |\n| Build | OK |", "Job │ Result\nBuild │ OK"},
 		{"~~~go\nif a < b {\n  **literal**\n}\n~~~", "    if a < b {\n      **literal**\n    }"},
+		{"[query](https://example.com/?a=1&amp;b=2)", "query (https://example.com/?a=1&b=2)"},
+		{"\x60one\ntwo\x60 and \\&amp;", "one two and &amp;"},
+		{"- [x] done\n\n  detail\n- plain", "• [x] done\n  \n  detail\n• plain"},
 		{"\x60a &amp; b\x60 and \\*literal\\*", "a &amp; b and *literal*"},
 	} {
 		require.Equal(t, tc.want, ansi.Strip(RenderMarkdown(tc.input)), tc.input)

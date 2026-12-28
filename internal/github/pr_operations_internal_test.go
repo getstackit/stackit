@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -162,7 +162,7 @@ func TestEnableAutoMergePreservesExistingRequest(t *testing.T) {
 	defer server.Close()
 
 	baseURL := server.URL + "/"
-	client, err := github.NewClient(github.WithHTTPClient(server.Client()), github.WithURLs(&baseURL, &baseURL))
+	client, err := github.NewClient(github.WithTransport(server.Client().Transport), github.WithURLs(&baseURL, &baseURL))
 	require.NoError(t, err)
 	c := &StackitGitHubClient{client: client, repo: Repo{Owner: "acme", Name: "widget"}}
 	require.NoError(t, c.EnableAutoMerge(t.Context(), 42, MergeMethodSquash))

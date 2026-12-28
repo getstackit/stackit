@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 
 	"github.com/getstackit/stackit/internal/git"
 )
@@ -34,7 +34,7 @@ func NewGitHubClient(ctx context.Context, runner GitCommandRunner) (*StackitGitH
 		return nil, fmt.Errorf("failed to get GitHub token: %w", err)
 	}
 
-	client, err := createGitHubClient(ctx, repo.Host, token)
+	client, err := createGitHubClient(repo.Host, token)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create GitHub client: %w", err)
 	}

@@ -1,1 +1,1 @@
-[{"n":393,"time":"2026-12-28T23:45:13.589Z","kind":"pull-closed","branch":"claude/project-thread-ypp8la","title":"ci: leave the checks before landing to trib","id":"2126","url":"https://github.com/getstackit/stackit/pull/2126","changes":{"queue/main":[{"at":["pulls","open","claude/project-thread-ypp8la"],"gone":true}]}}]
+[{"n":394,"time":"2026-12-28T23:45:36.027Z","kind":"work-pushed","branch":"claude/project-thread-ypp8la","commit":"7947f73a8f6012ff9c8292f89b8305d4ddbff1ac","title":"feat: release by promoting a commit with trib","by":"Claude"}]

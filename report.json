@@ -1,1 +1,1 @@
-[{"n":291,"time":"2026-12-28T22:17:48.874Z","kind":"noted","changes":{"queue/main":[{"at":["interrupted","memory","215dfaa0fabee9209b85c4ca4513f60e"],"to":750735360},{"at":["interrupted","on","215dfaa0fabee9209b85c4ca4513f60e"],"to":"linux/amd64"},{"at":["interrupted","passed","215dfaa0fabee9209b85c4ca4513f60e"],"to":261145742526}]}}]
+[{"n":292,"time":"2026-12-28T22:21:42.191Z","kind":"work-pushed","branch":"claude/project-thread-ypp8la","commit":"cc820f0b8db451ab04e470b1403153e495b637ad","title":"ci: leave the checks before landing to trib","by":"Claude"}]

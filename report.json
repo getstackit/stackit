@@ -1,1 +1,1 @@
-[{"n":663,"time":"2026-12-29T01:07:51.203Z","kind":"noted","changes":{"queue/main":[{"at":["stacks","on","fix/stack-order-template-wait"],"gone":true}]}}]
+[{"n":664,"time":"2026-12-29T01:08:03.414Z","kind":"pull-closed","branch":"fix/stack-order-template-wait","title":"fix: let the installed stack-order check wait for drain's metadata","id":"2131","url":"https://github.com/getstackit/stackit/pull/2131","changes":{"queue/main":[{"at":["pulls","open","fix/stack-order-template-wait"],"gone":true}]}}]

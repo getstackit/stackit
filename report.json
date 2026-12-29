@@ -1,1 +1,1 @@
-[{"n":912,"time":"2026-12-29T19:44:38.603Z","kind":"noted","writers":{"disproved/published":{"id":"ba0c5fd27732","began":"2026-12-29T19:44:27.616433819Z"}}}]
+[{"n":913,"time":"2026-12-29T21:46:29.451Z","kind":"work-handed-over","branch":"ci/trib-knows-builds","commit":"366fa9e33cb89604828fca34e1981750d450eff3","title":"ci: use a trib that can run checks on GitHub Actions","by":"Claude","actor":"Claude","agent":{"name":"claude-code","session":"cse_01Vu786Qr7AbDuwPWDH7YFsA"},"id":"192ff27554a862bf7039a8ff3b46336893abd03a","landing":"192ff27554a862bf7039a8ff3b46336893abd03a"}]

@@ -32,15 +32,6 @@ type traceLogger interface {
 // DefaultCommandTimeout is the default timeout for git commands
 const DefaultCommandTimeout = 5 * time.Minute
 
-// CommandWaitDelay bounds how long we wait for a killed git/gh subprocess to
-// release its stdio pipes before force-closing them. Without it, a `git fetch`
-// can spawn an `ssh` grandchild that inherits the captured stdout/stderr pipe;
-// when the context deadline kills git, ssh keeps the pipe open and cmd.Run()
-// blocks indefinitely — the command times out but never returns, which is the
-// hang-until-reboot behind issue #1330. Setting WaitDelay makes Go force-close
-// the pipes shortly after the kill so Run() always returns.
-const CommandWaitDelay = 10 * time.Second
-
 // ErrStaleRemoteInfo indicates that a push failed because the remote has changed
 var ErrStaleRemoteInfo = errors.New("stale info")
 

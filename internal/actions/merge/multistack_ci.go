@@ -9,6 +9,7 @@ import (
 
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/output"
+	"github.com/getstackit/stackit/internal/subprocess"
 )
 
 // LocalCIValidator runs local CI validation on merged code
@@ -60,8 +61,8 @@ func (v *LocalCIValidator) Validate(ctx context.Context, workdir engine.Worktree
 	cmd := exec.CommandContext(ctx, "sh", "-c", v.Command)
 	cmd.Dir = workdir.String()
 
-	cmdOutput, err := cmd.CombinedOutput()
-	if ctx.Err() == context.DeadlineExceeded {
+	cmdOutput, err := subprocess.CombinedOutput(cmd)
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return fmt.Errorf("CI validation timed out after %v", v.Timeout)
 	}
 	if err != nil {

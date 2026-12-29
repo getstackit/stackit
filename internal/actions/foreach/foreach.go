@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/getstackit/stackit/internal/subprocess"
 	"github.com/getstackit/stackit/internal/workpool"
 
 	"github.com/getstackit/stackit/internal/actions/worktree"
@@ -251,7 +252,7 @@ func foreachSequential(ctx context.Context, deps Deps, opts Options, branches en
 		cmd.Env = os.Environ()
 		cmd.Env = append(cmd.Env, "STACKIT_BRANCH="+branchName)
 
-		err := cmd.Run()
+		err := subprocess.Run(cmd)
 		outputStr := output.String()
 
 		if err != nil {
@@ -547,7 +548,7 @@ func executeCommandOnBranch(ctx, hookCtx context.Context, deps Deps, branch engi
 	cmd.Env = os.Environ()
 	cmd.Env = append(cmd.Env, "STACKIT_BRANCH="+branch.Name())
 
-	if err := cmd.Run(); err != nil {
+	if err := subprocess.Run(cmd); err != nil {
 		res.exitCode = exitCodeFromError(err)
 		res.err = err
 	}

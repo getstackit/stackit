@@ -93,6 +93,14 @@ func (h *submission) complete(e CompletionEvent) {
 	h.notify(e)
 }
 
+// resultSnapshot copies the branch results so callers can read them while
+// warnings are still being recorded.
+func (h *submission) resultSnapshot() []BranchResult {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]BranchResult(nil), h.result.Branches...)
+}
+
 // Only the worker that performed the PR write can finalize a branch.
 // Footer progress can never turn a skipped branch into a submitted one.
 func (h *submission) finishBranch(name string, number *git.PRNumber, url string, err error) {

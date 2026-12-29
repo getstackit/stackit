@@ -1385,28 +1385,55 @@ func TestSubmitMergeWhenReady(t *testing.T) {
 	run := func() (submit.Result, error) {
 		return submit.Run(s.Context.Context, deps, opts, nil)
 	}
+	branchResult := func(result submit.Result, name string) submit.BranchResult {
+		t.Helper()
+		for _, b := range result.Branches {
+			if b.Branch == name {
+				return b
+			}
+		}
+		require.Failf(t, "branch missing from result", "%s", name)
+		return submit.BranchResult{}
+	}
 
 	_, err = run()
 	require.NoError(t, err)
 	require.Empty(t, mock.AutoMergeRequests)
 
+	// An unexpected refusal fails the submit, after the PR writes landed.
 	opts.DryRun = false
-	mock.AutoMergeError = github.ErrAutoMergeNotEnabled
+	mock.AutoMergeError = errors.New("boom")
 	result, err := run()
-	require.ErrorIs(t, err, github.ErrAutoMergeNotEnabled)
-	require.ErrorContains(t, err, "PR #1")
-	require.ErrorContains(t, err, "PR #2")
+	require.ErrorContains(t, err, "boom")
 	require.Equal(t, submit.OutcomeFailed, result.Outcome)
 	require.Len(t, result.Submitted(), 2)
-	require.ElementsMatch(t, []git.PRNumber{1, 2}, mock.AutoMergeRequests)
+	basePR := branchResult(result, "base").PR
+	require.NotNil(t, basePR)
+	require.ErrorContains(t, err, fmt.Sprintf("PR #%d", *basePR))
+	// Only the PR that targets trunk gets auto-merge: GitHub would merge the
+	// stacked PR into its parent branch.
+	require.Equal(t, []git.PRNumber{*basePR}, mock.AutoMergeRequests)
+	require.Len(t, branchResult(result, "api").Warnings, 1)
+	require.Contains(t, branchResult(result, "api").Warnings[0], "targets base, not main")
 
-	// The PR writes landed, so the retry has no branch changes to submit.
+	// Refusals with nothing to repair are warnings, and the submit succeeds.
+	for _, refusal := range []error{github.ErrAutoMergeNotEnabled, github.ErrPRCleanStatus, github.ErrAutoMergeUnsupportedForStack} {
+		mock.AutoMergeRequests = nil
+		mock.AutoMergeError = fmt.Errorf("wrapped: %w", refusal)
+		result, err = run()
+		require.NoError(t, err, refusal)
+		require.Equal(t, submit.OutcomeComplete, result.Outcome)
+		require.Equal(t, []git.PRNumber{*basePR}, mock.AutoMergeRequests)
+		require.Len(t, branchResult(result, "base").Warnings, 1)
+		require.Contains(t, branchResult(result, "base").Warnings[0], "auto-merge not enabled")
+	}
+
 	mock.AutoMergeRequests = nil
 	mock.AutoMergeError = nil
 	_, err = run()
 	require.NoError(t, err)
 	require.Len(t, mock.CreatedPRs, 2)
-	require.ElementsMatch(t, []git.PRNumber{1, 2}, mock.AutoMergeRequests)
+	require.Equal(t, []git.PRNumber{*basePR}, mock.AutoMergeRequests)
 
 	mock.AutoMergeRequests = nil
 	opts.MergeWhenReady = false

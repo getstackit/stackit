@@ -1,1 +1,1 @@
-[{"n":831,"time":"2026-12-29T14:48:00.764Z","kind":"noted","changes":{"queue/main":[{"at":["pulls","error"],"to":"trib-forge-github: stream error: stream ID 3; CANCEL; received from peer"}]}}]
+[{"n":832,"time":"2026-12-29T14:49:05.735Z","kind":"noted","changes":{"queue/main":[{"at":["pulls","error"],"gone":true}]}}]

@@ -1442,3 +1442,32 @@ func TestSubmitMergeWhenReady(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, mock.AutoMergeRequests)
 }
+
+func TestSubmitRefusesHeadsThatMovedAfterVerification(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).
+		WithStack(map[string]string{"base": "main", "api": "base"})
+	_, err := s.Scene.Repo.CreateBareRemote("origin")
+	require.NoError(t, err)
+
+	mock := testhelpers.NewMockGitHubServerConfig()
+	rawClient, owner, repo := testhelpers.NewMockGitHubClient(t, mock)
+	s.Context.GitHubClient = testhelpers.NewMockGitHubClientInterface(rawClient, owner, repo, mock)
+	deps := submit.DepsFrom(s.Context)
+	opts := submit.Options{NoEdit: true, StackRange: engine.StackRangeFull()}
+	_, err = submit.Run(s.Context.Context, deps, opts, nil)
+	require.NoError(t, err)
+	require.Len(t, mock.CreatedPRs, 2)
+
+	// A drain verified a tip for api that the remote no longer has: the
+	// submit must stop before pushing or retargeting anything.
+	before, err := s.Scene.Repo.RunGitCommandAndGetOutput("rev-parse", "refs/remotes/origin/api")
+	require.NoError(t, err)
+	opts.UpdateOnly, opts.Always = true, true
+	opts.VerifiedHeads = engine.RevisionMap{"api": "0000000000000000000000000000000000000001"}
+	_, err = submit.Run(s.Context.Context, deps, opts, nil)
+	require.ErrorContains(t, err, "branch api changed after verifying the remote restack")
+	after, err := s.Scene.Repo.RunGitCommandAndGetOutput("rev-parse", "refs/remotes/origin/api")
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}

@@ -1,1 +1,1 @@
-[{"n":828,"time":"2026-12-29T09:54:33.652Z","kind":"noted","writers":{"queue/main":{"id":"9b762c3ccbe0","began":"2026-12-29T09:54:28.961343653Z"}}}]
+[{"n":829,"time":"2026-12-29T11:15:38.353Z","kind":"work-pushed","branch":"claude/great-noether-jnxxpl","commit":"a035e195df30f4f605b4f52f8806373454e68cfd","title":"fix: stop commands at their timeout when a child outlives them","by":"Claude"}]

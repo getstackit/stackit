@@ -76,10 +76,6 @@ checks:
   # Downloads the latest release and compares it with the commit that was promoted.
   release: bash scripts/check-release.sh
 
-# Versions of trib that don't know this run those checks on the workers. Take it out once mise.toml
-# and trib's watcher have one that does.
-optional: [checks.builds]
-
 stages:
   - name: fast
     checks: [format, lint, test-fast, test-git, test-integration, store, race, web, build]

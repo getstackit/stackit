@@ -1,1 +1,1 @@
-[{"n":910,"time":"2026-12-29T19:44:33.265Z","kind":"noted","writers":{"queue/main":{"id":"ba0c5fd27732","began":"2026-12-29T19:44:27.616433819Z"}}}]
+[{"n":911,"time":"2026-12-29T19:44:37.032Z","kind":"settings-known","stage":"fast","why":"checks.builds","changes":{"live/fast":[{"at":["skipped"],"gone":true},{"at":["updated"],"to":"2026-12-29T19:44:37.032160494Z"}]},"writers":{"live/fast":{"id":"ba0c5fd27732","began":"2026-12-29T19:44:27.616433819Z"}}}]

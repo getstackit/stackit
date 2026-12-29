@@ -1,1 +1,1 @@
-[{"n":1016,"time":"2026-12-29T23:48:28.925Z","kind":"noted","writers":{"queue/main":{"id":"a031c4d15891","began":"2026-12-29T23:48:25.19604755Z"}}}]
+[{"n":1017,"time":"2026-12-29T23:48:30.29Z","kind":"stage-stuck","why":"trib.yaml: line 28: this version of trib doesn't know the setting \"checks.builds\". If it isn't a typo, update trib, or add it to optional if versions that don't know it can go on without it"}]

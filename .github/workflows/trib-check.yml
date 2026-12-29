@@ -1,0 +1,82 @@
+name: trib check
+run-name: trib checks ${{ inputs.check }}
+
+# Runs one check from trib.yaml for trib, on GitHub's machines. trib starts it for the checks that
+# have `builds: github`, and takes the answer from the step "Check". It expects the names of this
+# file, of the inputs and of that step, and the line that the step prints first. See
+# https://github.com/getstackit/trib#running-checks-on-github-actions
+on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: Its name in trib.yaml
+        required: true
+      commit:
+        description: What to check, with only the files that the check declares
+        required: true
+      command:
+        description: What to run
+        required: true
+      began:
+        description: When the check began
+      fresh:
+        description: Whether to start without the cache, to rule out that it is to blame
+        default: "false"
+
+permissions:
+  contents: read
+
+env:
+  KEPT: |
+    ~/.cache/go-build
+    ~/.cache/golangci-lint
+    ~/go/pkg/mod
+    ~/.local/share/mise
+
+jobs:
+  check:
+    name: ${{ inputs.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      # One cache a day for each check. GitHub keeps 10 GB for all workflows together.
+      - name: Day
+        id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore
+        id: kept
+        if: inputs.fresh != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.KEPT }}
+          key: trib-check-${{ inputs.check }}-${{ steps.day.outputs.day }}
+          restore-keys: trib-check-${{ inputs.check }}-
+
+      # mise gets the check's own tools, see scripts/with-tools.sh.
+      - name: Tools
+        run: |
+          curl -fsSL --retry 3 https://mise.run | MISE_INSTALL_PATH="$HOME/.local/bin/mise" sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Check
+        env:
+          COMMAND: ${{ inputs.command }}
+          TRIB_BEGAN: ${{ inputs.began }}
+        run: |
+          echo "trib: the check starts here"
+          sh -c "$COMMAND"
+
+      # trib has its answer by now and doesn't wait for this.
+      - name: Save
+        if: inputs.fresh != 'true' && steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.KEPT }}
+          key: trib-check-${{ inputs.check }}-${{ steps.day.outputs.day }}

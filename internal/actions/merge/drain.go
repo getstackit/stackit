@@ -151,6 +151,14 @@ func syncAfterDrainMerge(ctx context.Context, deps Deps, mergedPR git.PRNumber, 
 				}
 			}
 			adopted, err = deps.Engine.ReuseDrainRestack(ctx, restackScope, before)
+			if errors.Is(err, engine.ErrRemoteRestackMismatch) {
+				// Local refs are restacked but nothing was pushed. Name the
+				// way forward, since rerunning drain alone would stop again.
+				return fmt.Errorf("after PR #%d merged: %w\n"+
+					"Nothing was pushed. Compare the branches with their origin/ copies. If the local restack is right, "+
+					"run 'stackit submit --stack --update-only --branch %s' to publish it, then 'stackit merge drain' to continue",
+					mergedPR, err, restackScope[0])
+			}
 			if err != nil {
 				return fmt.Errorf("checking remote restack after PR #%d: %w", mergedPR, err)
 			}

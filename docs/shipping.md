@@ -92,7 +92,10 @@ remaining branches onto trunk. With `github.stack` enabled, `drain` checks
 for that rewrite after its local restack. If all remaining branches matched
 the remote before the merge, it compares the two chains commit by commit
 from the new trunk. The parent chain, authors, messages, file modes and
-blob changes must agree. A mismatch stops the drain for inspection.
+blob changes must agree. A mismatch stops the drain for inspection, with the
+local branches restacked and nothing pushed. If the local restack is right,
+publish it with `stackit submit --stack --update-only --branch <next>` and run
+`stackit merge drain` again; the error names the branch.
 
 For a matching replay, Stackit adopts GitHub's commit IDs locally and
 publishes the updated parent metadata. This preserves CI runs already

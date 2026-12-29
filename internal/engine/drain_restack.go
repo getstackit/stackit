@@ -2,10 +2,16 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/getstackit/stackit/internal/git"
 )
+
+// ErrRemoteRestackMismatch reports that GitHub rewrote a drained branch into
+// something other than the local restack, so neither side can be trusted to
+// replace the other without a person looking.
+var ErrRemoteRestackMismatch = errors.New("GitHub's rewrite does not match the local restack")
 
 // ReuseDrainRestack keeps CI attached to the commits GitHub already created
 // after a native stack merge. Only adopt a complete linear chain equivalent
@@ -54,7 +60,7 @@ func (e *engineImpl) ReuseDrainRestack(ctx context.Context, names []string, befo
 		name := branch.Name()
 		if branch.LockReason() != LockReasonDraining || branch.IsFrozen() || branch.ParentOrTrunk() != parent.Name() ||
 			local[name] == "" || !e.sameChanges(ctx, git.RevRange{Base: base, Head: local[name]}, git.RevRange{Base: remoteBase, Head: tips[name]}) {
-			return nil, fmt.Errorf("remote rewrite of %s does not match the drain restack; inspect before continuing", name)
+			return nil, fmt.Errorf("branch %s: %w", name, ErrRemoteRestackMismatch)
 		}
 		prepared.steps[name] = preparedStep{
 			item: RestackPlanItem{

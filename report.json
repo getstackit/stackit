@@ -1,1 +1,1 @@
-[{"n":905,"time":"2026-12-29T18:00:44.12Z","kind":"branches-deleted","commits":["ff728763c2d68748a6451a2f2645c41a541b72a8"],"branches":["ci/trib-check"],"automatic":true}]
+[{"n":906,"time":"2026-12-29T18:10:49.55Z","kind":"branches-deleted","commits":["9cde174781023716b7a5cb7bb67a90ec0703e936"],"branches":["ci/slow-checks-on-actions"],"automatic":true}]

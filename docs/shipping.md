@@ -37,6 +37,23 @@ Use `stackit merge ship --prepare-only` to publish a single consolidation PR
 for an external queue. Follow the [handoff and recovery guide](external-queue.md)
 to validate the candidate and reconcile its members after landing or withdrawal.
 
+## Auto-merge on submit
+
+`stackit submit --merge-when-ready` turns on GitHub auto-merge for every
+submitted PR that targets trunk, unchanged PRs included. The merge method is
+`merge.method` from config, or else the first the repository allows of squash,
+merge commit and rebase.
+
+A stacked PR is left alone: GitHub merges a PR into its own base, so
+auto-merge there would merge the child into its parent branch before the
+parent lands. Submit warns about it; run the same submit again once the parent
+has landed and the PR targets trunk.
+
+Submit also warns, and still succeeds, when GitHub refuses because the PR can
+already merge, the repository does not allow auto-merge, or the PR is in a
+native GitHub Stack. Any other refusal fails the submit after the PRs are
+written, and running it again retries.
+
 ## GitHub Merge Methods
 
 GitHub supports three PR merge methods through the merge button. Stackit must

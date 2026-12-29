@@ -180,7 +180,7 @@ func (handler *submission) execute(ctx context.Context, deps Deps, opts Options)
 	err = plan.finalize(ctx, deps, opts, handler)
 	// Finish all PR and metadata writes before any PR can auto-merge.
 	if err == nil && opts.MergeWhenReady {
-		err = enableAutoMerge(ctx, deps, handler.result.Branches)
+		err = enableAutoMerge(ctx, deps, handler, plan.infos, handler.resultSnapshot())
 	}
 	if err != nil {
 		handler.complete(CompletionEvent{Outcome: OutcomeFailed, Message: msgSubmitFailed})

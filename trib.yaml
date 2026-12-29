@@ -64,10 +64,20 @@ checks:
         go build -o bin/stackit-server ./apps/server
         go build -o bin/st-tui ./apps/st-tui'
     anywhere: true
+  # Downloads the latest release and compares it with the commit that was promoted.
+  release: bash scripts/check-release.sh
 
 stages:
   - name: fast
     checks: [format, lint, test-fast, test-git, test-integration, store, race, web, build]
+  # Promoting a commit here releases it. trib makes the tag of the version it is told, and waits for
+  # release.yml to build the rest. /create-release picks the version, and puts the
+  # notes on the GitHub release afterwards.
+  - name: published
+    environment: github-release
+    deploy: github-release
+    asks: [version]
+    checks: [release]
 
 adapters:
   # An open pull request waits for a person's approval. Without one, work just lands.

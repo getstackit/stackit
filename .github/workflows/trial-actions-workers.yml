@@ -1,0 +1,102 @@
+name: Trial, slow checks on Actions
+
+# A trial that never lands: how long the slow checks of trib.yaml take on GitHub's own runners.
+# `cold` runs them on the commit before a change to internal/git, with nothing kept. `warm` runs
+# them on that change, on another machine, with what `cold` left in the cache.
+on:
+  push:
+    branches: [trial/actions-workers]
+
+permissions:
+  contents: read
+
+env:
+  BEFORE: 89d066895ae5208bed44793172bb80cb908e94fe
+  CHANGE: 6443992ae4f661de8306f0acb1d014caf08ffe61
+  KEPT: |
+    ~/.cache/go-build
+    ~/.cache/golangci-lint
+    ~/go/pkg/mod
+    ~/.local/share/mise
+
+jobs:
+  cold:
+    name: cold ${{ matrix.check }} ${{ matrix.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy: &all
+      fail-fast: false
+      matrix:
+        check: [lint, test-fast, test-git, test-integration, race]
+        run: [1, 2]
+    env: &commands
+      lint: GOMEMLIMIT=6GiB bash scripts/with-tools.sh go,golangci-lint golangci-lint run --allow-parallel-runners --timeout=15m
+      test-fast: bash scripts/with-tools.sh go sh -c 'bash scripts/with-test-binary.sh go test $(bash scripts/go-test-packages.sh fast)'
+      test-git: bash scripts/with-tools.sh go sh -c 'bash scripts/with-test-binary.sh go test $(bash scripts/go-test-packages.sh git)'
+      test-integration: bash scripts/with-tools.sh go sh -c 'bash scripts/with-test-binary.sh go test -timeout 25m $(bash scripts/go-test-packages.sh integration)'
+      race: bash scripts/with-tools.sh go sh -c 'go test -race $(bash scripts/go-test-packages.sh race)'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with: {ref: '${{ env.BEFORE }}'}
+      - &tools
+        name: Tools
+        run: |
+          nproc; free -m; lscpu | grep 'Model name'
+          command -v mise || curl -fsSL https://mise.run | MISE_INSTALL_PATH="$HOME/.local/bin/mise" sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          bash scripts/with-tools.sh go,golangci-lint go version
+      - &modules
+        name: Modules
+        run: bash scripts/with-tools.sh go go mod download
+      - &check
+        name: Check
+        run: |
+          printf '%s\n' "$COMMAND" > "$RUNNER_TEMP/check.sh"
+          /usr/bin/time -v bash "$RUNNER_TEMP/check.sh"
+        env:
+          COMMAND: ${{ env[matrix.check] }}
+      - name: Save
+        if: matrix.run == 1
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.KEPT }}
+          key: trial-${{ matrix.check }}-${{ github.run_id }}
+
+  warm:
+    name: warm ${{ matrix.check }} ${{ matrix.run }}
+    needs: cold
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy: *all
+    env: *commands
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with: {ref: '${{ env.CHANGE }}'}
+      - name: Restore
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.KEPT }}
+          key: trial-${{ matrix.check }}-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - *tools
+      - *modules
+      - *check
+
+  # The project's other workflows share its cache space, so leave none of this there.
+  clean:
+    needs: warm
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh cache list --key "trial-" --ref "$GITHUB_REF" --json id,key,sizeInBytes
+          gh cache list --key "trial-" --ref "$GITHUB_REF" --json id --jq '.[].id' | xargs -r -n1 gh cache delete

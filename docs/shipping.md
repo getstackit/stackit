@@ -96,8 +96,10 @@ blob changes must agree. A mismatch stops the drain for inspection.
 
 For a matching replay, Stackit adopts GitHub's commit IDs locally and
 publishes the updated parent metadata. This preserves CI runs already
-attached to those commits. The stack-order workflow allows up to a minute
-for that metadata to catch up on a PR newly targeting main.
+attached to those commits. The stack-order workflow that
+`stackit github install` writes allows up to a minute for that metadata to
+catch up on a PR newly targeting main. Repositories that installed it before
+this wait existed get it with `stackit github install --force`.
 
 If GitHub hasn't rewritten the branches yet, drain uses its usual submit.
 A later rewrite can still race the force-with-lease push. In that case

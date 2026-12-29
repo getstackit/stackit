@@ -8,6 +8,9 @@ jobs:
   check-lock:
     name: Check Lock Status
     runs-on: ubuntu-latest
+    # Branch names reach the scripts as variables, never as script text.
+    env:
+      BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
     permissions:
       contents: read
     steps:
@@ -21,7 +24,6 @@ jobs:
         # If the branch wasn't created/tracked by Stackit, this ref won't exist.
         # We use || true to ensure the job doesn't fail if the ref is missing.
         run: |
-          BRANCH_NAME="${{ github.event.pull_request.head.ref }}"
           echo "Attempting to fetch Stackit metadata for: $BRANCH_NAME"
           git fetch origin "+refs/stackit/metadata/$BRANCH_NAME:refs/stackit/metadata/$BRANCH_NAME" || echo "No Stackit metadata ref found for this branch."
 
@@ -29,7 +31,6 @@ jobs:
         # If the metadata ref is missing, we default to success (unlocked).
         # This allows non-Stackit PRs to pass this check.
         run: |
-          BRANCH_NAME="${{ github.event.pull_request.head.ref }}"
           REF="refs/stackit/metadata/$BRANCH_NAME"
 
           if ! git show-ref --quiet "$REF"; then
@@ -57,6 +58,10 @@ jobs:
   check-stack-order:
     name: Check Stack Order
     runs-on: ubuntu-latest
+    # Branch names reach the scripts as variables, never as script text.
+    env:
+      BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
+      BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
     permissions:
       contents: read
     steps:
@@ -70,7 +75,6 @@ jobs:
         # If the branch wasn't created/tracked by Stackit, this ref won't exist.
         # We use || true to ensure the job doesn't fail if the ref is missing.
         run: |
-          BRANCH_NAME="${{ github.event.pull_request.head.ref }}"
           echo "Attempting to fetch Stackit metadata for: $BRANCH_NAME"
           git fetch origin "+refs/stackit/metadata/$BRANCH_NAME:refs/stackit/metadata/$BRANCH_NAME" || echo "No Stackit metadata ref found for this branch."
 
@@ -79,7 +83,6 @@ jobs:
         # This allows non-Stackit PRs to pass this check.
         # A branch is at the bottom of the stack if its parent is the trunk (main).
         run: |
-          BRANCH_NAME="${{ github.event.pull_request.head.ref }}"
           REF="refs/stackit/metadata/$BRANCH_NAME"
 
           if ! git show-ref --quiet "$REF"; then
@@ -87,12 +90,30 @@ jobs:
             exit 0
           fi
 
-          METADATA=$(git show "$REF")
           echo "Stackit metadata found for '$BRANCH_NAME'. Checking stack order..."
 
           # Check parent branch.
           # If parent is trunk (main), this PR is at the bottom of the stack and can be merged.
-          PARENT_BRANCH=$(echo "$METADATA" | jq -r '.parentBranchName // empty')
+          read_parent() {
+            git show "$REF" | jq -r '.parentBranchName // empty'
+          }
+          PARENT_BRANCH=$(read_parent)
+
+          # When GitHub rebases a native stack after its bottom PR merges, the
+          # next PR targets main and CI starts before Stackit publishes the new
+          # parent. Give the metadata up to a minute to catch up; only a PR that
+          # already targets main can be waiting for that.
+          if [ "$BASE_BRANCH" = "main" ] && [ -n "$PARENT_BRANCH" ] && [ "$PARENT_BRANCH" != "main" ]; then
+            for delay in 2 4 8 16 30; do
+              echo "Waiting for Stackit to update parent $PARENT_BRANCH..."
+              sleep "$delay"
+              git fetch --no-tags origin "+$REF:$REF" || continue
+              PARENT_BRANCH=$(read_parent)
+              if [ "$PARENT_BRANCH" = "main" ]; then
+                break
+              fi
+            done
+          fi
 
           if [ -z "$PARENT_BRANCH" ]; then
             echo "No parent branch found in metadata. Proceeding."

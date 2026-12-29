@@ -394,11 +394,13 @@ confirmation to return to the previous step. Use `--dry-run` to preview the plan
 
 ### `stackit merge status`
 
-Show shippability status of your stacks.
+Show GitHub PR readiness and local stack status. See
+[Merge Status View](#merge-status-view).
 
 | Flag | Description |
 |------|-------------|
-| `--all` | Show all team members' stacks (default: your stacks only) |
+| `--all` | Show all team members' stacks (default: whole stacks containing your PRs or unpublished work) |
+| `--json` | Machine-readable output; the shape is described in the README's Automation & CI section |
 
 ### `stackit merge next`
 

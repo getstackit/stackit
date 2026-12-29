@@ -36,7 +36,6 @@ type Stack struct {
 	Title      string    `json:"pr_title,omitempty"`
 	ApprovalOK bool      `json:"approval_ok"`
 	GitHubCIOK bool      `json:"github_ci_ok"`
-	LocalCIOK  *bool     `json:"local_ci_ok"`
 	Blockers   []Blocker `json:"blocking_prs"`
 	Entries    []Entry   `json:"entries"`
 	Drainable  int       `json:"drainable_depth"`

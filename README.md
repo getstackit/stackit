@@ -637,6 +637,29 @@ two or more they are omitted entirely, so scripts should read the arrays.
 With `--regenerate --dry-run`, each entry in `branches` also carries
 `regenerated: {title, body}`, the replacement text that would be written.
 
+**`stackit merge status --json` is built from open GitHub PRs.** Stacks are
+now the open PR graph joined with local branches. A stack that contains one of
+your PRs or an unpublished local branch is kept whole, so `root_branch` can
+name a teammate's branch or one with no local ref. The older keys keep their
+types, apart from `local_ci_ok`, which was never filled in and is gone.
+
+- Stack `status` is `blocked`, `unknown`, `incomplete`, `pending` or
+  `shippable`, first match wins. `unknown` (GitHub could not say, or the PRs
+  were read from cache) is counted only in `unknown_count`, so the four older
+  counts no longer add up to the number of stacks. `shippable` now also needs
+  GitHub to report the PR as mergeable.
+- `blocking_prs[].reason` is one of `draft`, `conflicts`, `changes_requested`,
+  `ci_failing`, `review_required`, `ci_pending`, `behind_base`,
+  `github_blocked`, `unknown`, `ambiguous_base`, `cyclic_base`, `no_pr` or
+  `not_pushed`. A branch whose local tip differs from its PR also gets a
+  `not_pushed` entry, so a branch can appear twice.
+- New keys: `ready_count` (PRs ready at their current base), `warning` (set
+  when GitHub was unavailable and only local stacks are shown), and per stack
+  `drainable_depth` and `entries`. Each entry has `branch`, `base`, `status` (`ready`, `waiting_on_parent`,
+  `blocked`, `review_required`, `running`, `draft`, `unknown` or
+  `unpublished`), `reason`, `depth`, `local`, `unresolved_threads`, and when
+  known `number`, `parent_pr`, `failed_checks` and `pending_checks`.
+
 Two smaller shapes changed alongside the worktree work. `stackit tree --json`
 has always omitted worktree anchors from its entries, but `parent` could still
 name one — a dangling reference to a branch absent from the result. Both

@@ -2,12 +2,19 @@ name: trib check
 run-name: trib checks ${{ inputs.check }}
 
 # Runs one check from trib.yaml for trib, on GitHub's machines. trib starts it for the checks that
-# have `builds: github`, and takes the answer from the step "Check". It expects the names of this
+# have `runs_on: github`, and takes the answer from the step "Run". It expects the names of this
 # file, of the inputs and of that step, and the line that the step prints first. See
 # https://github.com/getstackit/trib#running-checks-on-github-actions
 on:
   workflow_dispatch:
     inputs:
+      kind:
+        description: Whether it is a check or a step. Only checks run here
+        required: true
+      stage:
+        description: The stage it is for
+      secret_names:
+        description: Secrets that a step asks for. Checks have none
       check:
         description: Its name in trib.yaml
         required: true
@@ -65,12 +72,15 @@ jobs:
           curl -fsSL --retry 3 https://mise.run | MISE_INSTALL_PATH="$HOME/.local/bin/mise" sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Check
+      - name: Run
         env:
           COMMAND: ${{ inputs.command }}
           TRIB_BEGAN: ${{ inputs.began }}
+          KIND: ${{ inputs.kind }}
+          SECRET_NAMES: ${{ inputs.secret_names }}
         run: |
-          echo "trib: the check starts here"
+          echo "trib: the job starts here"
+          test "$KIND" = check && test -z "$SECRET_NAMES" || exit 1
           sh -c "$COMMAND"
 
       # trib has its answer by now and doesn't wait for this.

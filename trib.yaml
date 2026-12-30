@@ -10,9 +10,9 @@ ignore: ["*.md", docs, .claude, .github]
 # The workers are shared with other projects, so each check gets its tools from mise.toml, with
 # scripts/with-tools.sh. With anywhere, a pass on somebody's Mac counts for landing, too.
 #
-# With builds, trib runs a slow check on GitHub Actions, see .github/workflows/trib-check.yml. A worker
+# With runs_on, trib runs a slow check on GitHub Actions, see .github/workflows/trib-run.yml. A worker
 # has 2 CPUs that several checks share, and took 4 to 10 minutes where GitHub takes 1 or 2. If GitHub
-# has no answer, the workers run it, so it still has to fit there.
+# has no answer, the check stays open: trib doesn't fall back to the workers.
 checks:
   format:
     run: |
@@ -25,24 +25,24 @@ checks:
   lint:
     run: GOMEMLIMIT=1GiB GOGC=50 bash scripts/with-tools.sh go,golangci-lint golangci-lint run --allow-parallel-runners --timeout=15m
     anywhere: true
-    builds: github
+    runs_on: github
     files: *go
   # The three tiers are all Go tests. They are apart so that several can run at once.
   test-fast:
     run: bash scripts/with-tools.sh go sh -c 'bash scripts/with-test-binary.sh go test $(bash scripts/go-test-packages.sh fast)'
     anywhere: true
-    builds: github
+    runs_on: github
     files: *go
   test-git:
     run: bash scripts/with-tools.sh go sh -c 'bash scripts/with-test-binary.sh go test $(bash scripts/go-test-packages.sh git)'
     anywhere: true
-    builds: github
+    runs_on: github
     files: *go
   # On a machine that it shares with other checks, Go's limit of 10 minutes can be too short.
   test-integration:
     run: bash scripts/with-tools.sh go sh -c 'bash scripts/with-test-binary.sh go test -timeout 25m $(bash scripts/go-test-packages.sh integration)'
     anywhere: true
-    builds: github
+    runs_on: github
     files: *go
   # The store's tests skip themselves without a database, and then a pass says nothing. So this
   # doesn't take a pass from another kind of machine, and fails if there is no database here.
@@ -52,7 +52,7 @@ checks:
   race:
     run: bash scripts/with-tools.sh go sh -c 'go test -race $(bash scripts/go-test-packages.sh race)'
     anywhere: true
-    builds: github
+    runs_on: github
     files: *go
   web:
     run: |

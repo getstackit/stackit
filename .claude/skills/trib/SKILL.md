@@ -146,7 +146,7 @@ keeps holding work back, `trib tests mute NAME -why "the reason"` has its failur
 
 If someone asks why landing is slow, or what to speed up, start with `trib bottlenecks`, not
 with the check that takes longest. It says where the time goes, and what each change would gain
-at least. Try an idea with `-if 'test*=50%'` before you build it. Once it has landed and some
+at least. It also lists what was handed back, by reason and by file or check. Try an idea with `-if 'test*=50%'` before you build it. Once it has landed and some
 work went through, compare with `trib bottlenecks -since 2h`.
 
 For evidence reuse, run `trib evidence -stats`. Look for missing passes on matching tips

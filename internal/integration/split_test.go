@@ -1404,3 +1404,71 @@ func TestSplitDryRun(t *testing.T) {
 		sh.HasBranches("feature", "main")
 	})
 }
+
+// A restack conflict at the end of a hunk split belongs to `stackit continue`.
+// Rolling the split back at that point used to force a checkout over the
+// in-progress rebase, so the conflict vanished and `continue` committed the
+// child's changes onto the branch that had been split.
+func TestSplitByHunkRestackConflictCanContinue(t *testing.T) {
+	t.Parallel()
+
+	shared := NewTestShellInProcess(t)
+
+	run := func(name string, fn func(t *testing.T, sh *TestShell, patchFile string)) {
+		t.Run(name, func(t *testing.T) {
+			sh := shared.WithT(t)
+			sh.ResetRepo()
+			fn(t, sh, filepath.Join(t.TempDir(), "extract.patch"))
+		})
+	}
+
+	run("above keeps the conflict of an existing child", func(t *testing.T, sh *TestShell, patchFile string) {
+		sh.WriteFile("extract.txt", "extract\n").
+			WriteFile("keep.txt", "keep\n").
+			Run("create feature -m 'feature'").
+			WriteFile("shared.txt", "child\n").
+			Run("create child -m 'child'").
+			Checkout("feature").
+			WriteFile("shared.txt", "feature\n").
+			Git("commit -m more").
+			Git("diff main feature -- extract.txt")
+		require.NoError(t, os.WriteFile(patchFile, []byte(sh.Output()), 0644))
+
+		sh.RunExpectError("split --by-hunk --above --patch "+patchFile+" --name extracted -m extracted").
+			Git("diff --name-only --diff-filter=U").
+			OutputContains("shared.txt").
+			WriteFile("shared.txt", "resolved\n").
+			Run("continue").
+			OnBranch("child").
+			ExpectBranchParent("child", "extracted").
+			CommitCount("main", "feature", 1).
+			CommitCount("feature", "extracted", 1).
+			CommitCount("extracted", "child", 1).
+			Git("show feature:shared.txt").
+			OutputContains("feature")
+	})
+
+	run("below keeps the conflict of the split branch", func(t *testing.T, sh *TestShell, patchFile string) {
+		sh.WriteFile("extract.txt", "extract\n").
+			WriteFile("shared.txt", "feature\n").
+			Run("create feature -m 'feature'").
+			Git("diff main feature -- extract.txt")
+		require.NoError(t, os.WriteFile(patchFile, []byte(sh.Output()), 0644))
+		sh.Checkout("main").
+			WriteFile("shared.txt", "main\n").
+			Git("commit -m main").
+			Checkout("feature")
+
+		sh.RunExpectError("split --by-hunk --below --patch "+patchFile+" --name extracted -m extracted").
+			Git("diff --name-only --diff-filter=U").
+			OutputContains("shared.txt").
+			WriteFile("shared.txt", "resolved\n").
+			Run("continue").
+			OnBranch("feature").
+			ExpectBranchParent("feature", "extracted").
+			CommitCount("main", "extracted", 1).
+			CommitCount("extracted", "feature", 1).
+			Git("show feature:shared.txt").
+			OutputContains("resolved")
+	})
+}

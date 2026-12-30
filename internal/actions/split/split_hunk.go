@@ -232,6 +232,10 @@ func splitByHunkWithHandler(ctx context.Context, deps Deps, branchToSplit engine
 		return fmt.Errorf("failed to apply split: %w", err)
 	}
 
+	// The split is recorded. Restoring from here would force a checkout over the
+	// rebase that a restack conflict leaves for `stackit continue`.
+	guard.Release()
+
 	// Restack upstack branches
 	if len(upstackBranches) > 0 {
 		if err := deps.Restack.Restack(ctx, upstackBranches); err != nil {
@@ -244,8 +248,6 @@ func splitByHunkWithHandler(ctx context.Context, deps Deps, branchToSplit engine
 		NewBranches:    result.BranchNames,
 		Style:          StyleHunk,
 	})
-
-	guard.Release()
 	return nil
 }
 
@@ -409,19 +411,21 @@ func splitByHunkBelowWithPatch(ctx context.Context, deps Deps, branchToSplit eng
 		return fmt.Errorf("failed to update parent of %s: %w", branchToSplit.Name(), err)
 	}
 
-	// Restack branchToSplit onto the new parent
-	if err := deps.Restack.Restack(ctx, engine.BranchesOf(branchToSplit)); err != nil {
-		return fmt.Errorf("failed to restack %s: %w", branchToSplit.Name(), err)
-	}
-
 	// Checkout branchToSplit (we end up on the original branch)
 	if err := eng.CheckoutBranch(gitCtx, branchToSplit); err != nil {
 		return fmt.Errorf("failed to checkout original branch: %w", err)
 	}
 
-	splog.Info("Created branch %s as parent of %s", output.CurrentBranch(newParentName), output.CurrentBranch(branchToSplit.Name()))
-
+	// The split is recorded. Restoring from here would force a checkout over the
+	// rebase that a restack conflict leaves for `stackit continue`.
 	guard.Release()
+
+	// Restack branchToSplit onto the new parent
+	if err := deps.Restack.Restack(ctx, engine.BranchesOf(branchToSplit)); err != nil {
+		return fmt.Errorf("failed to restack %s: %w", branchToSplit.Name(), err)
+	}
+
+	splog.Info("Created branch %s as parent of %s", output.CurrentBranch(newParentName), output.CurrentBranch(branchToSplit.Name()))
 	return nil
 }
 
@@ -658,6 +662,10 @@ func splitByHunkAbove(ctx context.Context, deps Deps, branchToSplit engine.Branc
 		return fmt.Errorf("failed to reparent children: %w", err)
 	}
 
+	// The split is recorded. Restoring from here would force a checkout over the
+	// rebase that a restack conflict leaves for `stackit continue`.
+	guard.Release()
+
 	// Restack the children that were reparented
 	if len(existingChildren) > 0 {
 		childBranches := engine.BranchesFromNames(eng, existingChildren)
@@ -676,8 +684,6 @@ func splitByHunkAbove(ctx context.Context, deps Deps, branchToSplit engine.Branc
 		// Non-interactive mode (patch file): print completion message
 		splog.Info("Created branch %s as child of %s", output.CurrentBranch(childBranchName), output.CurrentBranch(branchToSplit.Name()))
 	}
-
-	guard.Release()
 	return nil
 }
 

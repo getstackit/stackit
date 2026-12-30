@@ -1,1 +1,1 @@
-[{"n":1041,"time":"2026-12-30T01:37:53.604Z","kind":"stage-stuck","why":"trib.yaml: line 28: this version of trib doesn't know the setting \"checks.builds\". If it isn't a typo, update trib, or add it to optional if versions that don't know it can go on without it"}]
+[{"n":1042,"time":"2026-12-30T10:34:22.24Z","kind":"work-pushed","branch":"claude/project-thread-ypp8la","commit":"a69b7ec457ebbc4ef50a7c5e423a71620dd4a8b2","title":"fix: use the names that trib has now for checks on GitHub","by":"Claude"}]

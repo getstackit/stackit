@@ -1,1 +1,1 @@
-[{"n":1066,"time":"2026-12-30T10:36:47.334Z","kind":"check-passed","commit":"5fa3de8c56fa4792de72345328ca42d00ac90491","stage":"fast","check":"test-integration","worker":"github","seconds":8,"try":1,"stage_attempt":1050,"changes":{"live/fast":[{"at":["checks",4,"seconds"],"to":8},{"at":["checks",4,"state"],"to":"passed"},{"at":["updated"],"to":"2026-12-30T10:36:47.334454485Z"}]}}]
+[{"n":1067,"time":"2026-12-30T10:36:55.458Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2026-12-30T10:36:55.451686612Z"}]}}]

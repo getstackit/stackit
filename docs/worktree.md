@@ -301,6 +301,42 @@ list`.
 
 **Source**: `internal/actions/worktree/entry.go` (`OwnershipWarnings`).
 
+### Comparing changes across worktrees
+
+```bash
+stackit wt conflicts
+stackit wt conflicts frontend --json
+stackit state --conflicts --json
+```
+
+The first command compares all managed checkouts. Pass one name to compare
+just that checkout against the others. These checks are local and advisory.
+They never block a submit or resolve a conflict.
+
+Stackit compares the committed tip, index and working files, including
+non-ignored untracked files. It examines distinct versions independently.
+If a staged edit conflicts but an unstaged revision merges cleanly, the
+report keeps the conflict. Inherited changes are excluded using the
+worktree base and the pair's shared history.
+
+- **Conflict** means Git could not automatically merge the versions.
+- **Overlap** means both sides touched a path and Git could merge it.
+- **Independent** pairs have no shared paths or detected conflicts. Git
+  also checks for directory moves that affect new files under an old path.
+- **Unknown** means the checkout was unavailable, changed during analysis
+  or could not be compared. Git needs `merge-tree --write-tree` for merge
+  analysis. Older Git versions can still use ordinary Stackit commands.
+
+JSON includes a `conflicts` array of pairs, an `independent_pairs` count and
+any `unknown` checkout reasons. Each pair names both worktrees, branches,
+available sessions and per-file results. With a selector, `with` is the
+selected worktree and `worktree` is its peer. Check the pair's `kind` and
+`reason` before reading the files.
+
+Only explicit comparisons build temporary indexes, trees and commits.
+Stackit discards those temporary objects after the check. Git's normal
+content filters and merge rules still apply.
+
 ### `worktree open` - Navigate to a worktree
 
 ```bash

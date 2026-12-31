@@ -10,7 +10,7 @@ import (
 
 // newStateCmd creates the state command.
 func newStateCmd() *cobra.Command {
-	var jsonOut bool
+	var jsonOut, conflicts bool
 
 	cmd := &cobra.Command{
 		Use:   "state",
@@ -35,11 +35,12 @@ Examples:
 					Out:      ctx.Output,
 					GitHub:   ctx.GitHub(),
 					RepoRoot: ctx.RepoRoot,
-				}, state.Options{JSON: jsonOut})
+				}, state.Options{JSON: jsonOut, Conflicts: conflicts})
 			})
 		},
 	}
 
+	cmd.Flags().BoolVar(&conflicts, "conflicts", false, "Compare changes across managed worktrees")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Output a complete machine-readable snapshot as JSON")
 
 	return cmd

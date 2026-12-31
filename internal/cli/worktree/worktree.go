@@ -80,6 +80,7 @@ directory. Create a worktree with 'stackit worktree create' from trunk.`,
 
 	cmd.AddCommand(newCreateCmd())
 	cmd.AddCommand(newListCmd())
+	cmd.AddCommand(newConflictsCmd())
 	cmd.AddCommand(newRemoveCmd())
 	cmd.AddCommand(newOpenCmd())
 	cmd.AddCommand(newPruneCmd())

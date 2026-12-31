@@ -80,6 +80,23 @@ Inspect uncommitted changes separately. Repeat for the other session, run
 the relevant tests, and [submit each stack](../start/submit.md) from the
 worktree that owns it.
 
+## Check for conflicts
+
+Before submitting, compare the committed changes and pending files in all
+managed worktrees, or choose one to compare with its peers.
+
+```bash
+stackit wt conflicts
+stackit wt conflicts cart-validation --json
+stackit state --conflicts --json
+```
+
+`CONFLICT` means Git could not merge the changes automatically. `OVERLAP`
+means both sides touched the path and Git could merge it. Review the
+result for behavior changes even when Git can combine the edits.
+If a checkout changes during the check or Git cannot analyze it, Stackit
+reports `UNKNOWN`. Run the check again once work settles.
+
 ## Clean up
 
 Stop the sessions and save any local files you need, including ignored files.

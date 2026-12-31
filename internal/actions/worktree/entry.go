@@ -16,6 +16,7 @@ import (
 
 // ListOptions contains options for the list action
 type ListOptions struct {
+	Scope          string
 	Abandoned      bool
 	NeedsAttention bool
 	Selector       WorktreeSelector
@@ -401,6 +402,9 @@ func listEntries(ctx context.Context, deps Deps, opts ListOptions) (*ListResult,
 		owners[wt.AnchorBranch] = wt.DisplayName()
 	}
 	for _, wt := range worktrees {
+		if opts.Scope != "" && deps.Engine.GetBranch(wt.AnchorBranch).Scope().String() != opts.Scope {
+			continue
+		}
 		entry := inspectWorktreeEntry(ctx, deps.Engine, wt, graph, result.CurrentAnchor, branchesByPath)
 		if opts.Selector != "" && entry.AnchorBranch != opts.Selector.String() && entry.Name != engine.WorktreeName(opts.Selector) {
 			continue

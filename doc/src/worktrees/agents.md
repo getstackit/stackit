@@ -139,3 +139,24 @@ PID belongs to the calling process, which can be a short-lived shell. Pass
 the long-lived process explicitly when needed. Renewals timestamp activity.
 A missed renewal never releases ownership. A release records successful
 completion. A worker disappearing first is reported as interrupted.
+
+## Wait for a scope
+
+Launch workers from separate shells with `wt run --scope checkout`. Once
+they have registered, use the same scope to inspect them together.
+
+```bash
+stackit wt list --scope checkout
+stackit wt wait --scope checkout --timeout 30m --conflicts --json
+stackit wt conflicts --scope checkout
+```
+
+Wait snapshots the current session IDs, including completed runs still in
+that scope. Use a distinct scope for each batch if you want to exclude older
+runs. Later arrivals are excluded. No daemon runs and the command never
+starts, stops or retries a worker.
+
+Exit code 0 means the sessions completed cleanly. Code 1 means work needs
+attention, including nonzero exits and edits left behind. Code 2 means an
+unknown or replaced session, timeout, empty selection or error. Optional
+conflict analysis runs after completion and remains advisory.

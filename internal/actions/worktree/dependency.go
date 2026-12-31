@@ -24,7 +24,7 @@ func inspectDependency(ctx context.Context, eng engine.Engine, graph *engine.Sta
 		return nil
 	}
 	base := a.WorktreeBase
-	d := &Dependency{Branch: base, Worktree: owners[graph.StackRoot(base)], Base: a.ParentBranchRevision, Status: "unknown", NeedsRestack: true}
+	d := &Dependency{Branch: base, Worktree: owners[graph.StackRoot(base)], Base: a.ParentBranchRevision, Status: unknown, NeedsRestack: true}
 	parent, ok := graph.Branch(base)
 	if !ok {
 		d.Status = "missing"

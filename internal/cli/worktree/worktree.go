@@ -81,7 +81,7 @@ directory. Create a worktree with 'stackit worktree create' from trunk.`,
 	cmd.AddCommand(newCreateCmd())
 	cmd.AddCommand(newListCmd())
 	cmd.AddCommand(newConflictsCmd(), newInspectCmd(false), newInspectCmd(true))
-	cmd.AddCommand(newClaimCmd())
+	cmd.AddCommand(newClaimCmd(), newWaitCmd())
 	cmd.AddCommand(newRemoveCmd())
 	cmd.AddCommand(newOpenCmd())
 	cmd.AddCommand(newPruneCmd())
@@ -280,6 +280,7 @@ Use --no-open to skip the automatic directory change.`,
 
 // newListCmd creates the worktree list command
 func newListCmd() *cobra.Command {
+	var scope string
 	var jsonOutput, needsAttention, tree, abandoned bool
 
 	cmd := &cobra.Command{
@@ -292,7 +293,7 @@ and the foreground session started by worktree run, when available.`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return common.Run(cmd, func(ctx *app.Context) error {
-				result, err := worktree.ListAction(ctx.Context, DepsFrom(ctx), worktree.ListOptions{NeedsAttention: needsAttention, Abandoned: abandoned})
+				result, err := worktree.ListAction(ctx.Context, DepsFrom(ctx), worktree.ListOptions{Scope: scope, NeedsAttention: needsAttention, Abandoned: abandoned})
 				if err != nil {
 					return err
 				}
@@ -340,6 +341,7 @@ and the foreground session started by worktree run, when available.`,
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output in JSON format")
 	cmd.Flags().BoolVar(&tree, "tree", false, "Group worktrees by upstream dependency")
+	cmd.Flags().StringVarP(&scope, "scope", "s", "", "Only include managed worktrees with this scope")
 	cmd.Flags().BoolVar(&abandoned, "abandoned", false, "Show failed or interrupted sessions with local work")
 	cmd.Flags().BoolVar(&needsAttention, "needs-attention", false, "Show sessions needing review and worktrees with changed upstreams")
 

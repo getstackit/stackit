@@ -83,9 +83,33 @@ func (w *checkout) capture(ctx context.Context, c *git.WorktreeComparison, graph
 
 // Conflicts performs no merge work during ordinary list or state commands.
 func Conflicts(ctx context.Context, eng engine.Engine, selector string) (report *ConflictReport, err error) {
+	return compareSelected(ctx, eng, selector, nil)
+}
+
+func ScopedConflicts(ctx context.Context, eng engine.Engine, selector, scope string) (*ConflictReport, error) {
+	if scope == "" {
+		return Conflicts(ctx, eng, selector)
+	}
 	managed, err := eng.ListManagedWorktrees(ctx)
 	if err != nil {
 		return nil, err
+	}
+	selected := map[string]bool{}
+	for _, wt := range managed {
+		if eng.GetBranch(wt.AnchorBranch).Scope().String() == scope {
+			selected[wt.AnchorBranch] = true
+		}
+	}
+	return compareSelected(ctx, eng, selector, selected)
+}
+
+func compareSelected(ctx context.Context, eng engine.Engine, selector string, selected map[string]bool) (report *ConflictReport, err error) {
+	managed, err := eng.ListManagedWorktrees(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if selected != nil {
+		managed = slices.DeleteFunc(managed, func(w engine.WorktreeInfo) bool { return !selected[w.AnchorBranch] })
 	}
 	graph := eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
 	c, err := git.NewWorktreeComparison(eng.RepoRoot())

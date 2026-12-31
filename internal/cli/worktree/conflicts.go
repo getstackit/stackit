@@ -12,6 +12,7 @@ import (
 
 func newConflictsCmd() *cobra.Command {
 	var asJSON bool
+	var scope string
 	cmd := &cobra.Command{
 		Use:          "conflicts [name]",
 		Short:        "Check managed worktrees for overlapping paths and potential merge conflicts",
@@ -23,7 +24,7 @@ func newConflictsCmd() *cobra.Command {
 				if len(args) > 0 {
 					selector = args[0]
 				}
-				report, err := worktree.Conflicts(ctx.Context, ctx.Engine, selector)
+				report, err := worktree.ScopedConflicts(ctx.Context, ctx.Engine, selector, scope)
 				if err != nil {
 					return err
 				}
@@ -35,6 +36,7 @@ func newConflictsCmd() *cobra.Command {
 			})
 		},
 	}
+	cmd.Flags().StringVarP(&scope, "scope", "s", "", "Compare only worktrees in this scope")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Output in JSON format")
 	return cmd
 }

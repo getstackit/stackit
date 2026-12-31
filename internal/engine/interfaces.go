@@ -389,6 +389,7 @@ func (w WorktreeInfo) Registration() WorktreeRegistration {
 
 // WorktreeRegistry handles stackit-managed worktree tracking
 type WorktreeRegistry interface {
+	SetWorktreeBase(ctx context.Context, anchor, source string) error
 	// RegisterWorktree registers a managed worktree.
 	RegisterWorktree(ctx context.Context, registration WorktreeRegistration) error
 	// UnregisterWorktree removes worktree registration for a stack root

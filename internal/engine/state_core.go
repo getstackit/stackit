@@ -11,7 +11,8 @@ import (
 type BranchState struct {
 	pr                   *PrInfo
 	stackID              string
-	Parent               string         // Parent branch name
+	Parent               string // Parent branch name
+	WorktreeBase         string
 	ParentBranchRevision string         // Stored parent SHA from metadata; "" if none recorded
 	Scope                Scope          // Explicit scope (may be empty)
 	LockReason           git.LockReason // Lock reason (empty if not locked)
@@ -228,6 +229,7 @@ func (state *BranchState) applyMetadata(meta *git.Meta) {
 	state.ParentBranchRevision = getStringValue(meta.GetParentBranchRevision())
 	state.LockReason = meta.GetLockReason()
 	state.BranchType = meta.GetBranchType()
+	state.WorktreeBase = meta.GetWorktreeBase()
 	state.stackID = getStringValue(meta.GetStackID())
 	state.pr = NewPrInfoFromMeta(meta)
 }

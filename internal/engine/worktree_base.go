@@ -1,0 +1,69 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/getstackit/stackit/internal/git"
+)
+
+// SetWorktreeBase links a new anchor to a tracked branch. Keep this edge
+// separate from Parent: a parent's upstack traversals must never reach the
+// branches owned by another checkout, even in a linear repository.
+func (e *engineImpl) SetWorktreeBase(ctx context.Context, anchor, source string) error {
+	topology := e.StackSnapshot(ctx, SortStrategyAlphabetical)
+	a, ok := topology.Branch(anchor)
+	if !ok || !a.IsWorktreeAnchor() || a.WorktreeBase != "" || len(topology.Children(anchor)) > 0 {
+		return fmt.Errorf("expected a new worktree anchor, got %s", anchor)
+	}
+	if err := topology.validateWorktreeBase(anchor, source); err != nil {
+		return err
+	}
+	rev, err := e.GetBranch(anchor).Revision(ctx)
+	if err != nil {
+		return err
+	}
+	tip, err := e.GetBranch(source).Revision(ctx)
+	if err != nil || tip != rev {
+		return fmt.Errorf("base %s changed during worktree creation", source)
+	}
+	return e.withMetadataTx(ctx, "record worktree base", func(tx *MetadataTx) error {
+		meta, err := tx.ReadMetadata(ctx, anchor).One()
+		if err != nil {
+			return err
+		}
+		if meta.GetBranchType() != git.BranchTypeWorktreeAnchor || meta.GetWorktreeBase() != "" {
+			return fmt.Errorf("anchor %s changed during worktree creation", anchor)
+		}
+		return tx.UpdateMeta(anchor, meta.WithWorktreeBase(source).WithParentBranchRevision(&rev))
+	})
+}
+
+func (s *StackSnapshot) validateWorktreeBase(anchor, source string) error {
+	seen := map[string]bool{anchor: true}
+	for source != "" && source != s.trunk {
+		b, ok := s.Branch(source)
+		root := s.StackRoot(source)
+		if !ok || b.IsWorktreeAnchor() || root == "" {
+			return fmt.Errorf("expected a tracked branch as worktree base, got %s", source)
+		}
+		if seen[root] {
+			return fmt.Errorf("worktree dependency cycle through %s", source)
+		}
+		seen[root] = true
+		parent, _ := s.Branch(root)
+		source = parent.WorktreeBase
+	}
+	return nil
+}
+
+// WorktreeDependents returns anchors that still need this branch as a base.
+func (s *StackSnapshot) WorktreeDependents(branch string) BranchNames {
+	var anchors BranchNames
+	for _, name := range s.names {
+		if b := s.nodes[name]; b.IsWorktreeAnchor() && b.WorktreeBase == branch {
+			anchors = append(anchors, name)
+		}
+	}
+	return anchors
+}

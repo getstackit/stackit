@@ -398,12 +398,15 @@ func (e *engineImpl) addKnownBranchLocked(branchName string) {
 func (e *engineImpl) RenameBranch(ctx context.Context, oldBranch, newBranch Branch) error {
 	oldName := oldBranch.Name()
 	newName := newBranch.Name()
+	anchors := e.StackSnapshot(ctx, SortStrategyAlphabetical).WorktreeDependents(oldName)
 
 	e.mu.RLock()
 	// Get children before renaming anything
-	children := make([]string, len(e.state.childrenMap[oldName]))
+	children := make([]string, len(e.state.childrenMap[oldName]), len(e.state.childrenMap[oldName])+len(anchors))
 	copy(children, e.state.childrenMap[oldName])
 	e.mu.RUnlock()
+
+	children = append(children, anchors...)
 
 	// Rename git branch
 	if err := e.git.RenameBranch(ctx, oldName, newName); err != nil {
@@ -433,7 +436,15 @@ func (e *engineImpl) RenameBranch(ctx context.Context, oldBranch, newBranch Bran
 				if childMeta == nil {
 					continue
 				}
-				if err := tx.UpdateMeta(child, childMeta.WithParentBranchName(&newName)); err != nil {
+				switch {
+				case childMeta.GetWorktreeBase() == oldName:
+					childMeta = childMeta.WithWorktreeBase(newName)
+				case childMeta.GetBranchType() == git.BranchTypeWorktreeAnchor:
+					return fmt.Errorf("anchor %s changed during rename", child)
+				default:
+					childMeta = childMeta.WithParentBranchName(&newName)
+				}
+				if err := tx.UpdateMeta(child, childMeta); err != nil {
 					return fmt.Errorf("update parent metadata for child %s: %w", child, err)
 				}
 			}

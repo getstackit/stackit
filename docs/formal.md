@@ -156,3 +156,18 @@ engine preflight to exercise the create-only transaction. It checks the
 exact refs and blob IDs before and after rejection, release and retry,
 including two spellings of one path. Blind writes violate `UniqueAnchor`
 or `UniquePath`. A split write or leaked reverse claim violates `Paired`.
+
+## Ownership transfers
+
+`mise run formal WorktreeLifecycle` follows [a child branch](../formal/WorktreeLifecycle.tla)
+through attach, legacy repair or detach. The [Git fixtures](../internal/actions/worktree/transfer_test.go)
+interrupt the registration write, check rollback, and retry. They also
+query the mutation guard while a new anchor has no registration and with
+a stale path after publication. A missing owner must block edits. An anchor
+name alone cannot authorize a different checkout.
+
+The model checks the guard at lookup time. It assumes a stable graph during
+each lookup and successful compensating Git operations. It does not cover
+process death during rollback or a second transfer after authorization.
+`lostLegacy` and `lostChild` exercise restoration of the old registration
+and parent respectively.

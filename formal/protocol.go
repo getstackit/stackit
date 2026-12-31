@@ -99,3 +99,17 @@ func (c checker) ownership() error {
 		{"leak", "Paired", collision + " -> Release(red)", anchor},
 	})
 }
+
+func (c checker) worktreeLifecycle() error {
+	const transfer = "TestWorktreeTransfer/"
+	const repair = "Reparent -> DropLegacy"
+	const recovered = "Recovered"
+	const rollback = " -> Fail -> Rollback"
+	return c.protocol("WorktreeLifecycle", "./internal/actions/worktree", []mutation{
+		{"missingOwner", "Quarantine", repair, transfer + "repair"},
+		{"anchorOnly", "RightPath", repair + " -> Publish", transfer + "repair"},
+		{"leakCheckout", recovered, "Reparent -> Checkout" + rollback, transfer + "attach"},
+		{"lostLegacy", recovered, repair + rollback, transfer + "repair"},
+		{"lostChild", recovered, "RemoveCheckout -> Unparent" + rollback, transfer + "detach"},
+	})
+}

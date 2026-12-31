@@ -1,1 +1,1 @@
-[{"n":2027,"time":"2026-12-31T20:27:56.637Z","kind":"noted","changes":{"live/fast":[{"at":["cleaning"],"gone":true},{"at":["updated"],"to":"2026-12-31T20:27:56.636485823Z"}]}}]
+[{"n":2028,"time":"2026-12-31T20:28:08.766Z","kind":"noted","changes":{"live/fast":[{"at":["cleaning"],"to":{"by":"53efbbe8573a4ad9f9448a44d6a3ea05a628f743","check":"formal","commit":"0e34dd611dfbe6c77e720bacbbc1e7cd36796e8c","done":0,"of":10,"started":"2026-12-31T20:28:08.764988361Z"}},{"at":["updated"],"to":"2026-12-31T20:28:08.764989781Z"}]}}]

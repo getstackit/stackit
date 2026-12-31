@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -29,11 +30,11 @@ func (g *interruptRestackRunner) UpdateRefs(ctx context.Context, updates []git.R
 	return err
 }
 
-func (g *interruptRestackRunner) ResetWorktreeWorkingDir(ctx context.Context, path git.WorktreePath) error {
-	if g.resetErr != nil {
-		return g.resetErr
+func (g *interruptRestackRunner) Run(ctx context.Context, args ...string) (string, error) {
+	if slices.Contains(args, "read-tree") && g.resetErr != nil {
+		return "", g.resetErr
 	}
-	return g.Runner.ResetWorktreeWorkingDir(ctx, path)
+	return g.Runner.Run(ctx, args...)
 }
 
 func TestRestackCancellationAfterRefMove(t *testing.T) {
@@ -115,9 +116,11 @@ func (g *rejectRestackRunner) UpdateRefs(ctx context.Context, updates []git.RefU
 	return g.Runner.UpdateRefs(ctx, updates, message)
 }
 
-func (g *rejectRestackRunner) ResetWorktreeWorkingDir(ctx context.Context, path git.WorktreePath) error {
-	g.resets++
-	return g.Runner.ResetWorktreeWorkingDir(ctx, path)
+func (g *rejectRestackRunner) Run(ctx context.Context, args ...string) (string, error) {
+	if slices.Contains(args, "read-tree") {
+		g.resets++
+	}
+	return g.Runner.Run(ctx, args...)
 }
 
 func TestRestackRejectsPartialPublication(t *testing.T) {

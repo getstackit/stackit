@@ -476,9 +476,11 @@ and current branch and parent tips before writing.
 Restack replays commits on detached HEAD with Git's automatic ref updates
 disabled. `git.RestackCheckouts.Commit` prepares the metadata blob and moves the branch
 and metadata together in one conditional ref transaction. A failed blob write
-or rejected transaction leaves both refs at their prior values. The checkout
-reset is a separate Git operation. Restack checks for cancellation between
-branches so that a request to stop cannot interrupt that reset.
+or rejected transaction leaves both refs at their prior values. Updating the
+checkout is a separate Git operation. A two-tree checkout compares the old and
+new commits and protects edits made after inspection. Restack checks for
+cancellation between branches so that a request to stop cannot interrupt that
+checkout.
 
 ### Compare-and-swap on individual writes
 

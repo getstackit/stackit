@@ -159,6 +159,26 @@ func (c RestackCheckouts) Commit(ctx context.Context, store *MetadataStore, upda
 			return fmt.Errorf("failed to prepare metadata blob for %s: %w", name, err)
 		}
 	}
+	// A previous branch's replay or blob preparation may have taken a
+	// long time. Recheck the holder against the actual incoming tree.
+	checkout := c.byBranch[name]
+	if checkout != nil {
+		current, err := c.runner.GetWorktreeCurrentBranch(ctx, checkout.path)
+		if err != nil {
+			return fmt.Errorf("checking worktree %s before moving %s: %w", checkout.path, name, err)
+		}
+		if current != "" && current != name {
+			return fmt.Errorf("cannot move %s: worktree %s switched to %s", name, checkout.path, current)
+		}
+		if current == "" {
+			// Ordinary replay detaches the invoking checkout. Never apply a
+			// two-tree update to a checkout that no longer holds this branch.
+			checkout = nil
+		} else if reason := c.runner.WorktreeResetBlocker(ctx, checkout.path, move.NewRevision); reason != "" {
+			checkout.hold = fmt.Sprintf("worktree %s %s", checkout.path, reason)
+			return &WorktreeHeldError{Branch: name, WorktreePath: checkout.path, Reason: reason}
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -173,10 +193,26 @@ func (c RestackCheckouts) Commit(ctx context.Context, store *MetadataStore, upda
 		return fmt.Errorf("failed to update refs atomically for %s: %w", name, err)
 	}
 	store.RecordCommitted(MetadataTierShared, CommittedMetadata{Branch: name, SHA: sha, Meta: update.Metadata})
-	if checkout := c.byBranch[name]; checkout != nil {
-		if err := c.runner.ResetWorktreeWorkingDir(ctx, checkout.path); err != nil {
-			return fmt.Errorf("updated %s but failed to reset worktree %s: %w", name, checkout.path, err)
-		}
+	if checkout != nil {
+		return RefreshRestackCheckout(ctx, c.runner, checkout.path, move)
+	}
+	return nil
+}
+
+// RefreshRestackCheckout updates the index and files after publication. A
+// two-tree checkout carries unrelated edits forward and refuses to overwrite
+// conflicting saves made even after the final inspection. Never hard-reset
+// on failure: the new ref is visible, but the user still owns those files.
+func RefreshRestackCheckout(ctx context.Context, r Runner, path WorktreePath, move BranchRefUpdate) error {
+	head, err := r.Run(ctx, "-C", path.String(), "rev-parse", "--verify", "HEAD")
+	if err == nil && head != move.NewRevision {
+		return fmt.Errorf("updated %s but HEAD changed in worktree %s; inspect the index and files before staging", move.Branch, path)
+	}
+	if err == nil {
+		_, err = r.Run(ctx, "-C", path.String(), "read-tree", "-u", "-m", move.ExpectedOld, move.NewRevision)
+	}
+	if err != nil {
+		return fmt.Errorf("updated %s but could not refresh worktree %s; inspect the index and files before staging: %w", move.Branch, path, err)
 	}
 	return nil
 }

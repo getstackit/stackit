@@ -263,19 +263,16 @@ func (r *runtimeConflictRunner) Rebase(ctx context.Context, spec git.RebaseSpec)
 }
 
 func (r *runtimeConflictRunner) UpdateRefs(ctx context.Context, updates []git.RefUpdate, reflogMessage string) error {
-	if r.injectRuntimeConflict() {
-		return nil
+	// A successful transaction must actually move HEAD. Inject the
+	// unexpected rebase before sync attempts to restore the checkout.
+	if err := r.Runner.UpdateRefs(ctx, updates, reflogMessage); err != nil {
+		return err
 	}
-	return r.Runner.UpdateRefs(ctx, updates, reflogMessage)
-}
-
-func (r *runtimeConflictRunner) injectRuntimeConflict() bool {
 	if !r.injected {
 		r.injected = true
 		r.rebaseInProgress = true
-		return true
 	}
-	return false
+	return nil
 }
 
 func (r *runtimeConflictRunner) CheckoutBranch(ctx context.Context, branchName string) error {

@@ -21,9 +21,9 @@ checks:
   format:
     run: |
       bash scripts/with-tools.sh go,go:golang.org/x/tools/cmd/goimports sh -c '
-        test -z "$(goimports -local github.com/getstackit/stackit -l apps internal testhelpers | tee /dev/stderr)"'
+        test -z "$(goimports -local github.com/getstackit/stackit -l apps formal internal testhelpers | tee /dev/stderr)"'
     anywhere: true
-    files: &go [apps/cli, apps/server, apps/st-tui, internal, testhelpers, api, scripts, go.mod, go.sum, .golangci.yml, mise.toml]
+    files: &go [apps/cli, apps/server, apps/st-tui, formal, internal, testhelpers, api, scripts, go.mod, go.sum, .golangci.yml, mise.toml]
   # Without a limit it takes 2 GB, which is all that a worker has. On a worker that starts from
   # nothing and shares its 2 CPUs, it needs more than 5 minutes.
   lint:

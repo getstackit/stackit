@@ -23,9 +23,11 @@ func TestDrainReusesNativeRestack(t *testing.T) {
 	tests := []struct {
 		name     string
 		changed  bool // GitHub's rewrite of c has a different message
+		worktree bool
 		unlocked bool // the branches were never locked for draining
 	}{
 		{name: "equivalent remote chain"},
+		{name: "equivalent worktree chain", worktree: true},
 		{name: "different message at tip", changed: true},
 		{name: "branches not locked for draining", unlocked: true},
 	}
@@ -35,14 +37,20 @@ func TestDrainReusesNativeRestack(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			s := scenario.NewRemoteScenario(t).WithLinearStack3()
+			if tt.worktree {
+				s.CreateBranchFromQuiet("anchor", "main").TrackBranch("anchor", "main")
+				require.NoError(t, s.Engine.SetBranchType(ctx, s.Engine.GetBranch("anchor"), git.BranchTypeWorktreeAnchor))
+				s.TrackBranch("a", "anchor")
+			}
 			s.RunGit("push", "origin", "a", "b", "c")
 			remote, err := s.Scene.Repo.RunGitCommandAndGetOutput("remote", "get-url", "origin")
 			require.NoError(t, err)
 			mock := testhelpers.NewMockGitHubServerConfig()
 			branches := engine.BranchesFromNames(s.Engine, []string{"a", "b", "c"})
+			topology := s.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
 			for i, b := range branches {
 				number := git.PRNumber(101 + i)
-				seedMockPR(mock, b.Name(), b.ParentOrTrunk(), int(number))
+				seedMockPR(mock, b.Name(), topology.PRBase(b.Name()), int(number))
 				require.NoError(t, s.Engine.UpsertPrInfo(ctx, b, testhelpers.NewTestPrInfo(number)))
 			}
 			client, owner, repo := testhelpers.NewMockGitHubClient(t, mock)
@@ -79,7 +87,13 @@ func TestDrainReusesNativeRestack(t *testing.T) {
 				require.ErrorContains(t, err, "stackit submit --stack --update-only --branch b")
 			} else {
 				require.NoError(t, err)
-				require.Equal(t, "main", remoteMetadataParent(t, s.Scene.Repo, remote, "b"))
+				parent := "main"
+				if tt.worktree {
+					parent = "anchor"
+				}
+				require.Equal(t, parent, s.Engine.GetBranch("b").ParentOrTrunk())
+				require.Equal(t, parent, remoteMetadataParent(t, s.Scene.Repo, remote, "b"))
+				require.Equal(t, "main", s.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical).PRBase("b"))
 				require.Equal(t, "b", remoteMetadataParent(t, s.Scene.Repo, remote, "c"))
 			}
 			after, err := s.Git.FetchRemoteShas(ctx, "origin")

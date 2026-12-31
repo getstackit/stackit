@@ -151,7 +151,7 @@ func compactSyncSummary(s syncAction.Summary, elapsed time.Duration) string {
 	conflicts := max(s.BranchesSkipped, len(s.ConflictBranches))
 	add(conflicts, actions.Pluralize("conflict", conflicts))
 	add(s.BranchesBlocked, "blocked")
-	add(len(s.SkippedStacks), actions.Pluralize("stack", len(s.SkippedStacks))+" skipped (dirty worktree)")
+	add(len(s.SkippedStacks), actions.Pluralize("stack", len(s.SkippedStacks))+" skipped (worktree hold)")
 	updated := s.BranchesSynced
 	if s.TrunkUpdated {
 		updated++

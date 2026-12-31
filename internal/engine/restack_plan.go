@@ -54,6 +54,7 @@ func (e *engineImpl) PlanRestack(ctx context.Context, branches Branches) (*Resta
 	// and trunk in two batched reads instead of per-branch git calls. Planning
 	// is read-only, so the snapshot stays valid for the whole loop.
 	metaMap, revMap, _ := e.collectRestackData(ctx, branches.Names())
+	holds := e.missingBaseHolds(ctx, metaMap, revMap)
 	plan.tips = revMap
 	ancestryRanges := make([]git.RevRange, 0, len(branches))
 	remoteRefs := make([]string, 0)
@@ -84,6 +85,10 @@ func (e *engineImpl) PlanRestack(ctx context.Context, branches Branches) (*Resta
 	for _, branch := range branches {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if reason := holds[branch.Name()]; reason != "" {
+			planner.add(ctx, skippedRestack(branch.Name(), RestackBranchResult{Result: RestackUnneeded, HeldBy: reason}))
+			continue
 		}
 		item, err := planner.branch(ctx, branch)
 		if err != nil {

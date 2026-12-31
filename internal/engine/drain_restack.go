@@ -49,6 +49,9 @@ func (e *engineImpl) ReuseDrainRestack(ctx context.Context, names []string, befo
 
 	branches := BranchesFromNames(e, names)
 	local := e.BatchRevisions(ctx, branches)
+	// Compare the published chain. Applying the verified tips leaves each
+	// local ownership edge (including a worktree anchor) intact.
+	topology := e.StackSnapshot(ctx, SortStrategyAlphabetical)
 	parent := e.Trunk()
 	base, err := parent.Revision(ctx)
 	if err != nil {
@@ -58,7 +61,7 @@ func (e *engineImpl) ReuseDrainRestack(ctx context.Context, names []string, befo
 	prepared := PreparedRestack{owner: e, steps: make(map[string]preparedStep, len(names))}
 	for _, branch := range branches {
 		name := branch.Name()
-		if branch.LockReason() != LockReasonDraining || branch.IsFrozen() || branch.ParentOrTrunk() != parent.Name() ||
+		if branch.LockReason() != LockReasonDraining || branch.IsFrozen() || topology.PRBase(name) != parent.Name() ||
 			local[name] == "" || !e.sameChanges(ctx, git.RevRange{Base: base, Head: local[name]}, git.RevRange{Base: remoteBase, Head: tips[name]}) {
 			return nil, fmt.Errorf("branch %s: %w", name, ErrRemoteRestackMismatch)
 		}

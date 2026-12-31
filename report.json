@@ -1,1 +1,1 @@
-[{"n":1585,"time":"2026-12-31T19:01:05.514Z","kind":"noted","changes":{"queue/main":[{"at":["interrupted","on","7fad6dfc5c14499b2be9eddc71d5797e"],"to":"linux/amd64"},{"at":["interrupted","passed","7fad6dfc5c14499b2be9eddc71d5797e"],"to":51000000000}]}}]
+[{"n":1586,"time":"2026-12-31T19:01:23.205Z","kind":"branches-deleted","commits":["ccd23a0ef72ecfa40a1e35648fcc89c1a52dc88b","a15089c23fce4913f0c7ebb77d12eab70912f019"],"branches":["test/formal-metadata","test/formal-reservation"],"automatic":true}]

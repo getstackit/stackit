@@ -17,9 +17,29 @@ import (
 )
 
 type externalOptions struct {
-	prepare, abort, dry, yes, json bool
-	branch, head                   string
-	number                         int
+	refresh, withdrawn, inspect, prepare, abort, dry, yes, json bool
+	branch, head                                                string
+	number                                                      int
+}
+
+func newRefreshCmd() *cobra.Command {
+	o := externalOptions{refresh: true}
+	cmd := &cobra.Command{Use: "refresh", Short: "Reuse a clean external preparation or replace withdrawn work", SilenceUsage: true, RunE: func(cmd *cobra.Command, args []string) error {
+		if len(args) != 0 || o.number <= 0 || !pr.FullOID(o.head) {
+			return externalError(cmd, o.json, errors.New("expected --pr and --head with the full prepared commit ID"))
+		}
+		if !o.dry && !o.yes {
+			return writePermissionError(cmd.OutOrStdout(), o.json, cmd.CommandPath())
+		}
+		return runExternal(cmd, o)
+	}}
+	cmd.Flags().IntVar(&o.number, "pr", 0, "Original consolidation PR number")
+	cmd.Flags().StringVar(&o.head, "head", "", "Expected full prepared commit ID")
+	cmd.Flags().BoolVar(&o.withdrawn, "withdrawn", false, "Confirm the exact PR and head have no active queue request")
+	cmd.Flags().BoolVar(&o.dry, "dry-run", false, "Preview reuse or replacement without publication")
+	cmd.Flags().BoolVarP(&o.yes, "yes", "y", false, "Apply the refresh")
+	cmd.Flags().BoolVar(&o.json, "json", false, "Emit one JSON response")
+	return cmd
 }
 
 func newReconcileCmd(abort bool) *cobra.Command {
@@ -65,14 +85,14 @@ func writeExternal(out io.Writer, r action.ExternalResult, err error) error {
 
 func runExternal(cmd *cobra.Command, o externalOptions) error {
 	opts := common.GetGlobalOptions(cmd)
-	opts.AllowUninitialized = !o.prepare
+	opts.AllowUninitialized = !o.prepare && !o.refresh
 	stdout := cmd.OutOrStdout()
 	if o.json {
 		opts.Interactive = false
 		cmd.SetOut(cmd.ErrOrStderr())
 		defer cmd.SetOut(stdout)
 	}
-	if !opts.Interactive && !o.yes && !o.dry {
+	if !opts.Interactive && !o.yes && !o.dry && !o.inspect {
 		return writePermissionError(stdout, o.json, cmd.CommandPath())
 	}
 	var result action.ExternalResult
@@ -95,6 +115,12 @@ func runExternal(cmd *cobra.Command, o externalOptions) error {
 			})
 		}
 		c := action.Candidate{Revision: pr.Revision{Branch: o.branch, SHA: o.head}, PR: git.PRNumber(o.number)}
+		if o.refresh {
+			return e.Refresh(ctx.Context, c, o.dry, o.withdrawn)
+		}
+		if o.inspect {
+			return e.Inspect(ctx.Context, c)
+		}
 		return e.Reconcile(ctx.Context, c, o.abort, func(candidate action.Candidate) error {
 			if o.yes {
 				return nil
@@ -108,6 +134,14 @@ func runExternal(cmd *cobra.Command, o externalOptions) error {
 	if o.json {
 		return writeExternal(stdout, result, err)
 	}
+	if o.refresh && result.Previous != nil {
+		cmd.Printf("Previous #%d %s, action %s\n", result.Previous.PR, result.Previous.SHA, result.Action)
+		for i, m := range result.Members {
+			if i < len(result.PreviousMembers) {
+				cmd.Printf("#%d %s %s -> %s\n", m.PR, m.Branch, result.PreviousMembers[i].SHA, m.SHA)
+			}
+		}
+	}
 	if result.Consolidation != nil {
 		c := result.Consolidation
 		cmd.Printf("Consolidation %s %s %s\n", c.Branch, c.SHA, c.URL)
@@ -115,13 +149,25 @@ func runExternal(cmd *cobra.Command, o externalOptions) error {
 	for _, w := range result.Warnings {
 		cmd.PrintErrln(w)
 	}
+	if o.inspect && err == nil {
+		cmd.Printf("%s %s captured %s current %s, utility head %s, PR %s, queue %s\n", result.Repository, result.Base.Branch, result.Base.SHA, result.TrunkHead, result.UtilityHead, result.PRState, result.Queue)
+		for i, m := range result.Members {
+			x := result.Results[i]
+			cmd.Printf("#%d %s %s remote %s locked=%t %s\n", m.PR, m.Branch, m.SHA, x.RemoteHead, x.Locked, x.Action)
+		}
+		cmd.Println(result.State)
+		if result.Command != "" {
+			cmd.Println(result.Command)
+		}
+		return nil
+	}
 	for _, m := range result.Results {
 		cmd.Printf("#%d %s %s\n", m.PR, m.Action, m.Message)
 	}
 	if err != nil {
 		return err
 	}
-	if o.dry {
+	if o.dry && !o.refresh {
 		cmd.Printf("Would publish a consolidation targeting %s at %s and stop for the external queue.\n", result.Base.Branch, result.Base.SHA)
 		for _, m := range result.Members {
 			cmd.Printf("#%d %s %s\n", m.PR, m.Branch, m.SHA)

@@ -13,9 +13,11 @@ import (
 
 // MemberResult records independent reconciliation outcomes for callers.
 type MemberResult struct {
-	PR      git.PRNumber `json:"pr"`
-	Action  string       `json:"action"`
-	Message string       `json:"message,omitempty"`
+	PR         git.PRNumber `json:"pr"`
+	RemoteHead string       `json:"remote_head,omitempty"`
+	Locked     bool         `json:"locked,omitempty"`
+	Action     string       `json:"action"`
+	Message    string       `json:"message,omitempty"`
 }
 
 // Reconcile verifies the caller's expected revision against the forge and
@@ -43,44 +45,11 @@ func (e *External) Reconcile(ctx context.Context, c Candidate, abort bool, confi
 	} else if !abort || c.PR != 0 || c.Branch == "" {
 		return errors.New("provide --pr, or --branch alone to abort before PR creation")
 	}
-	if !strings.HasPrefix(c.Branch, "stack-merge-external-") {
-		return errors.New("expected an external consolidation branch")
-	}
-	if _, err := e.git.Run(ctx, "check-ref-format", headRef(c.Branch)); err != nil {
+	if err := e.loadCandidate(ctx, c); err != nil {
 		return err
 	}
-	r.Consolidation = &c
-	trunk, err := e.trunk(ctx)
-	if err != nil {
-		return err
-	}
-	refs, err := e.refs(ctx, headRef(c.Branch))
-	if err != nil {
-		return err
-	}
-	if sha := refs[headRef(c.Branch)]; sha != "" {
-		if sha != c.SHA {
-			return e.fail(mismatch, false, errors.New("utility head changed"))
-		}
-		if err = e.fetch(ctx, headRef(c.Branch)); err != nil {
-			return err
-		}
-	} else if _, objectErr := e.git.Run(ctx, "cat-file", "-e", c.SHA+"^{commit}"); objectErr != nil && c.PR > 0 {
-		if err = e.fetch(ctx, fmt.Sprintf("refs/pull/%d/head", c.PR)); err != nil {
-			return err
-		}
-	}
-	p, err := e.readCandidate(ctx, c)
-	if err != nil {
-		return e.fail(mismatch, false, err)
-	}
-	r.Preparation = p
-	for _, m := range p.Members {
-		if m.PR == c.PR {
-			return errors.New("consolidation cannot be its own member")
-		}
-	}
-	if err = e.checkLanding(ctx, c, trunk, abort); err != nil {
+	p := r.Preparation
+	if err := e.checkLanding(ctx, c, r.TrunkHead, abort); err != nil {
 		return err
 	}
 	s, err := e.snapshot(ctx, p)
@@ -122,11 +91,11 @@ func (e *External) Reconcile(ctx context.Context, c Candidate, abort bool, confi
 			edits.remote[ref] = meta.WithPrInfo(info)
 		}
 	}
-	cleaner := NewPRCleaner(e.deps, e.deps.Engine, PRCleanupConfig{Source: CleanupSourceConsolidate, ConsolidationPRNumber: c.PR})
+
 	var failures []error
 	for _, m := range p.Members {
 		result := MemberResult{PR: m.PR}
-		result.Action, err = e.reconcileMember(ctx, c, m, abort, cleaner.buildFooter())
+		result.Action, err = e.reconcileMember(ctx, c, m, abort)
 		if err != nil {
 			result.Action = "failed"
 			result.Message = err.Error()
@@ -197,7 +166,7 @@ func (e *External) abortCandidate(ctx context.Context, c Candidate) error {
 	}
 }
 
-func (e *External) reconcileMember(ctx context.Context, c Candidate, m pr.Member, abort bool, footer string) (string, error) {
+func (e *External) reconcileMember(ctx context.Context, c Candidate, m pr.Member, abort bool) (string, error) {
 	if c.PR == 0 {
 		return "preserved", nil
 	}
@@ -209,18 +178,20 @@ func (e *External) reconcileMember(ctx context.Context, c Candidate, m pr.Member
 		if p == nil {
 			return "", errors.New("missing member PR")
 		}
-		if p.State == git.PRStateMerged {
-			return "already_merged", nil
+		if p.Draft || !e.matches(p, m) {
+			return "preserved_changed", nil
 		}
-		if p.State == git.PRStateClosed {
-			return "already_closed", nil
-		}
-		if p.State != git.PRStateOpen || p.Draft || !e.matches(p, m) {
+		if p.State != git.PRStateOpen && p.State != git.PRStateClosed && p.State != git.PRStateMerged {
 			return "preserved_changed", nil
 		}
 		body := strings.ReplaceAll(p.Body, notice(c), "")
-		if !abort && !strings.Contains(body, footer) {
-			body += footer
+		// readCandidate verified the ordered member ancestry, and
+		// checkLanding proved that the exact prepared commit is on trunk.
+		if !abort {
+			banner := fmt.Sprintf("> **Landed through #%d** in [%s](https://github.com/%s/commit/%s). This PR's pinned head `%s` is included on `%s`.\n\n", c.PR, c.SHA[:8], e.repo, c.SHA, m.SHA, e.Result.Base.Branch)
+			if !strings.Contains(body, banner) {
+				body = banner + body
+			}
 		}
 		if body != p.Body {
 			if pass > 0 {
@@ -230,6 +201,12 @@ func (e *External) reconcileMember(ctx context.Context, c Candidate, m pr.Member
 				return "", err
 			}
 			continue
+		}
+		if p.State == git.PRStateMerged {
+			return "already_merged", nil
+		}
+		if p.State == git.PRStateClosed {
+			return "already_closed", nil
 		}
 		if abort {
 			return "preserved", nil

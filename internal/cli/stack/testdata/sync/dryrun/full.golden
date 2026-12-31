@@ -10,8 +10,8 @@ Would restack:
   feat-api on main
   feat-ui on feat-api
 
-Skipped (worktree has uncommitted changes):
-  feat-wip
+Skipped stacks:
+  feat-wip (uncommitted changes)
 
 Summary: would pull trunk, delete 1, restack 2, skip 1 stack
 Run stackit sync --restack to apply.

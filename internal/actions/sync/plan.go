@@ -23,7 +23,7 @@ type DryRunPlan struct {
 	Clean             []DryRunCleanItem   // branches that would be deleted
 	Restack           []DryRunRestackItem // branches that would be restacked
 	RestackStacks     []string            // deduped stack roots covering the restack set (JSON only)
-	SkippedStacks     []string            // dirty-worktree anchors whose stacks are skipped
+	SkippedStacks     []actions.RestackWorktreeHold
 	RestackRequested  bool
 	AllStacks         bool
 	NoRestack         bool
@@ -51,8 +51,10 @@ func (p DryRunPlan) Result() DryRunResult {
 		WouldClean:         []string{},
 		WouldRestack:       []string{},
 		WouldRestackStacks: p.RestackStacks,
-		SkippedStacks:      p.SkippedStacks,
 		TrunkStateUnknown:  p.TrunkStateUnknown,
+	}
+	for _, hold := range p.SkippedStacks {
+		result.SkippedStacks = append(result.SkippedStacks, hold.StackRoot)
 	}
 	for _, c := range p.Clean {
 		result.WouldClean = append(result.WouldClean, c.Branch)
@@ -90,11 +92,10 @@ func PlanDryRun(ctx context.Context, deps Deps, opts Options) (DryRunPlan, error
 		plan.PullRevision = git.ShortRevision(remoteStatus.RemoteSha, 0)
 	}
 
-	holds, _ := actions.ManagedWorktreeHolds(ctx, eng)
+	plan.SkippedStacks, _ = actions.ManagedWorktreeHolds(ctx, eng)
 	dirty := dirtyAnchorSet{}
-	for _, hold := range holds {
+	for _, hold := range plan.SkippedStacks {
 		dirty[hold.StackRoot] = true
-		plan.SkippedStacks = append(plan.SkippedStacks, hold.StackRoot)
 	}
 	// Suppress cleanup diagnostics in the machine-readable response.
 	deps.Cleanup.Out = output.NewNullOutput()

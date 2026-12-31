@@ -96,3 +96,26 @@ func TestWorktreeRestoreRetry(t *testing.T) {
 	require.Equal(t, "original", string(data))
 	sh.Git("worktree lock " + path).Git("worktree unlock " + path)
 }
+
+func TestArchivedWorktreeRestackGuidance(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t, WithRemote())
+	sh.SetWorktreeBasePath(t.TempDir()).Run("wt create park")
+	w := sh.InWorktree(sh.GetWorktreePath("park"))
+	w.WriteFile("tracked", "base").Run("create feature -m feature")
+	w.WriteUnstaged("tracked", "pending")
+	tip := w.Git("rev-parse HEAD").Output()
+	sh.Run("wt archive park")
+	for _, command := range []string{"restack --all-stacks", "restack --all-stacks --json", "sync --restack --all-stacks", "sync --dry-run --restack --all-stacks"} {
+		sh.Run(command).OutputContains("archived").OutputNotContains("uncommitted changes").
+			OutputNotContains("dirty worktree").OutputNotContains("Commit or stash").OutputNotContains("commit or stash")
+		if command == "restack --all-stacks" || command == "sync --restack --all-stacks" {
+			sh.OutputContains("st worktree restore -- park")
+		}
+	}
+	require.Equal(t, tip, w.Git("rev-parse HEAD").Output())
+	sh.Run("worktree restore -- park")
+	data, err := os.ReadFile(filepath.Join(w.Dir(), "tracked"))
+	require.NoError(t, err)
+	require.Equal(t, "pending", string(data))
+}

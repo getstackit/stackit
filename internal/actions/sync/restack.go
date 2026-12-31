@@ -30,6 +30,11 @@ func restackCandidates(s *engine.StackSnapshot, opts Options, dirty dirtyAnchorS
 	add := func(name string) {
 		b, ok := s.Branch(name)
 		if ok && b.Parent != "" && !blocked[name] && !dirty[s.StackRoot(name)] {
+			// A drain selects PR branches only. Advance the local marker
+			// with its root so their recorded revisions still agree.
+			if parent, ok := s.Branch(b.Parent); ok && parent.IsWorktreeAnchor() {
+				selected[parent.Name] = parent.Depth
+			}
 			selected[name] = b.Depth
 		}
 	}

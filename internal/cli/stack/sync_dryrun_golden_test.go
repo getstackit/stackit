@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/actions/sync"
 	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/testhelpers/golden"
@@ -57,7 +58,7 @@ func syncDryRunGoldenCases() []syncDryRunGoldenCase {
 					{Branch: "feat-api", Parent: "main"},
 					{Branch: "feat-ui", Parent: "feat-api"},
 				},
-				SkippedStacks: []string{"feat-wip"},
+				SkippedStacks: []actions.RestackWorktreeHold{{StackRoot: "feat-wip", Reason: "uncommitted changes"}},
 			},
 		},
 	}

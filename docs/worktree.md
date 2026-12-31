@@ -164,7 +164,8 @@ the dependents onto trunk before running sync again to clean up the source.
 `wt list --json` adds a `dependency` object with the source branch, its
 owning worktree when available, the recorded base, the current tip and
 `needs_restack`. If the branch was removed or renamed outside Stackit,
-restore the missing local branch before restacking. Stackit refuses to delete
+restore the missing local branch before restacking its dependents. Other
+stacks can still restack while the source is missing. Stackit refuses to delete
 a source branch while another worktree still depends on it. This includes
 untracking the source, popping it or folding it into another branch. When
 splitting by hunk, keep the original name on one of the split branches.
@@ -370,7 +371,10 @@ Removes the worktree directory but preserves all stack branches in the main repo
 stackit worktree detach my-feature
 ```
 
-Detach reparents children of the hidden anchor to the anchor's parent, unregisters the worktree, and deletes the anchor branch.
+Detach keeps each branch on its existing PR base, unregisters the worktree,
+and deletes the hidden anchor. For a dependent worktree, the source chosen
+with `--from` becomes the direct parent of the stack roots. Restore a missing
+source branch before detaching a stack.
 
 **Options:**
 - `--force`: Detach even with uncommitted changes

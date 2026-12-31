@@ -34,7 +34,8 @@ type Engine interface {
 // Deps are the collaborators squash needs. Adapters build them from their own
 // runtime state; the action never sees bootstrap types.
 type Deps struct {
-	Engine Engine
+	Preview func() error
+	Engine  Engine
 	actions.MutationDeps
 	Log output.Logger
 	// Verify runs git commit hooks when set (the inverse of --no-verify).
@@ -63,6 +64,9 @@ func Action(ctx context.Context, deps Deps, opts Options) error {
 		return err
 	}
 
+	if deps.Preview != nil {
+		return deps.Preview()
+	}
 	if currentBranch != originalBranch {
 		if err := eng.CheckoutBranch(ctx, *currentBranch); err != nil {
 			return fmt.Errorf("checkout %s: %w", currentBranch.Name(), err)

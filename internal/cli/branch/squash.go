@@ -6,6 +6,7 @@ import (
 
 	"github.com/getstackit/stackit/internal/app/actiondeps"
 
+	"github.com/getstackit/stackit/internal/actions/impact"
 	"github.com/getstackit/stackit/internal/actions/squash"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
@@ -14,6 +15,7 @@ import (
 // NewSquashCmd creates the squash command
 func NewSquashCmd() *cobra.Command {
 	var (
+		dryRun      bool
 		message     string
 		messageFile string
 		edit        bool
@@ -46,8 +48,11 @@ Examples:
 				// Otherwise (edit is true, the default), noEdit = false (will edit)
 				noEditFlag := noEdit || !edit
 
-				// Run squash action
-				return squash.Action(ctx.Context, squash.Deps{
+				var preview func() error
+				if dryRun {
+					preview = func() error { return common.Preview(cmd, ctx, impact.Request{Operation: "squash"}) }
+				}
+				return squash.Action(ctx.Context, squash.Deps{Preview: preview,
 					Engine:       ctx.Engine,
 					MutationDeps: actiondeps.Mutation(ctx),
 					Log:          ctx.Logger,
@@ -65,5 +70,6 @@ Examples:
 	cmd.Flags().BoolVar(&edit, "edit", true, "Modify the existing commit message.")
 	cmd.Flags().BoolVarP(&noEdit, "no-edit", "n", false, "Don't modify the existing commit message. Takes precedence over --edit")
 
+	common.AddPreviewFlags(cmd, &dryRun)
 	return cmd
 }

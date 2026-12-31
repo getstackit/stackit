@@ -1,1 +1,1 @@
-[{"n":1723,"time":"2026-12-31T19:35:56.204Z","kind":"noted","changes":{"queue/main":[{"at":["gateWait"],"gone":true},{"at":["pulls","seen","ci/formal-cli-input"],"gone":true}]}}]
+[{"n":1724,"time":"2026-12-31T19:36:37.259Z","kind":"noted","changes":{"queue/main":[{"at":["stacks","on","ci/formal-cli-input"],"gone":true}]}}]

@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/getstackit/stackit/internal/subprocess"
 )
 
 // CloneParams describes a repository to clone for serving.
@@ -40,7 +42,7 @@ func EnsureClone(ctx context.Context, p CloneParams) error {
 	cmd := exec.CommandContext(ctx, "git", "clone", "--", p.CloneURL, p.Dest)
 	cmd.Env = gitEnv(p.Token)
 
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := subprocess.CombinedOutput(cmd); err != nil {
 		// Leave no half-written checkout behind so a retry starts clean.
 		_ = os.RemoveAll(p.Dest)
 		return fmt.Errorf("git clone %s: %w: %s", p.CloneURL, err, strings.TrimSpace(string(out)))

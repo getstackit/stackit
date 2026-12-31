@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/getstackit/stackit/internal/subprocess"
 	"github.com/getstackit/stackit/internal/term"
 )
 
@@ -158,7 +159,6 @@ func (r *runner) exec(ctx context.Context, c command) (string, error) {
 		args = slices.Concat(parsedOutputConfig, args)
 	}
 	cmd := exec.CommandContext(ctx, c.name, args...)
-	cmd.WaitDelay = CommandWaitDelay
 	// An empty Dir runs in the current working directory, which is what a
 	// runner with no repo root wants.
 	cmd.Dir = r.getRepoRoot()
@@ -204,7 +204,7 @@ func (r *runner) exec(ctx context.Context, c command) (string, error) {
 		cmd.Stdin = strings.NewReader(c.stdin)
 	}
 
-	if err := cmd.Run(); err != nil {
+	if err := subprocess.Run(cmd); err != nil {
 		// Report a timeout as the timeout, not as the "signal: killed" exit it
 		// caused, so callers can match context.DeadlineExceeded.
 		if ctxErr := ctx.Err(); errors.Is(ctxErr, context.DeadlineExceeded) {

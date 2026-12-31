@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"github.com/getstackit/stackit/internal/subprocess"
 )
 
 // MirrorFetch updates a server-managed checkout to mirror its remote: it
@@ -32,7 +34,7 @@ func MirrorFetch(ctx context.Context, repoRoot, remote, token string) error {
 		"+refs/stackit/stacks/*:refs/stackit/stacks/*",
 	)
 	cmd.Env = gitEnv(token)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := subprocess.CombinedOutput(cmd); err != nil {
 		return fmt.Errorf("git mirror-fetch %s: %w: %s", remote, err, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -49,7 +51,7 @@ func detachHead(ctx context.Context, repoRoot string) error {
 		return nil
 	}
 	cmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "checkout", "--detach")
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := subprocess.CombinedOutput(cmd); err != nil {
 		return fmt.Errorf("detach HEAD: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil

@@ -1,1 +1,1 @@
-[{"n":1093,"time":"2026-12-30T17:24:27.09Z","kind":"noted","writers":{"disproved/published":{"id":"747ded5c0e23","began":"2026-12-30T17:24:04.887230328Z"}}}]
+[{"n":1094,"time":"2026-12-31T11:16:01.127Z","kind":"work-pushed","branch":"claude/great-noether-vzqc61","commit":"10ce0559dd99ebcdf77e6af2aa13c8384227be7a","title":"fix: stop split from hanging when the original branch name is dropped","by":"Claude"}]

@@ -582,79 +582,30 @@ func (e *engineImpl) RestoreSnapshot(ctx context.Context, snapshotID string) err
 		}
 	}
 
-	// Get current branches
-	currentBranches, err := e.git.GetAllBranchNames(ctx)
+	updates, err := e.snapshotUpdates(ctx, snapshot)
 	if err != nil {
-		return fmt.Errorf("failed to get current branches: %w", err)
+		return fmt.Errorf("cannot prepare snapshot restore: %w", err)
 	}
-
-	// Identify branches to delete (branches that exist now but not in snapshot)
-	branchesToDelete := make(map[string]bool)
-	for _, branchName := range currentBranches {
-		if _, exists := snapshot.BranchSHAs[branchName]; !exists {
-			// Don't delete trunk
-			if branchName != e.trunk {
-				branchesToDelete[branchName] = true
+	// Leave a branch before deleting it. Prefer the original checkout when
+	// trunk is held by the main worktree.
+	for _, update := range updates {
+		if update.IsDelete && update.RefName == git.BranchRefName(e.currentBranch) {
+			target := snapshot.CurrentBranch
+			if target == "" || !slices.Contains(e.state.branches, target) {
+				target = e.trunk
 			}
-		}
-	}
-
-	// Delete branches that were created after the snapshot
-	// Get trunk name while holding lock to avoid deadlock
-	trunkName := e.trunk
-	for branchName := range branchesToDelete {
-		// If we're on this branch, switch to trunk first
-		if branchName == e.currentBranch {
-			// Access trunk directly while holding the lock (avoid deadlock from e.Trunk() trying to acquire RLock)
-			trunkBranch := NewBranch(trunkName, e)
-			if err := e.git.CheckoutBranch(ctx, trunkBranch.Name()); err != nil {
-				return fmt.Errorf("failed to switch to trunk before deleting branch: %w", err)
+			if err := e.git.CheckoutBranch(ctx, target); err != nil {
+				return fmt.Errorf("failed to switch branches before restore: %w", err)
 			}
-			e.currentBranch = trunkName
+			e.currentBranch = target
+			break
 		}
-		// Delete the branch
-		branch := e.GetBranch(branchName)
-		if err := e.git.DeleteBranch(ctx, branch.Name()); err != nil {
-			// Log but continue - branch might not exist or might be protected
-			continue
-		}
-	}
-
-	// Collect all ref updates for atomic restore
-	updates := make([]git.RefUpdate, 0, len(snapshot.BranchSHAs)+len(snapshot.MetadataSHAs))
-
-	for branchName, sha := range snapshot.BranchSHAs {
-		updates = append(updates, git.RefUpdate{
-			RefName: git.BranchRefName(branchName),
-			NewSHA:  sha,
-		})
-	}
-
-	for branchName, sha := range snapshot.MetadataSHAs {
-		updates = append(updates, git.RefUpdate{
-			RefName: git.MetadataRefName(branchName),
-			NewSHA:  sha,
-		})
 	}
 
 	// Atomic restore of all refs
 	reflogMessage := fmt.Sprintf("stackit undo: restored to before '%s'", snapshot.Command)
 	if err := e.git.UpdateRefs(ctx, updates, reflogMessage); err != nil {
 		return fmt.Errorf("failed to restore snapshot atomically: %w", err)
-	}
-
-	// Delete metadata refs that were created after the snapshot (separate operation)
-	currentMetadataRefs, err := e.metadata.ListMetadata(ctx)
-	if err == nil {
-		var toDelete []string
-		for branchName := range currentMetadataRefs {
-			if _, exists := snapshot.MetadataSHAs[branchName]; !exists {
-				toDelete = append(toDelete, git.MetadataRefName(branchName))
-			}
-		}
-		if len(toDelete) > 0 {
-			_ = e.git.DeleteRefs(ctx, toDelete...)
-		}
 	}
 
 	// Rebuild engine state

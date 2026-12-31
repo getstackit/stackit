@@ -1,0 +1,130 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/getstackit/stackit/internal/git"
+)
+
+// snapshotUpdates runs under e.mu. Compare actual refs, not the engine cache.
+// Omitting unchanged refs also keeps a sibling commit made after inspection
+// out of the transaction. Lease each changed ref against that same inspection.
+func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot) ([]git.RefUpdate, error) {
+	heads, err := e.git.ListRefs(ctx, git.BranchRefPrefix)
+	if err != nil {
+		return nil, err
+	}
+	current, err := e.metadata.ListMetadata(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var updates []git.RefUpdate
+	touched := map[string]bool{snapshot.CurrentBranch: true}
+	compare := func(name, ref, oldSHA, newSHA string) {
+		if oldSHA == newSHA {
+			return
+		}
+		touched[name] = true
+		updates = append(updates, git.RefUpdate{
+			RefName: ref, OldSHA: oldSHA, NewSHA: newSHA,
+			MustNotExist: oldSHA == "", IsDelete: newSHA == "",
+		})
+	}
+	for ref, sha := range heads {
+		name := strings.TrimPrefix(ref, git.BranchRefPrefix)
+		if _, ok := snapshot.BranchSHAs[name]; !ok && name != e.trunk {
+			compare(name, ref, sha, "")
+		}
+	}
+	for name, sha := range snapshot.BranchSHAs {
+		ref := git.BranchRefName(name)
+		compare(name, ref, heads[ref], sha)
+	}
+	for name, sha := range current {
+		if _, ok := snapshot.MetadataSHAs[name]; !ok {
+			compare(name, git.MetadataRefName(name), sha, "")
+		}
+	}
+	for name, sha := range snapshot.MetadataSHAs {
+		compare(name, git.MetadataRefName(name), current[name], sha)
+	}
+	if err := e.checkSnapshotOwners(ctx, touched, current, snapshot.MetadataSHAs); err != nil {
+		return nil, err
+	}
+	return updates, nil
+}
+
+func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string]bool, graphs ...MetadataSHAMap) error {
+	checkouts, err := e.git.ListWorktrees(ctx)
+	if err != nil {
+		return err
+	}
+	local, err := git.CanonicalWorktreePath(e.worktreeRoot())
+	if err != nil {
+		return err
+	}
+	for _, wt := range checkouts {
+		if wt.Branch == "" || !touched[wt.Branch] {
+			continue
+		}
+		path, err := git.CanonicalWorktreePath(wt.Path)
+		if err != nil {
+			return err
+		}
+		if path != local {
+			return fmt.Errorf("cannot restore %s: checked out in another worktree at %s", wt.Branch, path)
+		}
+	}
+
+	owners, err := e.WorktreeOwnershipByStackRoot(ctx)
+	if err != nil {
+		return err
+	}
+	// A sibling may have switched branches. Check descendants in both graphs
+	// so a delete or a restore cannot cross the ownership boundary either way.
+	for _, graph := range graphs {
+		seen := map[string]bool{}
+		for name := range touched {
+			for branch := name; branch != "" && !seen[branch]; {
+				seen[branch] = true
+				if owner, ok := owners[branch]; ok {
+					if owner.Err != nil {
+						return owner.Err
+					}
+					path, err := git.CanonicalWorktreePath(owner.Worktree.Path)
+					if err != nil {
+						return err
+					}
+					if path != local {
+						return fmt.Errorf("cannot restore %s: belongs to another worktree at %s", name, path)
+					}
+					break
+				}
+				sha := graph[branch]
+				if sha == "" {
+					break
+				}
+				content, err := git.ObjectContent(e.git.ReadObjects(ctx, sha))
+				if err != nil {
+					return fmt.Errorf("cannot read ownership of %s: %w", branch, err)
+				}
+				var meta git.Meta
+				if err := json.Unmarshal([]byte(content), &meta); err != nil {
+					return fmt.Errorf("cannot inspect ownership of %s: %w", branch, err)
+				}
+				if meta.GetBranchType() == git.BranchTypeWorktreeAnchor {
+					return fmt.Errorf("cannot restore %s: worktree anchor %s has no registration", name, branch)
+				}
+				parent := meta.GetParentBranchName()
+				if parent == nil {
+					break
+				}
+				branch = *parent
+			}
+		}
+	}
+	return nil
+}

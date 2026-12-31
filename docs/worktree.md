@@ -434,6 +434,14 @@ holds and how the captures are anchored.
 
 ---
 
+Before restoring refs, undo and abort check both the current and saved parent
+chains. If the restore would change a branch held by another checkout or a
+stack owned by a different managed worktree, Stackit refuses the restore.
+This includes changes to shared branch metadata. Unchanged refs stay out of
+the write, so restoring local work leaves a sibling's concurrent commit alone.
+Git applies the planned ref updates and deletions together, rejecting the
+transaction if a ref changed after inspection.
+
 ## How Anchor Branches Work
 
 When you create a worktree with `wt create`, Stackit creates an **anchor branch** — a special marker branch with no commits that connects your worktree's stack to trunk. Anchors are an implementation detail that you generally don't need to think about; Stackit handles them transparently.

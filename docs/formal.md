@@ -1,12 +1,12 @@
 # Checking restack with TLA+
 
-Run the same check as Trib from the repository root.
+Run the formal check from the repository root.
 
 ```sh
-bash scripts/with-tools.sh go python3 formal/check.py
+go run ./formal
 ```
 
-You need Git, Python 3 and mise. The first run installs a pinned Java runtime
+You need Git, Go and mise. The first run installs a pinned Java runtime
 and caches a checksum-verified TLC jar. Ordinary Go tests need neither.
 
 ## What the check covers
@@ -47,5 +47,5 @@ by that publication. It also checks reported holds and errors. Adding a
 child update after a hold or reporting a lost edit must fail replay.
 
 When a schedule changes, compare the trace with the Go calls before updating
-the mapping in [check.py](../formal/check.py). Add an injection point if the
+the mapping in [replay.go](../formal/internal/replay/replay.go). Add an injection point if the
 fixture cannot reproduce the order. Keep the failing schedule as a Go test.

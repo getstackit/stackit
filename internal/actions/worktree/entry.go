@@ -16,6 +16,7 @@ import (
 
 // ListOptions contains options for the list action
 type ListOptions struct {
+	Archived       bool
 	Scope          string
 	Abandoned      bool
 	NeedsAttention bool
@@ -174,6 +175,9 @@ func (e Entry) MarshalJSON() ([]byte, error) {
 // needsAttention is a session filter. A successful run can leave edits
 // behind, and a clean stack of branches may already be ready for review.
 func (e Entry) needsAttention() bool {
+	if e.Session != nil && e.Session.State == session.Archived {
+		return false
+	}
 	if e.Dependency != nil && e.Dependency.NeedsRestack {
 		return true
 	}
@@ -277,7 +281,7 @@ func inspectWorktreeEntry(ctx context.Context, eng engine.Engine, wt engine.Work
 
 		isDirty, err := eng.WorktreeHasUncommittedChanges(ctx, wt.Path)
 		if err == nil {
-			if isDirty {
+			if isDirty && (entry.Session == nil || entry.Session.State != session.Archived) {
 				entry.Lifecycle.Changes = WorktreeChangesDirty
 			}
 		}
@@ -410,6 +414,9 @@ func listEntries(ctx context.Context, deps Deps, opts ListOptions) (*ListResult,
 			continue
 		}
 		entry.Dependency = inspectDependency(ctx, deps.Engine, graph.Snapshot(), wt.AnchorBranch, owners)
+		if opts.Archived && (entry.Session == nil || entry.Session.State != session.Archived) {
+			continue
+		}
 		if opts.Abandoned && !entry.Abandoned() {
 			continue
 		}

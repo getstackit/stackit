@@ -45,7 +45,7 @@ func Wait(ctx context.Context, deps Deps, scope string, timeout time.Duration, c
 		if deps.Engine.GetBranch(wt.AnchorBranch).Scope().String() != scope {
 			continue
 		}
-		if s := session.Read(wt.Path); s != nil {
+		if s := session.Read(wt.Path); s != nil && s.State != session.Archived {
 			members = append(members, Entry{Path: wt.Path, AnchorBranch: wt.AnchorBranch, Name: wt.Name, Session: s})
 		}
 	}

@@ -54,6 +54,9 @@ func Inspect(ctx context.Context, deps Deps, selector WorktreeSelector, conflict
 	if !e.Lifecycle.Exists() || e.Lifecycle.NeedsRepair() {
 		return nil, fmt.Errorf("cannot inspect %s until registration is healthy", selector)
 	}
+	if e.Session != nil && e.Session.State == session.Archived {
+		return nil, errors.New("restore the archived worktree first")
+	}
 	path := e.Path.String()
 	r := git.NewRunnerWithPath(path, deps.Log)
 	i := &Inspection{Worktree: *e, Branches: []BranchWork{}, Next: []string{"stackit wt open " + e.displayName(), "git status"}}

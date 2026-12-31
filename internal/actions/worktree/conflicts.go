@@ -126,6 +126,10 @@ func compareSelected(ctx context.Context, eng engine.Engine, selector string, se
 			report.Worktree = w.name
 		}
 		w.session = session.Read(w.path)
+		if w.session != nil && w.session.State == session.Archived {
+			report.Unknown[w.name] = "archived checkout"
+			continue
+		}
 		if reason := w.capture(ctx, c, graph, wt.AnchorBranch); reason != "" {
 			report.Unknown[w.name] = reason
 		}

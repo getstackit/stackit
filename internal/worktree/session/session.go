@@ -16,11 +16,13 @@ import (
 	"github.com/shirou/gopsutil/v4/process"
 
 	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/internal/worktree/archive"
 )
 
 type State string
 
 const (
+	Archived    State = "archived"
 	Starting    State = "starting"
 	Running     State = "running"
 	Exited      State = "exited"
@@ -139,6 +141,9 @@ func (w *Writer) write() error {
 // Read distinguishes a checkout without a session (nil) from a record
 // whose owner cannot be verified. Reading never updates the record.
 func Read(path git.WorktreePath) *Record {
+	if archive.Exists(path) {
+		return &Record{State: Archived}
+	}
 	data, err := os.ReadFile(filename(path))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -194,6 +199,8 @@ func (r *Record) RemovalBlocker() string {
 	switch r.State {
 	case Starting, Running:
 		return fmt.Sprintf("active worktree session %q (PID %d)", r.Tool, r.PID)
+	case Archived:
+		return "archived worktree, restore it first"
 	case Unknown:
 		return "cannot verify worktree session"
 	}

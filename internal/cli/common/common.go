@@ -2,6 +2,8 @@
 package common
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/getstackit/stackit/internal/app"
@@ -9,6 +11,7 @@ import (
 	"github.com/getstackit/stackit/internal/errors"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/tui/style"
+	"github.com/getstackit/stackit/internal/worktree/archive"
 )
 
 // GetGlobalOptions returns runtime.GlobalOptions populated from a cobra.Command's flags
@@ -39,6 +42,9 @@ func RunWithOptions(cmd *cobra.Command, opts app.GlobalOptions, fn func(ctx *app
 	ctx, err := app.GetContextWithWriter(cmd.Context(), opts, cmd.OutOrStdout())
 	if err != nil {
 		return err
+	}
+	if ctx.RepoRoot != "" && archive.Exists(git.WorktreePath(ctx.RepoRoot)) {
+		return fmt.Errorf("checkout is archived, run stackit wt restore from another checkout")
 	}
 	ctx.Prompter = TUIPrompter{}
 

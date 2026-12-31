@@ -1,15 +1,44 @@
-# Checking restack with TLA+
+# Checking Stackit with TLA+
 
-Run the formal check from the repository root.
+Run the full check from the repository root or name one model for a focused run.
 
 ```sh
 go run ./formal
+go run ./formal Restack
+go run ./formal Reservation
 ```
 
 You need Git, Go and mise. The first run installs a pinned Java runtime
 and caches a checksum-verified TLC jar. Ordinary Go tests need neither.
 
-## What the check covers
+Every model must pass with its protections enabled and reach a successful
+outcome. Each named fault must break its expected invariant. The runner
+checks the counterexample against the interruptions a real Git fixture
+can reproduce, then requires the individual Go tests to pass.
+
+## External queue reservations
+
+[Reservation.tla](../formal/Reservation.tla) races a stack against its prefix.
+Each reads the shared member before an atomic push. A stale lease must leave
+no partial utility branch or locks. A lost push or PR reply permits one
+retry. An abort before PR creation releases the members and keeps a closed
+marker. A member change before final verification blocks success.
+
+| Fault | Expected violation |
+| --- | --- |
+| `noLease` | `Exclusive` prevents stealing the prefix's reservation. |
+| `split` | `Complete` prevents publishing a utility head without its members. |
+| `reopen` | `Retired` prevents creating a PR for an aborted candidate. |
+| `duplicate` | `OnePR` prevents a second creation after a lost reply. |
+| `stale` | `Prepared` requires rechecking the member after publication. |
+
+The [fixtures](../internal/actions/merge/external_race_test.go) use a bare Git
+remote and a fake forge. The model treats publishing the prefix as one
+competing push and assumes withdrawal before abort. It excludes finalization,
+queue approval and changes after the last observation. The [schedule
+mapping](../formal/protocol.go) rejects unknown interleavings.
+
+## Prepared restack
 
 [Restack.tla](../formal/Restack.tla) starts after successful preparation of
 `main → a → b → c`. A linked worktree holds `b`. TLC explores one competing
@@ -23,14 +52,6 @@ A hold leaves the branch and its descendants untouched. A collision after
 the last check can stop the run with the refs moved and the file intact.
 The model assumes Git's two-tree checkout semantics. It does not model writes
 inside a Git operation, process crashes, replay content or other stack shapes.
-
-## Reading failures
-
-The unmodified model must satisfy every invariant. A separate run must reach
-a successful restack. Each fault below must violate the named invariant.
-The runner checks TLC's action order against the interruptions available in
-the Go fixtures, runs those tests on the real implementation and verifies
-the individual subtests passed.
 
 | Fault | Expected violation | What the Go test protects |
 | --- | --- | --- |

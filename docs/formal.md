@@ -9,6 +9,7 @@ mise run formal Restack
 mise run formal Reservation
 mise run formal Metadata
 mise run formal Worktree
+mise run formal Checkout
 ```
 
 You need Git, Go and mise. The first run installs a pinned Java runtime
@@ -40,6 +41,29 @@ It exercises both the original and renamed source. A successful execution
 must reach cleanup after both consumers move to trunk. Separate fixtures
 cover [branch removal](../internal/integration/worktree_dependency_test.go)
 and holding a running session.
+
+## Checkout ownership and recovery
+
+[Checkout.tla](../formal/Checkout.tla) follows one checkout, one claimant
+and one cleanup. A claim can arrive between inspection and the final
+session check. The session lock covers that check and Git removal.
+The model also allows an interruption after restore has verified the
+files and released Git’s worktree lock but before deleting the ZIP.
+A successful path must complete a retry and eventually remove the checkout.
+
+| Fault | Expected violation |
+| --- | --- |
+| `staleCheck` | `KeepOwner` catches removal based on the initial session snapshot. |
+| `earlyUnlock` | `KeepOwner` catches a claim accepted between the final check and removal. |
+| `doubleUnlock` | `RetryCompletes` catches a retry that leaves the verified archive behind. |
+
+The [cleanup fixtures](../internal/integration/worktree_claim_cleanup_test.go)
+claim a real checkout during the ignored-file scan and probe the lock at
+the moment Git would run. The [restore fixture](../internal/integration/worktree_archive_test.go)
+recreates the interruption and checks both changed content and a new lock
+before retrying. The model assumes stable file contents and no external
+Git commands during a restore. It does not model ZIP contents or file
+system durability.
 
 ## Metadata transactions
 

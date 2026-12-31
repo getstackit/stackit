@@ -16,6 +16,9 @@ import (
 
 // ListOptions contains options for the list action
 type ListOptions struct {
+	Archived       bool
+	Scope          string
+	Abandoned      bool
 	NeedsAttention bool
 	Selector       WorktreeSelector
 }
@@ -172,6 +175,9 @@ func (e Entry) MarshalJSON() ([]byte, error) {
 // needsAttention is a session filter. A successful run can leave edits
 // behind, and a clean stack of branches may already be ready for review.
 func (e Entry) needsAttention() bool {
+	if e.Session != nil && e.Session.State == session.Archived {
+		return false
+	}
 	if e.Dependency != nil && e.Dependency.NeedsRestack {
 		return true
 	}
@@ -186,6 +192,14 @@ func (e Entry) needsAttention() bool {
 	default:
 		return true
 	}
+}
+
+func (e Entry) Abandoned() bool {
+	if e.Session == nil || !e.Lifecycle.Exists() {
+		return false
+	}
+	unfinished := e.Lifecycle.IsDirty() || e.StackSize > 0
+	return unfinished && (e.Session.State == session.Interrupted || e.Session.State == session.Failed || (e.Session.State == session.Exited && e.Session.ExitCode != nil && *e.Session.ExitCode != 0))
 }
 
 func (e Entry) displayName() string {
@@ -267,7 +281,7 @@ func inspectWorktreeEntry(ctx context.Context, eng engine.Engine, wt engine.Work
 
 		isDirty, err := eng.WorktreeHasUncommittedChanges(ctx, wt.Path)
 		if err == nil {
-			if isDirty {
+			if isDirty && (entry.Session == nil || entry.Session.State != session.Archived) {
 				entry.Lifecycle.Changes = WorktreeChangesDirty
 			}
 		}
@@ -392,11 +406,20 @@ func listEntries(ctx context.Context, deps Deps, opts ListOptions) (*ListResult,
 		owners[wt.AnchorBranch] = wt.DisplayName()
 	}
 	for _, wt := range worktrees {
+		if opts.Scope != "" && deps.Engine.GetBranch(wt.AnchorBranch).Scope().String() != opts.Scope {
+			continue
+		}
 		entry := inspectWorktreeEntry(ctx, deps.Engine, wt, graph, result.CurrentAnchor, branchesByPath)
 		if opts.Selector != "" && entry.AnchorBranch != opts.Selector.String() && entry.Name != engine.WorktreeName(opts.Selector) {
 			continue
 		}
 		entry.Dependency = inspectDependency(ctx, deps.Engine, graph.Snapshot(), wt.AnchorBranch, owners)
+		if opts.Archived && (entry.Session == nil || entry.Session.State != session.Archived) {
+			continue
+		}
+		if opts.Abandoned && !entry.Abandoned() {
+			continue
+		}
 		if opts.NeedsAttention && !entry.needsAttention() {
 			continue
 		}

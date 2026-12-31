@@ -244,3 +244,34 @@ cd ~/projects/my-repo
 - [Getting Started →](getting-started.md)
 - [Shell Integration →](shell-integration.md)
 - [Configuration →](../cli/config.md)
+
+## Park and restore a checkout
+
+From another checkout, compress the regular files of an inactive managed
+worktree. This is local storage in the same repository. Keep a separate
+backup if you need protection against loss of the repository itself.
+
+```bash
+stackit wt archive checkout
+stackit wt list --archived --json
+stackit wt restore checkout
+```
+
+Stackit keeps the directory, registration, index, stack, session and Git
+worktree lock in place. It writes a private ZIP under the linked checkout's
+Git admin directory and verifies it before removing any files. Tracked and
+untracked files are included. Ignored files, including caches, stay on disk.
+The archive is unencrypted. Actual savings depend on compressibility.
+
+Use this only when editors and other writers have stopped. Active or unknown
+sessions, interrupted Git operations and unsupported entries such as symlinks
+and submodules prevent archiving. Avoid raw Git commands in the parked
+checkout since Git will see the absent files as deletions.
+
+Restore rechecks the branch, index and archive before recreating files.
+If a path has new content, move that content aside first. Identical files
+are safe to keep when retrying an interrupted restore. If restore stopped
+after unlocking the checkout, rerun it to verify the files and remove the
+compressed copy. A new lock with a different reason blocks the retry.
+Successful restore unlocks the checkout and removes the compressed copy.
+Both commands accept `--json`.

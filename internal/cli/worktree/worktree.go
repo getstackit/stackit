@@ -81,6 +81,8 @@ directory. Create a worktree with 'stackit worktree create' from trunk.`,
 	cmd.AddCommand(newCreateCmd())
 	cmd.AddCommand(newListCmd())
 	cmd.AddCommand(newConflictsCmd(), newInspectCmd(false), newInspectCmd(true))
+	cmd.AddCommand(newClaimCmd(), newWaitCmd())
+	cmd.AddCommand(newArchiveCmd(false), newArchiveCmd(true))
 	cmd.AddCommand(newRemoveCmd())
 	cmd.AddCommand(newOpenCmd())
 	cmd.AddCommand(newPruneCmd())
@@ -279,7 +281,8 @@ Use --no-open to skip the automatic directory change.`,
 
 // newListCmd creates the worktree list command
 func newListCmd() *cobra.Command {
-	var jsonOutput, needsAttention, tree bool
+	var scope string
+	var jsonOutput, needsAttention, tree, abandoned, archived bool
 
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -291,7 +294,7 @@ and the foreground session started by worktree run, when available.`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return common.Run(cmd, func(ctx *app.Context) error {
-				result, err := worktree.ListAction(ctx.Context, DepsFrom(ctx), worktree.ListOptions{NeedsAttention: needsAttention})
+				result, err := worktree.ListAction(ctx.Context, DepsFrom(ctx), worktree.ListOptions{Archived: archived, Scope: scope, NeedsAttention: needsAttention, Abandoned: abandoned})
 				if err != nil {
 					return err
 				}
@@ -339,12 +342,18 @@ and the foreground session started by worktree run, when available.`,
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output in JSON format")
 	cmd.Flags().BoolVar(&tree, "tree", false, "Group worktrees by upstream dependency")
+	cmd.Flags().StringVarP(&scope, "scope", "s", "", "Only include managed worktrees with this scope")
+	cmd.Flags().BoolVar(&archived, "archived", false, "Show only parked checkouts")
+	cmd.Flags().BoolVar(&abandoned, "abandoned", false, "Show failed or interrupted sessions with local work")
 	cmd.Flags().BoolVar(&needsAttention, "needs-attention", false, "Show sessions needing review and worktrees with changed upstreams")
 
 	return cmd
 }
 
 func sessionSummary(r *session.Record) string {
+	if r.State == session.Archived {
+		return "archived"
+	}
 	tool := strings.Map(func(c rune) rune {
 		if unicode.IsControl(c) {
 			return '?'

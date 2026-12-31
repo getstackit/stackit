@@ -3,6 +3,8 @@ package worktree
 import (
 	"context"
 	"fmt"
+
+	worktreeutil "github.com/getstackit/stackit/internal/worktree"
 )
 
 // PruneOptions contains options for the prune action.
@@ -78,5 +80,5 @@ func pruneRemovalPolicy(lifecycle WorktreeLifecycle) RemovalPolicy {
 	if lifecycle.Presence == WorktreeMissing {
 		return RemovalDiscardChanges
 	}
-	return RemovalRespectChanges
+	return worktreeutil.RemovalCleanup
 }

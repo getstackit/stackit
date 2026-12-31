@@ -95,6 +95,7 @@ directory. Create a worktree with 'stackit worktree create' from trunk.`,
 func newRunCmd() *cobra.Command {
 	var (
 		name  string
+		from  string
 		scope string
 	)
 
@@ -106,7 +107,7 @@ func newRunCmd() *cobra.Command {
 View the foreground command and its exit status with worktree list.
 Stackit protects the checkout from cleanup while the session runs.
 
-The worktree starts on a hidden anchor branch at trunk. When the command creates
+The hidden anchor starts at trunk or the branch selected with --from. When the command creates
 the first real branch with 'stackit create', that branch becomes rooted under
 the worktree anchor.
 
@@ -131,6 +132,7 @@ Examples:
 					return err
 				}
 				result, err := worktree.CreateAction(ctx.Context, DepsFrom(ctx), worktree.CreateOptions{
+					From:        from,
 					Name:        worktreeName,
 					SessionTool: args[0],
 					Scope:       scope,
@@ -171,6 +173,7 @@ Examples:
 	}
 
 	cmd.Flags().StringVar(&name, "name", "", "Use an explicit worktree name instead of generating one")
+	cmd.Flags().StringVar(&from, "from", "", "Start from the committed tip of a tracked branch")
 	cmd.Flags().StringVarP(&scope, "scope", "s", "", "Scope to apply to all branches in this worktree")
 
 	return cmd
@@ -216,6 +219,7 @@ func generatedRunWorktreeName(command string, now time.Time) string {
 // newCreateCmd creates the worktree create command
 func newCreateCmd() *cobra.Command {
 	var (
+		from   string
 		scope  string
 		noOpen bool
 	)
@@ -225,7 +229,7 @@ func newCreateCmd() *cobra.Command {
 		Short: "Create a new worktree",
 		Long: `Create a new stackit-managed worktree.
 
-Creates a worktree with an anchor branch that tracks trunk. The anchor branch
+Creates a worktree with an anchor that tracks trunk or the branch selected with --from. The anchor branch
 serves as the base for stacked branches created within the worktree.
 
 The worktree will be created in a sibling directory to your repository.
@@ -241,6 +245,7 @@ Use --no-open to skip the automatic directory change.`,
 					return err
 				}
 				result, err := worktree.CreateAction(ctx.Context, DepsFrom(ctx), worktree.CreateOptions{
+					From:   from,
 					Name:   args[0],
 					Scope:  scope,
 					Config: cfg,
@@ -262,6 +267,7 @@ Use --no-open to skip the automatic directory change.`,
 		},
 	}
 
+	cmd.Flags().StringVar(&from, "from", "", "Start from the committed tip of a tracked branch")
 	cmd.Flags().StringVarP(&scope, "scope", "s", "", "Scope to apply to all branches in this worktree")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "Don't change to the worktree directory after creation")
 

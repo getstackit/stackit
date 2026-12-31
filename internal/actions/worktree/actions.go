@@ -316,6 +316,7 @@ func OpenAction(ctx context.Context, deps Deps, opts OpenOptions) (WorktreePath,
 
 // CreateOptions contains options for the create action
 type CreateOptions struct {
+	From        string
 	SessionTool string // Executable for worktree run, empty for ordinary creation
 	Name        string // User-provided name for the worktree
 	Scope       string // Optional scope to set on the anchor branch
@@ -402,11 +403,21 @@ func CreateAction(ctx context.Context, deps Deps, opts CreateOptions) (*Worktree
 		out.Warn("Local %s is behind remote. Consider running 'st sync' first.", trunk.Name())
 	}
 
-	// Inform user if not on trunk (worktree is always created from trunk)
+	// Report the source when creating from another checkout.
 	currentBranch := eng.CurrentBranch(ctx)
-	if currentBranch == nil {
+	switch {
+	case opts.From != "":
+		base := eng.GetBranch(opts.From)
+		if !eng.BranchNames().Contains(opts.From) || !base.IsTracked() || base.IsWorktreeAnchor() || base.IsTrunk() {
+			return nil, fmt.Errorf("--from requires a tracked, non-anchor branch, got %q", opts.From)
+		}
+		if _, err := eng.OwningWorktree(ctx, base); err != nil {
+			return nil, err
+		}
+		out.Info("Creating worktree from %s", opts.From)
+	case currentBranch == nil:
 		out.Info("Creating worktree from %s (currently in detached HEAD state)", trunk.Name())
-	} else if currentBranch.Name() != trunk.Name() {
+	case currentBranch.Name() != trunk.Name():
 		out.Info("Creating worktree from %s (current branch: %s)", trunk.Name(), currentBranch.Name())
 	}
 
@@ -414,6 +425,7 @@ func CreateAction(ctx context.Context, deps Deps, opts CreateOptions) (*Worktree
 		Name:         opts.Name,
 		Scope:        opts.Scope,
 		AnchorParent: trunk.Name(),
+		From:         opts.From,
 		SessionTool:  opts.SessionTool,
 		Config:       cfg,
 	})
@@ -428,6 +440,7 @@ func CreateAction(ctx context.Context, deps Deps, opts CreateOptions) (*Worktree
 }
 
 type anchoredWorktreeOptions struct {
+	From           string
 	SessionTool    string
 	Name           string
 	Scope          string
@@ -489,13 +502,17 @@ func resolveWorktreeTarget(ctx context.Context, deps Deps, eng engine.Engine, cf
 // createWorktreeAnchor creates and configures the hidden branch that owns a
 // managed worktree. Call the returned cleanup function if a later lifecycle
 // step fails.
-func createWorktreeAnchor(ctx context.Context, eng engine.Engine, out output.Output, anchorName, parentName, scope string) (engine.Branch, func(), error) {
+func createWorktreeAnchor(ctx context.Context, eng engine.Engine, out output.Output, anchorName, parentName, scope, from string) (engine.Branch, func(), error) {
 	if eng.BranchNames().Contains(anchorName) {
 		return engine.Branch{}, nil, fmt.Errorf("branch %s already exists", anchorName)
 	}
 
 	parentBranch := eng.GetBranch(parentName)
-	parentSHA, err := parentBranch.Revision(ctx)
+	source := parentBranch
+	if from != "" {
+		source = eng.GetBranch(from)
+	}
+	parentSHA, err := source.Revision(ctx)
 	if err != nil {
 		return engine.Branch{}, nil, fmt.Errorf("failed to get anchor parent revision: %w", err)
 	}
@@ -514,6 +531,12 @@ func createWorktreeAnchor(ctx context.Context, eng engine.Engine, out output.Out
 	if err := eng.SetBranchType(ctx, anchorBranch, git.BranchTypeWorktreeAnchor); err != nil {
 		cleanup()
 		return engine.Branch{}, nil, fmt.Errorf("failed to set anchor branch type: %w", err)
+	}
+	if from != "" {
+		if err := eng.SetWorktreeBase(ctx, anchorName, from); err != nil {
+			cleanup()
+			return engine.Branch{}, nil, err
+		}
 	}
 	if scope != "" {
 		if err := eng.SetScope(ctx, anchorBranch, engine.NewScope(scope)); err != nil {
@@ -589,7 +612,7 @@ func createAnchoredWorktree(ctx context.Context, deps Deps, eng engine.Engine, r
 	}
 	worktreePath := target.Path
 	anchorBranchName := target.AnchorName
-	anchorBranch, cleanupAnchor, err := createWorktreeAnchor(ctx, eng, deps.Out, anchorBranchName, opts.AnchorParent, opts.Scope)
+	anchorBranch, cleanupAnchor, err := createWorktreeAnchor(ctx, eng, deps.Out, anchorBranchName, opts.AnchorParent, opts.Scope, opts.From)
 	if err != nil {
 		return nil, err
 	}

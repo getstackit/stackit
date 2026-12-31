@@ -67,6 +67,12 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt func(branch str
 	}
 	allNames = append(allNames, branchName)
 
+	for _, name := range allNames {
+		if err := graph.Snapshot().CheckWorktreeBaseRemoval(name); err != nil {
+			return err
+		}
+	}
+
 	// Delete all metadata refs in one batch and rebuild the engine once.
 	if err := eng.UntrackBranches(ctx, allNames); err != nil {
 		return fmt.Errorf("failed to untrack branches: %w", err)

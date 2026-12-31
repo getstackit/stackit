@@ -133,6 +133,10 @@ func (e *engineImpl) DeleteBranch(ctx context.Context, branch Branch) error {
 		return errors.New("cannot delete trunk branch")
 	}
 
+	if err := e.StackSnapshot(ctx, SortStrategyAlphabetical).CheckWorktreeBaseRemoval(branchName); err != nil {
+		return err
+	}
+
 	// Refresh the actual HEAD branch before deciding whether deletion needs to
 	// move the main worktree off the target branch. The git layer refuses to
 	// raw-delete any checked-out branch, so relying on stale cached state here

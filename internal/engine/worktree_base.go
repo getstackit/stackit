@@ -67,3 +67,12 @@ func (s *StackSnapshot) WorktreeDependents(branch string) BranchNames {
 	}
 	return anchors
 }
+
+// CheckWorktreeBaseRemoval protects dependencies outside the ownership graph.
+// Run this before a rewrite moves any refs or changes the checkout.
+func (s *StackSnapshot) CheckWorktreeBaseRemoval(branch string) error {
+	if anchors := s.WorktreeDependents(branch); len(anchors) > 0 {
+		return fmt.Errorf("cannot remove %s: worktree anchors %v depend on it", branch, anchors)
+	}
+	return nil
+}

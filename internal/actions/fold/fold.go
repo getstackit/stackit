@@ -135,6 +135,13 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	if err := actions.EnsureCanModify(ctx, eng, deps.Here, currentBranchObj, parentBranch); err != nil {
 		return err
 	}
+	removed := currentBranch
+	if opts.Keep {
+		removed = parentName
+	}
+	if err := eng.Graph(ctx, engine.SortStrategyAlphabetical).Snapshot().CheckWorktreeBaseRemoval(removed); err != nil {
+		return err
+	}
 
 	// Take snapshot before modifying the repository, but after the ownership
 	// guard, so a refusal leaves the undo stack untouched rather than evicting

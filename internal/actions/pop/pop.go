@@ -14,6 +14,7 @@ import (
 // Engine lists exactly the engine methods pop calls.
 type Engine interface {
 	validation.GitOperationEngine
+	StackSnapshot(ctx context.Context, strategy engine.SortStrategy) *engine.StackSnapshot
 	SoftReset(ctx context.Context, revision string) error
 	CheckoutBranch(ctx context.Context, branch engine.Branch) error
 	DeleteBranch(ctx context.Context, branch engine.Branch) error
@@ -43,6 +44,10 @@ func Action(ctx context.Context, deps Deps) error {
 	}
 	currentBranch := eng.CurrentBranch(ctx).Name()
 	currentBranchObj := eng.GetBranch(currentBranch)
+
+	if err := eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical).CheckWorktreeBaseRemoval(currentBranch); err != nil {
+		return err
+	}
 
 	// Get parent branch
 	parentName := currentBranchObj.ParentOrTrunk()

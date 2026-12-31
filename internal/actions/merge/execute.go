@@ -111,6 +111,7 @@ func persistMergeMethod(out output.Output, cfg MergeMethodConfig, method github.
 // dependency on the engine stays visible and fakes stay small.
 type mergeExecuteEngine interface {
 	// Branch graph reads
+	StackSnapshot(ctx context.Context, strategy engine.SortStrategy) *engine.StackSnapshot
 	Trunk() engine.Branch
 	CurrentBranch(ctx context.Context) *engine.Branch
 	GetBranch(branchName string) engine.Branch
@@ -372,6 +373,10 @@ func executeStep(ctx context.Context, deps Deps, step PlanStep, stepIndex int, e
 		// Only delete if branch is tracked
 		branch := eng.GetBranch(step.BranchName)
 		if branch.IsTracked() {
+			if err := eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical).CheckWorktreeBaseRemoval(step.BranchName); err != nil {
+				out.Debug("Keeping worktree source: %v", err)
+				return nil
+			}
 			// Check if branch is checked out in a worktree and remove it first
 			// Git refuses to delete a branch that is checked out in any worktree
 			removeErr := removeWorktreeForBranch(ctx, step.BranchName, worktrees, eng, out)

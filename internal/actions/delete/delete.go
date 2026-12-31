@@ -104,6 +104,12 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) (Resu
 		toDelete = downstack.Concat(toDelete)
 	}
 
+	for _, candidate := range toDelete {
+		if err := graph.Snapshot().CheckWorktreeBaseRemoval(candidate.Name()); err != nil {
+			return Result{}, err
+		}
+	}
+
 	// Deletion rewrites metadata and can reparent surviving children, so it has
 	// the same worktree-ownership boundary as other stack mutations. A caller
 	// operating from the owning managed worktree still passes this check, which

@@ -61,7 +61,8 @@ type Engine interface {
 // Deps are the collaborators modify needs. Adapters build them from their own
 // runtime state; the action never sees bootstrap types.
 type Deps struct {
-	Engine Engine
+	Preview func(target string) error
+	Engine  Engine
 	actions.MutationDeps
 	// RepoRoot locates the continuation state a restack conflict writes.
 	RepoRoot string
@@ -102,6 +103,9 @@ func Action(ctx context.Context, deps Deps, opts Options) (err error) {
 		return err
 	}
 
+	if deps.Preview != nil {
+		return deps.Preview(targetBranchName)
+	}
 	var selectedPaths []string
 	if !opts.InteractiveRebase {
 		if err := validation.MustNotHaveRebaseInProgress(ctx, eng).Validate(); err != nil {

@@ -63,14 +63,15 @@ func (f *queueForge) CreatePullRequest(ctx context.Context, opts github.CreatePR
 	require.Contains(f.t, opts.Body, "external queue")
 	raw, err := f.runner.Run(ctx, "ls-remote", "origin", headRef(opts.Head))
 	require.NoError(f.t, err)
-	f.pulls[123] = &github.PullRequestInfo{Number: 123, Head: opts.Head, Base: opts.Base, HeadSHA: strings.Fields(raw)[0], HeadRepo: fixtureRepo, BaseRepo: fixtureRepo, State: git.PRStateOpen, HTMLURL: "https://github.com/" + fixtureRepo + "/pull/123"}
+	n := git.PRNumber(122 + f.creates)
+	f.pulls[n] = &github.PullRequestInfo{Number: n, Body: opts.Body, Head: opts.Head, Base: opts.Base, HeadSHA: strings.Fields(raw)[0], HeadRepo: fixtureRepo, BaseRepo: fixtureRepo, State: git.PRStateOpen, HTMLURL: "https://github.com/" + fixtureRepo + fmt.Sprintf("/pull/%d", n)}
 	if f.afterCreate != nil {
 		f.afterCreate()
 	}
 	if f.loseResponse {
 		return nil, errors.New("lost response")
 	}
-	return f.GetPullRequest(ctx, 123)
+	return f.GetPullRequest(ctx, n)
 }
 func (f *queueForge) UpdatePullRequest(_ context.Context, n git.PRNumber, opts github.UpdatePROptions) ([]string, error) {
 	require.Nil(f.t, opts.Base)
@@ -193,6 +194,8 @@ func TestExternalInterruptedPublication(t *testing.T) {
 			c := *e.Result.Consolidation
 			require.NotEmpty(t, c.SHA)
 			require.Zero(t, c.PR)
+			require.NoError(t, e.Inspect(ctx, c))
+			require.Contains(t, e.Result.Command, "abort --branch "+c.Branch+" --head "+c.SHA)
 			f.failCreate = false
 			if abort {
 				for range 2 {

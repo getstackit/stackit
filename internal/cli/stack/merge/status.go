@@ -3,6 +3,7 @@ package merge
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/spf13/cobra"
 
@@ -19,6 +20,7 @@ import (
 // This command displays the shippability status of stacks without entering the merge wizard.
 func NewStatusCmd() *cobra.Command {
 	var showAll bool
+	o := externalOptions{inspect: true}
 	var jsonOutput bool
 
 	cmd := &cobra.Command{
@@ -39,6 +41,14 @@ Examples:
   stackit merge status --json  # Machine-readable JSON output`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed("pr") || cmd.Flags().Changed("branch") {
+				o.json = jsonOutput
+				valid := o.number > 0 && o.branch == "" || o.number == 0 && o.branch != ""
+				if showAll || !valid {
+					return externalError(cmd, o.json, fmt.Errorf("specify --pr or --branch alone"))
+				}
+				return runExternal(cmd, o)
+			}
 			return common.Run(cmd, func(ctx *app.Context) error {
 				if !jsonOutput && ctx.Interactive && term.IsInteractive() {
 					return mergereport.Run(ctx.Context, func(runCtx context.Context) (mergestatus.Report, error) {
@@ -61,6 +71,8 @@ Examples:
 	cmd.Flags().BoolVar(&showAll, "all", false, "Show all team members' stacks (default: your stacks only)")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON for machine consumption")
 
+	cmd.Flags().IntVar(&o.number, "pr", 0, "Inspect an external consolidation PR")
+	cmd.Flags().StringVar(&o.branch, "branch", "", "Inspect a prepared member or utility branch")
 	return cmd
 }
 

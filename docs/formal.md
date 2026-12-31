@@ -6,6 +6,7 @@ Run the full check from the repository root or name one model for a focused run.
 go run ./formal
 go run ./formal Restack
 go run ./formal Reservation
+go run ./formal Metadata
 ```
 
 You need Git, Go and mise. The first run installs a pinned Java runtime
@@ -15,6 +16,28 @@ Every model must pass with its protections enabled and reach a successful
 outcome. Each named fault must break its expected invariant. The runner
 checks the counterexample against the interruptions a real Git fixture
 can reproduce, then requires the individual Go tests to pass.
+
+## Metadata transactions
+
+[Metadata.tla](../formal/Metadata.tla) follows a single transaction changing
+a shared lock and a local frozen flag. One other process edits a different
+field in either tier after that tier has been read. The transaction must
+preserve the edit and publish both tiers together. After a rejection a new
+transaction must succeed without rebuilding the engine once the writer stops.
+
+The [Git fixture](../internal/engine/transaction_race_test.go) runs 20 cases.
+Each of the two refs can start absent or present. The writer acts between
+reads on the shared tier, or before or after staging on either tier. The
+fixture compares both ref IDs across rejection, retries, then checks the
+result through a fresh store. This covers a single retry and excludes
+standalone writes, deletes and the backoff in `WithRetry`.
+
+| Fault | Expected violation |
+| --- | --- |
+| `adopt` | `Preserve` detects staging with a newer version than the record read. |
+| `blindCreate` | `Preserve` detects overwriting a concurrently created ref. |
+| `split` | `Atomic` detects a shared write despite a local conflict. |
+| `keepCache` | `FreshRetry` detects a second rejection from stale cached versions. |
 
 ## External queue reservations
 

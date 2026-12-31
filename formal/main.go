@@ -146,7 +146,7 @@ func main() {
 		}
 		os.Exit(75) // Trib retries unavailable tools.
 	}
-	checks := map[string]func() error{restackModel: c.restack, "Reservation": c.reservation}
+	checks := map[string]func() error{restackModel: c.restack, "Reservation": c.reservation, "Metadata": c.metadata}
 	names := os.Args[1:]
 	if len(names) == 0 {
 		names = slices.Sorted(maps.Keys(checks))

@@ -48,3 +48,23 @@ func (c checker) reservation() error {
 		{"stale", "Prepared", "Plan -> Push -> SyncLocal -> Create -> Change -> Bind -> Verify", "TestExternalRechecksAfterPublication"},
 	}, "TestExternalLostPushReply/retry")
 }
+
+func (c checker) metadata() error {
+	// Run the full matrix, so every schedule is exercised with both
+	// missing and existing refs, irrespective of TLC's first failing state.
+	const prefix = "TestMetadataPairRetry/"
+	cases := make([]string, 0, 20)
+	for _, initial := range []string{"00", "01", "10", "11"} {
+		for _, point := range []string{"shared/between", "shared/before", "shared/after", "local/before", "local/after"} {
+			cases = append(cases, prefix+initial+"/"+point)
+		}
+	}
+	const reads = "Read(shared) -> Read(local) -> "
+	const race = reads + "Stage -> Write(shared) -> Commit"
+	return c.protocol("Metadata", "./internal/engine", []mutation{
+		{"adopt", "Preserve", reads + "Write(shared) -> Stage -> Commit", prefix + "00/shared/before"},
+		{"blindCreate", "Preserve", race, prefix + "00/shared/after"},
+		{"split", "Atomic", reads + "Stage -> Write(local) -> Commit", prefix + "00/local/after"},
+		{"keepCache", "FreshRetry", race + " -> Retry -> " + reads + "Stage -> Commit", prefix + "00/shared/after"},
+	}, cases...)
+}

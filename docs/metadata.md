@@ -482,6 +482,8 @@ new commits and protects edits made after inspection. Restack checks for
 cancellation between branches so that a request to stop cannot interrupt that
 checkout.
 
+The [metadata model](formal.md#metadata-transactions) checks concurrent writes and retry across both tiers.
+
 ### Compare-and-swap on individual writes
 
 CAS is not limited to `MetadataTx`. `WriteMetadata` and `WriteLocalMetadata`

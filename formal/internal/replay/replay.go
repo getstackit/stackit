@@ -32,7 +32,10 @@ type node struct {
 
 type edge struct {
 	from, to node
-	action   struct{ Name string }
+	action   struct {
+		Name    string
+		Context struct{ T string }
+	}
 }
 
 func tuple(data []byte, fields ...any) error {
@@ -74,6 +77,11 @@ func Schedule(data []byte) (string, map[string]any, error) {
 			return "", nil, fmt.Errorf("nonlinear counterexample at step %d", i+1)
 		}
 		actions[i] = e.action.Name
+		// TLC reports the parameterized action, not its wrapper. A
+		// Write(shared) and Write(local) interrupt different Git reads.
+		if tier := e.action.Context.T; tier != "" {
+			actions[i] += "(" + tier + ")"
+		}
 	}
 	if len(edges) == 0 {
 		return "", nil, errors.New("empty counterexample")

@@ -17,7 +17,7 @@ checks:
   formal:
     run: bash scripts/with-tools.sh go mise run formal
     anywhere: true
-    files: [formal, scripts/with-tools.sh, mise.toml, go.mod, go.sum, internal, testhelpers, api]
+    files: [formal, apps/cli, scripts/with-tools.sh, mise.toml, go.mod, go.sum, internal, testhelpers, api]
   format:
     run: |
       bash scripts/with-tools.sh go,go:golang.org/x/tools/cmd/goimports sh -c '

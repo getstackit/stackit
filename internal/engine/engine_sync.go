@@ -56,6 +56,31 @@ func (e *engineImpl) collectRestackData(ctx context.Context, branchNames []strin
 	return metadata.Values(), revMap, metadata.Versions
 }
 
+// A deleted --from branch has no safe replacement. Hold its whole
+// worktree even when only a descendant was selected for replay.
+func (e *engineImpl) missingBaseHolds(ctx context.Context, metadata MetaMap, revisions RevisionMap) map[string]string {
+	var topology *StackSnapshot
+	var holds map[string]string
+	for anchor, meta := range metadata {
+		base := meta.GetWorktreeBase()
+		if base == "" || base == e.trunk || meta.GetBranchType() != git.BranchTypeWorktreeAnchor {
+			continue
+		}
+		if revisions[base] != "" && e.BranchNames().Contains(base) {
+			continue
+		}
+		if topology == nil {
+			topology = e.StackSnapshot(ctx, SortStrategyAlphabetical)
+			holds = make(map[string]string)
+		}
+		reason := fmt.Sprintf("missing worktree base %s for %s, restore the local branch before restacking", base, anchor)
+		for _, name := range topology.Subtree(anchor) {
+			holds[name] = reason
+		}
+	}
+	return holds
+}
+
 func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, prepared *PreparedRestack, progress RestackBranchProgressFunc) (RestackBatchResult, error) {
 	// Validated restacks apply parent metadata directly from the plan to reuse
 	// dry-run rebase commits. Validate all of those moves as one final graph so
@@ -138,6 +163,7 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, pre
 	needsRebuild := false
 	squashCache := git.NewSquashMergeCache()
 
+	holds := e.missingBaseHolds(ctx, allMeta, allRevisions)
 	var remaining []string
 	for i, branch := range branches {
 		if ctx.Err() != nil {
@@ -147,7 +173,9 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, pre
 		branchName := branch.Name()
 		var result RestackBranchResult
 		var err error
-		if prepared != nil {
+		if reason := holds[branchName]; reason != "" {
+			result = RestackBranchResult{Result: RestackUnneeded, HeldBy: reason}
+		} else if prepared != nil {
 			result, err = e.applyPreparedStep(applyCtx, branch, prepared.steps[branchName], snap)
 		} else {
 			result, err = e.restackBranch(applyCtx, branch, snap, squashCache)

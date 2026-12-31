@@ -142,3 +142,25 @@ func TestDetachDependentWorktree(t *testing.T) {
 	sh.Run("restack --branch ui")
 	require.Equal(t, sh.Git("rev-parse server").Output(), sh.Git("rev-parse ui^").Output())
 }
+
+func TestMissingWorktreeBaseHoldsOnlyDependentStack(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir())
+	sh.WriteFile("api", "base").Run("create server -m server")
+	sh.Run("wt create web --from server")
+	web := sh.InWorktree(sh.GetWorktreePath("web"))
+	web.WriteFile("ui", "frontend").Run("create ui -m ui")
+	web.WriteFile("tests", "tests").Run("create tests -m tests")
+	before := web.Git("rev-parse ui tests").Output()
+	sh.Checkout("main").Git("branch -D server")
+	sh.WriteFile("other", "independent").Run("create other -m other")
+	sh.Checkout("main").WriteFile("trunk", "advanced").Git("commit -m advance")
+
+	sh.Run("restack --all-stacks --json").OutputContains("missing worktree base server")
+	require.Equal(t, before, web.Git("rev-parse ui tests").Output())
+	require.Equal(t, sh.Git("rev-parse main").Output(), sh.Git("rev-parse other^").Output())
+	web.Run("restack --only --json").OutputContains("missing worktree base server")
+	sh.Git("branch server ui^")
+	web.Run("restack --json").OutputNotContains("missing worktree base")
+}

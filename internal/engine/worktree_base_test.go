@@ -32,3 +32,23 @@ func TestWorktreeBaseIsNotAnOwnershipEdge(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, rev, a.ParentBranchRevision)
 }
+
+func TestDirectRestackHoldsMissingWorktreeBase(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+	s.WithInitialCommit().CreateBranch("api").Commit("api").TrackBranch("api", "main")
+	s.CreateBranch("anchor").TrackBranch("anchor", "main")
+	require.NoError(t, s.Engine.SetBranchType(ctx, s.Engine.GetBranch("anchor"), git.BranchTypeWorktreeAnchor))
+	require.NoError(t, s.Engine.SetWorktreeBase(ctx, "anchor", "api"))
+	s.CreateBranch("ui").Commit("ui").TrackBranch("ui", "anchor")
+	s.RunGit("branch", "-D", "api").Rebuild()
+
+	branches := engine.BranchesFromNames(s.Engine, []string{"anchor", "ui"})
+	result, err := s.Engine.RestackBranches(ctx, branches, engine.RestackOpts{})
+	require.NoError(t, err)
+	for _, branch := range branches {
+		require.Contains(t, result.Results[branch.Name()].HeldBy, "missing worktree base api")
+	}
+	require.Equal(t, "api", s.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical).PRBase("ui"))
+}

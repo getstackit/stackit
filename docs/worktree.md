@@ -164,7 +164,8 @@ the dependents onto trunk before running sync again to clean up the source.
 `wt list --json` adds a `dependency` object with the source branch, its
 owning worktree when available, the recorded base, the current tip and
 `needs_restack`. If the branch was removed or renamed outside Stackit,
-restore the missing local branch before restacking. Stackit refuses to delete
+restore the missing local branch before restacking its dependents. Other
+stacks can still restack while the source is missing. Stackit refuses to delete
 a source branch while another worktree still depends on it. This includes
 untracking the source, popping it or folding it into another branch. When
 splitting by hunk, keep the original name on one of the split branches.

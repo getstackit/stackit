@@ -57,9 +57,8 @@ type Stack struct {
 	PRTitle string              // PR title of the root branch (for display)
 
 	// Breakdown of shippability components
-	ApprovalOK bool  // All PRs have been approved
-	GitHubCIOK bool  // All GitHub CI checks are passing
-	LocalCIOK  *bool // Local CI result (nil = not checked)
+	ApprovalOK bool // All PRs have been approved
+	GitHubCIOK bool // All GitHub CI checks are passing
 
 	// Blocking details
 	BlockingPRs []BlockingPR // PRs blocking shippability

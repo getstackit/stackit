@@ -63,7 +63,8 @@ func EnsureCanModify(ctx context.Context, eng OwnershipEngine, here Here, branch
 			continue
 		}
 
-		if here.InManagedWorktree && here.Worktree != nil && here.Worktree.AnchorBranch == owner.AnchorBranch {
+		if here.InManagedWorktree && here.Worktree != nil &&
+			here.Worktree.AnchorBranch == owner.AnchorBranch && here.Worktree.Path == owner.Path {
 			continue
 		}
 
@@ -106,8 +107,14 @@ func LoadWorktreeOwners(ctx context.Context, eng OwnershipEngine) (WorktreeOwner
 // ordinary stack. A malformed registration is an error, never "unowned", so
 // guards fail closed.
 func (o WorktreeOwners) Owner(branch engine.Branch) (*engine.WorktreeInfo, error) {
-	ownership, ok := o.byStackRoot[o.eng.GetStackRootForBranch(branch)]
+	root := o.eng.GetStackRootForBranch(branch)
+	ownership, ok := o.byStackRoot[root]
 	if !ok {
+		// Attach and legacy repair reparent before publishing the registration.
+		// A hidden anchor in that window does not grant authority to main.
+		if root != "" && o.eng.GetBranch(root).IsWorktreeAnchor() {
+			return nil, fmt.Errorf("worktree anchor %s has no registration", root)
+		}
 		return nil, nil
 	}
 	return ownership.Worktree, ownership.Err

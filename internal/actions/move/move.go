@@ -60,7 +60,9 @@ type movePlan struct {
 // Deps are the collaborators move needs. Adapters build them from their own
 // runtime state; the action never sees bootstrap types.
 type Deps struct {
-	Engine Engine
+	Preview func() error
+	JSON    bool
+	Engine  Engine
 	actions.MutationDeps
 }
 
@@ -95,13 +97,18 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) error {
 		return err
 	}
 
+	if opts.DryRun {
+		if deps.Preview != nil {
+			if err := deps.Preview(); err != nil || deps.JSON {
+				return err
+			}
+		}
+		return dryRun(ctx, eng, out, plan.source, plan.oldParentName, plan.onto, plan.sourceBranch, plan.descendants, plan.rebaseSpecs)
+	}
+
 	// After the ownership guard, so a refusal leaves the undo stack untouched
 	// rather than evicting a real snapshot with a no-op entry.
 	takeSnapshot(ctx, deps.Snapshots, opts)
-
-	if opts.DryRun {
-		return dryRun(ctx, eng, out, plan.source, plan.oldParentName, plan.onto, plan.sourceBranch, plan.descendants, plan.rebaseSpecs)
-	}
 
 	proceed, err := validateForExecution(ctx, eng, out, h, plan, opts.SkipConfirm)
 	if err != nil {

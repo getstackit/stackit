@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/getstackit/stackit/internal/actions/impact"
 	"github.com/getstackit/stackit/internal/actions/move"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
@@ -58,7 +59,10 @@ If no --onto is specified, opens an interactive selector to choose the target.`,
 				handler := NewMoveUI(ctx.Output, ctx.Engine, ctx.Interactive)
 
 				// Run move action
-				return move.Action(ctx.Context, move.Deps{Engine: ctx.Engine, MutationDeps: actiondeps.Mutation(ctx)}, move.Options{
+				asJSON, _ := cmd.Flags().GetBool("json")
+				return move.Action(ctx.Context, move.Deps{JSON: asJSON, Preview: func() error {
+					return common.Preview(cmd, ctx, impact.Request{Operation: "move", Target: sourceBranch, Onto: ontoBranch})
+				}, Engine: ctx.Engine, MutationDeps: actiondeps.Mutation(ctx)}, move.Options{
 					Source:      sourceBranch,
 					Onto:        ontoBranch,
 					SkipConfirm: yes,
@@ -71,7 +75,7 @@ If no --onto is specified, opens an interactive selector to choose the target.`,
 
 	// Add flags
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "Show branches across all configured trunks in interactive selection.")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show what would happen without making changes.")
+	common.AddPreviewFlags(cmd, &dryRun)
 	cmd.Flags().StringVarP(&onto, "onto", "o", "", "Branch to move the current branch onto.")
 	cmd.Flags().StringVar(&source, "source", "", "Branch to move (defaults to current branch).")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip confirmation prompt.")

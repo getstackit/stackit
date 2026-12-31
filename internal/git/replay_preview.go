@@ -75,9 +75,19 @@ func (c *WorktreeComparison) Replay(ctx context.Context, base, head, onto string
 	return result, nil
 }
 
+// PreviewMerge uses Git's natural merge base for a fold, including when
+// the parent advanced independently since the child was created.
+func (c *WorktreeComparison) PreviewMerge(ctx context.Context, onto, change string) (ReplayResult, error) {
+	return c.pick(ctx, "", onto, change)
+}
+
 func (c *WorktreeComparison) pick(ctx context.Context, base, onto, change string) (ReplayResult, error) {
 	root := WorktreePath(c.git.repoRoot)
-	raw, err := c.run(ctx, root, "merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", "--merge-base="+base, onto, change)
+	args := []string{"merge-tree", "--write-tree", "-z", "--name-only", "--no-messages"}
+	if base != "" {
+		args = append(args, "--merge-base="+base)
+	}
+	raw, err := c.run(ctx, root, append(args, onto, change)...)
 	if err != nil {
 		cmd, ok := errors.AsType[*CommandError](err)
 		if ok && isExitCode(err, 1) {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/getstackit/stackit/internal/actions/impact"
 	"github.com/getstackit/stackit/internal/actions/reorder"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
@@ -18,6 +19,8 @@ import (
 
 // NewReorderCmd creates the reorder command
 func NewReorderCmd() *cobra.Command {
+	var dryRun bool
+	var order []string
 	cmd := &cobra.Command{
 		Use:   "reorder",
 		Short: "Reorder branches between trunk and the current branch",
@@ -29,7 +32,17 @@ branches will be restacked in the new order.`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return common.Run(cmd, func(ctx *app.Context) error {
-				opts := reorder.Options{}
+				opts := reorder.Options{Order: order}
+				if dryRun {
+					if len(order) == 0 && !term.IsInteractive() {
+						return errors.New("provide --order bottom,middle,top for a non-interactive preview")
+					}
+					opts.Preview = func(branches []string) error {
+						return common.Preview(cmd, ctx, impact.Request{Operation: "reorder", Order: branches})
+					}
+				} else if len(order) > 0 {
+					return errors.New("--order requires --dry-run")
+				}
 				// The Bubble Tea editor needs a TTY; without one the action
 				// falls back to editing the order as text in $EDITOR.
 				if term.IsInteractive() {
@@ -40,6 +53,8 @@ branches will be restacked in the new order.`,
 		},
 	}
 
+	common.AddPreviewFlags(cmd, &dryRun)
+	cmd.Flags().StringSliceVar(&order, "order", nil, "Preview a comma-separated branch order from bottom to tip")
 	return cmd
 }
 

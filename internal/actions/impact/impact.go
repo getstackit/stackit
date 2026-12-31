@@ -167,7 +167,18 @@ func (p *planner) visit(ctx context.Context, name, parent, onto, blocked, owner 
 	case p.Operation == "modify" && name == p.Target:
 		res, err = p.sim.PreviewModification(ctx, head, p.All, p.Update)
 	case p.Operation == fold && e.Action != "restack":
-		res.Tip, err = p.eng.GetBranch(p.Target).Revision(ctx)
+		if name == p.Target {
+			res.Tip = onto
+		} else {
+			var tip string
+			tip, err = p.eng.GetBranch(p.Target).Revision(ctx)
+			if err == nil {
+				if p.Keep {
+					head, tip = tip, head
+				}
+				res, err = p.sim.PreviewMerge(ctx, head, tip)
+			}
+		}
 	case onto != "":
 		res, err = p.sim.Replay(ctx, b.ParentBranchRevision, head, onto)
 	}
@@ -179,6 +190,18 @@ func (p *planner) visit(ctx context.Context, name, parent, onto, blocked, owner 
 	}
 	if e.Status != "clean" && e.Status != "affected" {
 		blocked = name
+	}
+	if p.Operation == fold {
+		target, _ := p.graph.Branch(p.Target)
+		if p.Keep && parent == target.Parent {
+			e.Parent = p.Target
+			if name == p.Target {
+				grandparent, _ := p.graph.Branch(target.Parent)
+				e.Parent = grandparent.Parent
+			}
+		} else if !p.Keep && parent == p.Target {
+			e.Parent = target.Parent
+		}
 	}
 	p.report.Branches = append(p.report.Branches, e)
 	slices.Sort(p.children[name])

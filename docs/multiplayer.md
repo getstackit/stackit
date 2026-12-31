@@ -264,6 +264,8 @@ refusal, restack stops and names the branch and path. The refs have already
 moved. Inspect the index and files there before staging anything. Save a copy
 of your edits before reconciling the checkout.
 
+The [restack model](formal.md) checks these races against Git-backed tests.
+
 ### What holds a branch
 
 | Worktree state | Held? |

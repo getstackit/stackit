@@ -141,3 +141,18 @@ child update after a hold or reporting a lost edit must fail replay.
 When a schedule changes, compare the trace with the Go calls before updating
 the mapping in [replay.go](../formal/internal/replay/replay.go). Add an injection point if the
 fixture cannot reproduce the order. Keep the failing schedule as a Go test.
+
+## Worktree ownership
+
+`mise run formal Ownership` checks [two competing registrations](../formal/Ownership.tla)
+after both writers saw free names. They share either an anchor or a canonical
+path. Each successful writer must hold both claims until release. The loser
+can then retry and release its own pair. TLC treats Git's ref transaction as
+atomic and assumes stable path resolution. It excludes legacy registrations
+and direct edits to Git refs.
+
+The [fixture](../internal/git/worktree_registration_test.go) bypasses the
+engine preflight to exercise the create-only transaction. It checks the
+exact refs and blob IDs before and after rejection, release and retry,
+including two spellings of one path. Blind writes violate `UniqueAnchor`
+or `UniquePath`. A split write or leaked reverse claim violates `Paired`.

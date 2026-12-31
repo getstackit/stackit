@@ -87,3 +87,15 @@ func (c checker) checkout() error {
 		{"doubleUnlock", "RetryCompletes", "Park -> Unpack -> Unlock -> Retry", "TestWorktreeRestoreRetry"},
 	})
 }
+
+func (c checker) ownership() error {
+	const collision = "Publish(red) -> Publish(blue)"
+	const anchor = "TestCompetingWorktreeRegistrations/anchor"
+	const path = "TestCompetingWorktreeRegistrations/path"
+	return c.protocol("Ownership", "./internal/git", []mutation{
+		{"blindAnchor", "UniqueAnchor", collision, anchor},
+		{"blindPath", "UniquePath", collision, path},
+		{"splitPair", "Paired", collision, path},
+		{"leak", "Paired", collision + " -> Release(red)", anchor},
+	})
+}

@@ -130,3 +130,20 @@ func (c checker) worktreeCleanup() error {
 		{"noRestore", "Restored", "Inspect -> Prepare -> Remove -> Reject -> Restore", failure + "apply"},
 	}, failure+"prepare", failure+"inspect", "TestWorktreeSessionCleanup", "TestSyncProtectsIgnoredLinkedCheckout")
 }
+
+func (c checker) worktreeUndo() error {
+	const sibling = "TestUndoSibling/"
+	const intact = "PeerIntact"
+	const concurrent = "Inspect -> LocalCommit -> Publish"
+	const conflict = "TestUndoRefConflict"
+	return c.protocol("WorktreeUndo", "./internal/engine", []mutation{
+		{"skipHolder", intact, "PeerWrite(commit) -> Inspect -> Publish", sibling + "commit"},
+		{"headsOnly", intact, "PeerWrite(metadata) -> Inspect -> Publish", sibling + "metadata"},
+		{"skipNew", intact, "PeerWrite(create) -> Inspect -> Publish", sibling + "create"},
+		{"skipCurrent", intact, "PeerWrite(managed) -> Inspect -> Publish", sibling + "managed"},
+		{"skipSaved", intact, "PeerWrite(former) -> Inspect -> Publish", sibling + "former"},
+		{"rewriteAll", intact, "Inspect -> PeerWrite(commit) -> Publish", sibling + "late"},
+		{"blindRestore", "KeepLocal", concurrent, conflict},
+		{"earlyDelete", "Atomic", concurrent, conflict},
+	}, sibling+"unchanged", "TestUndoCreateInLinkedCheckout")
+}

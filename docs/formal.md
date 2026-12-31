@@ -10,6 +10,10 @@ mise run formal Reservation
 mise run formal Metadata
 mise run formal Worktree
 mise run formal Checkout
+mise run formal Ownership
+mise run formal WorktreeLifecycle
+mise run formal WorktreeCleanup
+mise run formal WorktreeUndo
 ```
 
 You need Git, Go and mise. The first run installs a pinned Java runtime
@@ -189,3 +193,18 @@ cover inspection, preparation, application, recovery and retry.
 The model assumes stable files and session state from inspection through
 removal. [Checkout](../formal/Checkout.tla) separately covers a claim racing
 with cleanup. Explicit removal and writes during Git removal are out of scope.
+
+## Undo alongside a sibling checkout
+
+`mise run formal WorktreeUndo` checks [snapshot restoration](../formal/WorktreeUndo.tla)
+with one sibling and one competing local commit. Earlier changes to checked
+out branches, their metadata and managed descendants must block restoration.
+A late sibling commit survives because the restore omits unchanged refs.
+A concurrent change to a ref being restored rejects the transaction,
+including branch and metadata deletions.
+
+The [Git fixtures](../internal/engine/undo_worktree_test.go) inject commits
+just before publication and compare the actual refs. The model treats
+inspection as one step and assumes stable checkout locations and registrations.
+It excludes file restoration, Git operations in progress and changes to
+unheld branches outside managed stacks.

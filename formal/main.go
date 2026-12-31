@@ -147,6 +147,7 @@ func main() {
 		os.Exit(75) // Trib retries unavailable tools.
 	}
 	checks := map[string]func() error{
+		"WorktreeUndo":      c.worktreeUndo,
 		"WorktreeCleanup":   c.worktreeCleanup,
 		"WorktreeLifecycle": c.worktreeLifecycle,
 		restackModel:        c.restack,

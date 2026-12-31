@@ -1,1 +1,1 @@
-[{"n":2540,"time":"2026-12-31T21:51:37.12Z","kind":"branches-deleted","commits":["94f53e7000008e03d79dfe8ab8fb504a771aecef"],"branches":["verify/worktree-ownership"],"automatic":true}]
+[{"n":2541,"time":"2026-12-31T21:56:38.889Z","kind":"branches-deleted","commits":["bb824055ac716d62bad589fe216a6d7d3f8a8b8f","0bde986ce7711b918da9868adeb150276f238c7e"],"branches":["verify/worktree-cleanup","verify/worktree-lifecycle"],"automatic":true}]

@@ -1,1 +1,1 @@
-[{"n":2305,"time":"2026-12-31T20:57:48.952Z","kind":"noted","changes":{"queue/main":[{"at":["interrupted","on","cfcbe1aa433475bd17adc5c0a5c922ad"],"to":"linux/amd64"},{"at":["interrupted","passed","cfcbe1aa433475bd17adc5c0a5c922ad"],"to":113000000000}]}}]
+[{"n":2306,"time":"2026-12-31T20:58:00.952Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2026-12-31T20:58:00.95190248Z"}]}}]

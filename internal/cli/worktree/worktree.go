@@ -80,7 +80,7 @@ directory. Create a worktree with 'stackit worktree create' from trunk.`,
 
 	cmd.AddCommand(newCreateCmd())
 	cmd.AddCommand(newListCmd())
-	cmd.AddCommand(newConflictsCmd())
+	cmd.AddCommand(newConflictsCmd(), newInspectCmd(false), newInspectCmd(true))
 	cmd.AddCommand(newRemoveCmd())
 	cmd.AddCommand(newOpenCmd())
 	cmd.AddCommand(newPruneCmd())
@@ -94,6 +94,7 @@ directory. Create a worktree with 'stackit worktree create' from trunk.`,
 
 // newRunCmd creates a worktree and runs a command inside it.
 func newRunCmd() *cobra.Command {
+	var task string
 	var (
 		name  string
 		from  string
@@ -135,9 +136,9 @@ Examples:
 				result, err := worktree.CreateAction(ctx.Context, DepsFrom(ctx), worktree.CreateOptions{
 					From:        from,
 					Name:        worktreeName,
-					SessionTool: args[0],
-					Scope:       scope,
-					Config:      cfg,
+					SessionTool: args[0], Task: task,
+					Scope:  scope,
+					Config: cfg,
 				})
 				if err != nil {
 					return err
@@ -173,6 +174,7 @@ Examples:
 		},
 	}
 
+	cmd.Flags().StringVar(&task, "task", "", "Optional task reference for the session report")
 	cmd.Flags().StringVar(&name, "name", "", "Use an explicit worktree name instead of generating one")
 	cmd.Flags().StringVar(&from, "from", "", "Start from the committed tip of a tracked branch")
 	cmd.Flags().StringVarP(&scope, "scope", "s", "", "Scope to apply to all branches in this worktree")

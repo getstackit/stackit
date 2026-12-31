@@ -31,6 +31,8 @@ type OrderEditor interface {
 
 // Options configures Action.
 type Options struct {
+	Order   []string
+	Preview func([]string) error
 	// Editor is the interactive order editor. When nil, the order is edited
 	// as text in $EDITOR instead.
 	Editor OrderEditor
@@ -132,7 +134,14 @@ func Action(ctx context.Context, deps Deps, opts Options) error {
 
 	// Open the interactive editor or $EDITOR to get new order
 	var newOrder []string
-	if opts.Editor != nil {
+	switch {
+	case len(opts.Order) > 0:
+		var err error
+		newOrder, err = parseEditorContent(strings.Join(opts.Order, "\n"), originalOrder)
+		if err != nil {
+			return err
+		}
+	case opts.Editor != nil:
 		out.Debug("reorder: opening interactive editor for reordering")
 		var err error
 		newOrder, err = opts.Editor.EditOrder(displayBranches, trunkName)
@@ -149,7 +158,7 @@ func Action(ctx context.Context, deps Deps, opts Options) error {
 		// Reverse back to trunk-to-tip order for parent relationship updates
 		slices.Reverse(newOrder)
 		out.Debug("reorder: converted to trunk-to-tip order: %v", newOrder)
-	} else {
+	default:
 		out.Debug("reorder: opening $EDITOR for reordering (no interactive editor)")
 		// Create editor content with instructions
 		editorContent := buildEditorContent(branches)
@@ -172,6 +181,9 @@ func Action(ctx context.Context, deps Deps, opts Options) error {
 		out.Debug("reorder: parsed new order from editor: %v", newOrder)
 	}
 
+	if opts.Preview != nil {
+		return opts.Preview(newOrder)
+	}
 	// Check if order actually changed
 	out.Debug("reorder: comparing original and new order")
 	out.Debug("reorder: original: %v", originalOrder)

@@ -2,10 +2,13 @@
 package branch
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/getstackit/stackit/internal/actions/impact"
 
 	"github.com/spf13/cobra"
 
@@ -25,6 +28,7 @@ import (
 // NewModifyCmd creates the modify command
 func NewModifyCmd() *cobra.Command {
 	var (
+		dryRun            bool
 		all               bool
 		commit            bool
 		edit              bool
@@ -74,6 +78,14 @@ Examples:
 					MutationDeps: actiondeps.Mutation(ctx),
 					RepoRoot:     ctx.RepoRoot,
 					Verify:       ctx.Verify,
+				}
+				if dryRun {
+					if patch || interactiveRebase {
+						return errors.New("stage patches before previewing a non-interactive modification")
+					}
+					deps.Preview = func(target string) error {
+						return common.Preview(cmd, ctx, impact.Request{Operation: "modify", Target: target, All: all, Update: update})
+					}
 				}
 				var restacked []string
 				if term.IsInteractive() {
@@ -166,6 +178,7 @@ Examples:
 
 	_ = cmd.RegisterFlagCompletionFunc("into", common.CompleteBranches)
 
+	common.AddPreviewFlags(cmd, &dryRun)
 	return cmd
 }
 

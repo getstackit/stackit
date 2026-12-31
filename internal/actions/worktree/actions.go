@@ -316,6 +316,7 @@ func OpenAction(ctx context.Context, deps Deps, opts OpenOptions) (WorktreePath,
 
 // CreateOptions contains options for the create action
 type CreateOptions struct {
+	Task        string
 	From        string
 	SessionTool string // Executable for worktree run, empty for ordinary creation
 	Name        string // User-provided name for the worktree
@@ -426,8 +427,8 @@ func CreateAction(ctx context.Context, deps Deps, opts CreateOptions) (*Worktree
 		Scope:        opts.Scope,
 		AnchorParent: trunk.Name(),
 		From:         opts.From,
-		SessionTool:  opts.SessionTool,
-		Config:       cfg,
+		SessionTool:  opts.SessionTool, Task: opts.Task,
+		Config: cfg,
 	})
 	if err != nil {
 		return nil, err
@@ -440,6 +441,7 @@ func CreateAction(ctx context.Context, deps Deps, opts CreateOptions) (*Worktree
 }
 
 type anchoredWorktreeOptions struct {
+	Task           string
 	From           string
 	SessionTool    string
 	Name           string
@@ -672,7 +674,12 @@ func createAnchoredWorktree(ctx context.Context, deps Deps, eng engine.Engine, r
 	// while post-create hooks run before the command starts.
 	var run *session.Writer
 	if opts.SessionTool != "" {
-		run, err = session.Begin(worktreePath, opts.SessionTool)
+		revision, readErr := eng.GetBranch(checkoutBranch).Revision(ctx)
+		if readErr != nil {
+			cleanup()
+			return nil, readErr
+		}
+		run, err = session.BeginTask(worktreePath, opts.SessionTool, checkoutBranch, revision, opts.Task)
 		if err != nil {
 			cleanup()
 			return nil, fmt.Errorf("record worktree session: %w", err)

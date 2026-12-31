@@ -7,6 +7,7 @@ import (
 	"github.com/getstackit/stackit/internal/app/actiondeps"
 
 	"github.com/getstackit/stackit/internal/actions/fold"
+	"github.com/getstackit/stackit/internal/actions/impact"
 	"github.com/getstackit/stackit/internal/app"
 	"github.com/getstackit/stackit/internal/cli/common"
 )
@@ -40,7 +41,8 @@ close the pull request.`,
 				handler := NewSimpleFoldHandler(ctx.Output)
 
 				// Run fold action
-				return fold.Action(ctx.Context, fold.Deps{Engine: ctx.Engine, MutationDeps: actiondeps.Mutation(ctx)}, fold.Options{
+				asJSON, _ := cmd.Flags().GetBool("json")
+				return fold.Action(ctx.Context, fold.Deps{JSON: asJSON, Preview: func() error { return common.Preview(cmd, ctx, impact.Request{Operation: "fold", Keep: keep}) }, Engine: ctx.Engine, MutationDeps: actiondeps.Mutation(ctx)}, fold.Options{
 					Keep:       keep,
 					AllowTrunk: allowTrunk,
 					DryRun:     dryRun,
@@ -52,7 +54,7 @@ close the pull request.`,
 	// Add flags
 	cmd.Flags().BoolVarP(&keep, "keep", "k", false, "Keeps the name of the current branch instead of using the name of its parent.")
 	cmd.Flags().BoolVar(&allowTrunk, "allow-trunk", false, "Allows folding into the trunk branch (e.g., main).")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Shows what would happen without applying any changes.")
+	common.AddPreviewFlags(cmd, &dryRun)
 
 	return cmd
 }

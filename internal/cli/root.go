@@ -111,6 +111,7 @@ Commit:  ` + commit + `
 	rootCmd.AddCommand(navigation.NewTreeShortAliasCmd())
 	rootCmd.AddCommand(navigation.NewMainCmd())
 	rootCmd.AddCommand(stack.NewMergeCmd())
+	rootCmd.AddCommand(newImpactCmd())
 	rootCmd.AddCommand(branch.NewModifyCmd())
 	rootCmd.AddCommand(stack.NewMoveCmd())
 	rootCmd.AddCommand(navigation.NewParentCmd())

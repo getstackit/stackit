@@ -61,6 +61,10 @@ type ComparisonState struct {
 }
 
 func (c *WorktreeComparison) Capture(ctx context.Context, path WorktreePath) (ComparisonState, error) {
+	return c.capture(ctx, path, "-A")
+}
+
+func (c *WorktreeComparison) capture(ctx context.Context, path WorktreePath, stage string) (ComparisonState, error) {
 	var state ComparisonState
 	if _, err := os.Stat(filepath.Join(path.String(), ".git")); err != nil {
 		return state, err
@@ -92,6 +96,9 @@ func (c *WorktreeComparison) Capture(ctx context.Context, path WorktreePath) (Co
 	if err != nil {
 		return state, err
 	}
+	if stage == "" {
+		return state, nil
+	}
 	// Copying the index gives it a new timestamp, defeating Git's racy
 	// timestamp check for same-size edits made just after checkout. Make
 	// Git verify the content of entries at or after the original index time.
@@ -99,7 +106,7 @@ func (c *WorktreeComparison) Capture(ctx context.Context, path WorktreePath) (Co
 	if err := os.Chtimes(indexPath, stamp, stamp); err != nil {
 		return state, err
 	}
-	if _, err = c.run(ctx, path, "add", "-A", "--", "."); err != nil {
+	if _, err = c.run(ctx, path, "add", stage, "--", "."); err != nil {
 		return state, err
 	}
 	state.Working, err = c.run(ctx, path, "write-tree")

@@ -102,7 +102,9 @@ func showDryRun(ctx context.Context, eng Engine, out output.Output, current, par
 // Deps are the collaborators fold needs. Adapters build them from their own
 // runtime state; the action never sees bootstrap types.
 type Deps struct {
-	Engine Engine
+	Preview func() error
+	JSON    bool
+	Engine  Engine
 	actions.MutationDeps
 }
 
@@ -143,15 +145,6 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 		return err
 	}
 
-	// Take snapshot before modifying the repository, but after the ownership
-	// guard, so a refusal leaves the undo stack untouched rather than evicting
-	// a real snapshot with a no-op entry.
-	snapshotOpts := actions.NewSnapshot("fold",
-		actions.WithFlag(opts.Keep, "--keep"),
-		actions.WithFlag(opts.AllowTrunk, "--allow-trunk"),
-	)
-	deps.Snapshots.Take(ctx, snapshotOpts)
-
 	// Prohibit folding branches with different scopes
 	if !parentBranch.IsTrunk() {
 		currentScope := currentBranchObj.Scope()
@@ -165,9 +158,23 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) error
 	handler.Start(currentBranch, parentName, opts.DryRun)
 
 	if opts.DryRun {
+		if deps.Preview != nil {
+			if err := deps.Preview(); err != nil || deps.JSON {
+				return err
+			}
+		}
 		showDryRun(ctx, eng, out, currentBranchObj, parentBranch)
 		return nil
 	}
+
+	// Take snapshot before modifying the repository, but after the ownership
+	// guard, so a refusal leaves the undo stack untouched rather than evicting
+	// a real snapshot with a no-op entry.
+	snapshotOpts := actions.NewSnapshot("fold",
+		actions.WithFlag(opts.Keep, "--keep"),
+		actions.WithFlag(opts.AllowTrunk, "--allow-trunk"),
+	)
+	deps.Snapshots.Take(ctx, snapshotOpts)
 
 	if opts.Keep {
 		// Prevent folding onto trunk with --keep, as that would delete trunk

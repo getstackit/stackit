@@ -101,6 +101,8 @@ func TestWorktreeSessionSurvivesLauncherCrash(t *testing.T) {
 	require.NotContains(t, sh.Output(), "private-argument")
 	require.False(t, entry.CanRemove)
 	require.False(t, entry.CanDetach)
+	sh.Run("sync")
+	require.DirExists(t, path)
 
 	require.NoError(t, writer.Close())
 	require.Eventually(t, func() bool {
@@ -186,4 +188,35 @@ func TestWorktreeSessionUnreadable(t *testing.T) {
 	sh.Run("wt prune").OutputContains("cannot verify worktree session")
 	sh.Run("sync")
 	require.DirExists(t, path)
+}
+
+func TestAutomaticCleanupDuringSetup(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t, WithRemote())
+	sh.SetWorktreeBasePath(t.TempDir()).Run("wt create setup")
+	path := git.WorktreePath(sh.GetWorktreePath("setup"))
+	writer, err := session.Begin(path, "worker")
+	require.NoError(t, err)
+	require.Equal(t, session.Starting, session.Read(path).State)
+	sh.Run("sync")
+	require.DirExists(t, path.String())
+	require.NoError(t, writer.Finish(nil))
+	sh.Run("sync")
+	require.NoDirExists(t, path.String())
+}
+
+func TestAutomaticCleanupWithDraft(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t, WithRemote())
+	sh.SetWorktreeBasePath(t.TempDir()).Run("wt create draft")
+	path := sh.GetWorktreePath("draft")
+	sh.InWorktree(path).WriteUnstaged("draft.txt", "unfinished")
+	sh.Run("sync")
+	file := filepath.Join(path, "draft.txt")
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.Equal(t, "unfinished", string(data))
+	require.NoError(t, os.Remove(file))
+	sh.Run("sync")
+	require.NoDirExists(t, path)
 }

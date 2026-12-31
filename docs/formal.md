@@ -171,3 +171,21 @@ each lookup and successful compensating Git operations. It does not cover
 process death during rollback or a second transfer after authorization.
 `lostLegacy` and `lostChild` exercise restoration of the old registration
 and parent respectively.
+
+## Automatic cleanup and sessions
+
+`mise run formal WorktreeCleanup` checks [sync cleanup](../formal/WorktreeCleanup.tla).
+A managed checkout can have a draft, ignored files, a starting process,
+a child that outlives its launcher, or an unreadable session record.
+Automatic cleanup must retain interrupted sessions even after the child exits.
+The [session fixtures](../internal/integration/worktree_session_test.go)
+use real processes and also check cleanup after release.
+
+For a linked checkout holding a landed parent, sync prepares the child's
+new parent before removal. If applying the update fails, it must restore
+the checkout. The [Git fixtures](../internal/integration/sync_cleanup_safety_test.go)
+cover inspection, preparation, application, recovery and retry.
+
+The model assumes stable files and session state from inspection through
+removal. [Checkout](../formal/Checkout.tla) separately covers a claim racing
+with cleanup. Explicit removal and writes during Git removal are out of scope.

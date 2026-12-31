@@ -41,10 +41,22 @@ specific scope, such as this request for the validation session.
 
 ## Review each result
 
-From the original checkout, run `stackit worktree list` to locate both
-directories. With [shell integration](shell-integration.md), enter one
-with `stackit worktree open cart-validation`. Otherwise change to the path
-shown in the list.
+Check both sessions from any checkout.
+
+```bash
+stackit worktree list
+stackit worktree list --needs-attention
+```
+
+The full list shows the foreground tool and its process status alongside
+the branch count and local changes. The second command filters for
+interrupted or unverifiable sessions, launch failures, nonzero exits and
+successful exits with edits still on disk. Both commands accept `--json`.
+
+If a tool stops unexpectedly, open its checkout to see what it left behind.
+With [shell integration](shell-integration.md), run
+`stackit worktree open cart-validation`. Otherwise change to the path the
+command prints.
 
 ```bash
 git status --short

@@ -53,6 +53,8 @@ func TestWorktreeSessionCleanup(t *testing.T) {
 	sh := NewTestShellInProcess(t, WithRemote())
 	cmd, writer, path := startWorktreeSession(t, sh)
 
+	sh.Run("wt list").OutputContains("sh running")
+	sh.Run("wt list --needs-attention").OutputContains("No worktree sessions need attention")
 	sh.Run("wt prune --dry-run").OutputContains("active worktree session")
 	sh.Run("wt prune").OutputContains("active worktree session")
 	sh.RunExpectError("wt remove demo --force").OutputContains("active worktree session")
@@ -104,6 +106,7 @@ func TestWorktreeSessionSurvivesLauncherCrash(t *testing.T) {
 		r := session.Read(git.WorktreePath(path))
 		return r != nil && r.State == session.Interrupted
 	}, 10*time.Second, 20*time.Millisecond)
+	sh.Run("wt list --needs-attention").OutputContains("sh interrupted")
 	sh.Run("wt prune").OutputContains("interrupted worktree session")
 	sh.Run("sync")
 	require.DirExists(t, path)
@@ -125,4 +128,61 @@ func TestWorktreeSessionInterruptedWithChanges(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(path, "pending.txt"))
 	require.NoError(t, err)
 	require.Equal(t, "unfinished\n", string(data))
+}
+
+func TestWorktreeSessionListing(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir())
+	sh.Run("wt create ordinary")
+	sh.Run("wt run --name success -- /bin/sh -c 'exit 0'")
+	sh.Run("wt list --needs-attention --json")
+	require.JSONEq(t, `{"Worktrees":[],"CurrentAnchor":""}`, sh.Output())
+
+	sh.Run("wt run --name edited -- /bin/sh -c 'echo work > local.txt'")
+	sh.RunExpectError("wt run --name failure -- /bin/sh -c 'exit 7'")
+	sh.RunExpectError("wt run --name absent -- ./no-such-command")
+	sibling := sh.InWorktree(sh.GetWorktreePath("ordinary"))
+	sibling.Run("wt list").OutputContains("sh exited 0").OutputContains("sh exited 7").
+		OutputContains("no-such-command failed to start")
+	sibling.Run("wt list --needs-attention --json")
+	var list struct {
+		Worktrees []struct {
+			Name    string         `json:"name"`
+			Session session.Record `json:"session"`
+			Dirty   bool           `json:"is_dirty"`
+		}
+	}
+	require.NoError(t, json.Unmarshal([]byte(sibling.Output()), &list))
+	names := make([]string, 0, len(list.Worktrees))
+	for _, wt := range list.Worktrees {
+		names = append(names, wt.Name)
+		require.NotEmpty(t, wt.Session.ID)
+		require.NotNil(t, wt.Session.EndedAt)
+		switch wt.Name {
+		case "edited":
+			require.True(t, wt.Dirty)
+			require.Equal(t, 0, *wt.Session.ExitCode)
+		case "failure":
+			require.Equal(t, 7, *wt.Session.ExitCode)
+		case "absent":
+			require.Equal(t, session.Failed, wt.Session.State)
+			require.Nil(t, wt.Session.ExitCode)
+		}
+	}
+	require.ElementsMatch(t, []string{"edited", "failure", "absent"}, names)
+}
+
+func TestWorktreeSessionUnreadable(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t, WithRemote())
+	sh.SetWorktreeBasePath(t.TempDir()).Run("wt run --name demo -- /bin/sh -c 'exit 0'")
+	path := sh.GetWorktreePath("demo")
+	file := filepath.Join(git.GetGitDir(path), "stackit-session.json")
+	require.NoError(t, os.WriteFile(file, []byte("{"), 0o600))
+	sh.Run("wt list --needs-attention").OutputContains("session unknown")
+	sh.RunExpectError("wt remove demo --force").OutputContains("cannot verify worktree session")
+	sh.Run("wt prune").OutputContains("cannot verify worktree session")
+	sh.Run("sync")
+	require.DirExists(t, path)
 }

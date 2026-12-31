@@ -16,7 +16,8 @@ import (
 
 // ListOptions contains options for the list action
 type ListOptions struct {
-	Selector WorktreeSelector
+	NeedsAttention bool
+	Selector       WorktreeSelector
 }
 
 // WorktreeSelector identifies a managed worktree by either its display name or
@@ -163,6 +164,22 @@ func (e Entry) MarshalJSON() ([]byte, error) {
 		NeedsRepair:       e.Lifecycle.NeedsRepair(),
 		IsCurrent:         e.Lifecycle.IsCurrent(),
 	})
+}
+
+// needsAttention is a session filter. A successful run can leave edits
+// behind, and a clean stack of branches may already be ready for review.
+func (e Entry) needsAttention() bool {
+	if e.Session == nil {
+		return false
+	}
+	switch e.Session.State {
+	case session.Starting, session.Running:
+		return false
+	case session.Exited:
+		return e.Lifecycle.IsDirty() || e.Session.ExitCode == nil || *e.Session.ExitCode != 0
+	default:
+		return true
+	}
 }
 
 func (e Entry) displayName() string {
@@ -367,6 +384,9 @@ func listEntries(ctx context.Context, deps Deps, opts ListOptions) (*ListResult,
 	for _, wt := range worktrees {
 		entry := inspectWorktreeEntry(ctx, deps.Engine, wt, graph, result.CurrentAnchor, branchesByPath)
 		if opts.Selector != "" && entry.AnchorBranch != opts.Selector.String() && entry.Name != engine.WorktreeName(opts.Selector) {
+			continue
+		}
+		if opts.NeedsAttention && !entry.needsAttention() {
 			continue
 		}
 		result.Worktrees = append(result.Worktrees, entry)

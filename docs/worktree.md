@@ -199,6 +199,7 @@ stackit worktree attach feature
 ```bash
 stackit worktree list
 stackit worktree list --json
+stackit worktree list --needs-attention
 ```
 
 Shows each worktree with:
@@ -210,6 +211,41 @@ Shows each worktree with:
 - Dirty status (uncommitted changes)
 - Registration health (`healthy`, `legacy`, `missing`, or repair-needed)
 - Whether the worktree can be removed or detached
+
+#### Foreground sessions
+
+`wt run` records the command in the linked checkout's Git directory under
+`<git-common-dir>/worktrees/`. You can read the session from any checkout
+with `wt list`. The record disappears when Git removes the worktree. It
+contains the executable name, a local session ID, process identity, start
+time and any observed end time and exit code. It omits arguments and
+environment variables. The listing shows session times independently of
+the current branch count and dirty status.
+
+| `session.state` in JSON | Meaning |
+|---|---|
+| `starting` | Stackit is preparing the checkout, including post-create hooks. |
+| `running` | The foreground process still matches its PID and start time. |
+| `exited` | Stackit collected an exit code, including nonzero codes. |
+| `failed_to_start` | Stackit could not launch the command. |
+| `interrupted` | A signal terminated the command or its process disappeared without a recorded exit. |
+| `unknown` | Stackit could not verify the session record or process identity. |
+
+Entries without a recorded session omit `session`. A running command might
+be waiting for input. An exit code of zero can still leave work to review.
+Stackit follows the direct child of `wt run`, so use a foreground command.
+A tool that launches a background worker and immediately exits ends the
+tracked session.
+
+`wt list --needs-attention` includes interrupted, unknown and failed sessions,
+nonzero exits, and successful exits with uncommitted changes. It also accepts
+`--json`. Use `wt open <name>` to review the files and stack in place.
+
+`sync` cleanup and `wt prune` skip starting, running, unknown and interrupted
+sessions. After inspecting an interrupted checkout you can explicitly remove
+or detach it under the usual safety rules. Even `--force` cannot remove or
+detach a starting, running or unverifiable session. These safeguards apply
+to Stackit cleanup. They do not lock Git or change stack ownership.
 
 #### Ownership warnings
 
@@ -287,6 +323,7 @@ stackit worktree prune --dry-run  # Preview what would be removed
 ```
 
 **Skips worktrees that:**
+- Have a starting, running, interrupted or unverifiable session
 - Have stacked branches
 - Have uncommitted changes
 - Are currently checked out

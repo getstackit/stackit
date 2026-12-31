@@ -1,1 +1,1 @@
-[{"n":2121,"time":"2026-12-31T20:43:00.962Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2026-12-31T20:43:00.95121483Z"}]}}]
+[{"n":2122,"time":"2026-12-31T20:43:37.892Z","kind":"work-handed-over","branch":"verify/worktree-ownership","commit":"94f53e7000008e03d79dfe8ab8fb504a771aecef","title":"test: verify competing worktree ownership claims with TLC","by":"jonnii","actor":"jonnii","agent":{"name":"codex","session":"01a2cdc0-a94e-7690-aa96-8ec2ef5af179"},"id":"6c2c0fcb72a4a77cf136f9b13daf80e29c8e8b95","landing":"6c2c0fcb72a4a77cf136f9b13daf80e29c8e8b95"}]

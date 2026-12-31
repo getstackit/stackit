@@ -79,6 +79,8 @@ func (g *RewriteGuard) RestoreRefTo(sha string) {
 
 // Release disarms the guard. Call it once the rewrite has succeeded, or once it
 // has reached a state that must be left in place for manual recovery.
+// Release before restacking: a conflict leaves a rebase for `stackit continue`,
+// and a restore would force a checkout over it.
 func (g *RewriteGuard) Release() {
 	g.released = true
 }

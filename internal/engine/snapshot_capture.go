@@ -50,6 +50,7 @@ func (s *stateCore) snapshotNodes() []snapshotNode {
 			b.LockReason = state.LockReason
 			b.Frozen = state.Frozen
 			b.BranchType = state.BranchType
+			b.WorktreeBase = state.WorktreeBase
 			b.StackID = state.stackID
 			b.pr = state.pr
 		}

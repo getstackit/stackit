@@ -138,6 +138,37 @@ stackit create api-changes -m "refactor: update auth API"
 stackit create ui-updates -m "feat: new login UI"
 ```
 
+### Dependent worktrees
+
+Start a checkout at the committed tip of a local Stackit branch. You can
+leave that branch checked out in another worktree.
+
+```bash
+stackit wt create frontend --from api-implementation
+stackit wt run --name tests --from frontend-implementation -- codex
+stackit wt list --tree
+stackit wt list --needs-attention --json
+```
+
+Commit the API changes first. Staged and unstaged changes stay in the source
+checkout. Each worktree owns its own branches and can have several dependents.
+For a new stack, the first PR targets the named source branch.
+
+The hidden anchor records the upstream name and the commit the worktree
+started from. A Stackit rename updates the name. When the upstream advances
+or is rewritten, open the dependent worktree and run `stackit restack`.
+Do this from the bottom up for a chain of worktrees. The recorded commit
+keeps inherited changes out of the replay. After the source lands, restack
+the dependents onto trunk before running sync again to clean up the source.
+
+`wt list --json` adds a `dependency` object with the source branch, its
+owning worktree when available, the recorded base, the current tip and
+`needs_restack`. If the branch was removed or renamed outside Stackit,
+restore the missing local branch before restacking. Stackit refuses to delete
+a source branch while another worktree still depends on it. This includes
+untracking the source, popping it or folding it into another branch. When
+splitting by hunk, keep the original name on one of the split branches.
+
 ### `worktree run` - Start a tool in a generated worktree
 
 Creates a fresh worktree with a generated name, then runs a command with that
@@ -149,7 +180,7 @@ stackit worktree run -- claude
 stackit wt run -- codex
 ```
 
-The worktree starts on a hidden anchor branch at trunk. The first
+The worktree starts on a hidden anchor branch at trunk or the branch chosen with `--from`. The first
 `stackit create` run inside the worktree creates the first real branch under
 that anchor, so the stack remains rooted in the generated worktree.
 
@@ -199,6 +230,7 @@ stackit worktree attach feature
 ```bash
 stackit worktree list
 stackit worktree list --json
+stackit worktree list --needs-attention
 ```
 
 Shows each worktree with:
@@ -210,6 +242,41 @@ Shows each worktree with:
 - Dirty status (uncommitted changes)
 - Registration health (`healthy`, `legacy`, `missing`, or repair-needed)
 - Whether the worktree can be removed or detached
+
+#### Foreground sessions
+
+`wt run` records the command in the linked checkout's Git directory under
+`<git-common-dir>/worktrees/`. You can read the session from any checkout
+with `wt list`. The record disappears when Git removes the worktree. It
+contains the executable name, a local session ID, process identity, start
+time and any observed end time and exit code. It omits arguments and
+environment variables. The listing shows session times independently of
+the current branch count and dirty status.
+
+| `session.state` in JSON | Meaning |
+|---|---|
+| `starting` | Stackit is preparing the checkout, including post-create hooks. |
+| `running` | The foreground process still matches its PID and start time. |
+| `exited` | Stackit collected an exit code, including nonzero codes. |
+| `failed_to_start` | Stackit could not launch the command. |
+| `interrupted` | A signal terminated the command or its process disappeared without a recorded exit. |
+| `unknown` | Stackit could not verify the session record or process identity. |
+
+Entries without a recorded session omit `session`. A running command might
+be waiting for input. An exit code of zero can still leave work to review.
+Stackit follows the direct child of `wt run`, so use a foreground command.
+A tool that launches a background worker and immediately exits ends the
+tracked session.
+
+`wt list --needs-attention` includes changed or missing upstreams, interrupted, unknown and failed sessions,
+nonzero exits, and successful exits with uncommitted changes. It also accepts
+`--json`. Use `wt open <name>` to review the files and stack in place.
+
+`sync` cleanup and `wt prune` skip starting, running, unknown and interrupted
+sessions. After inspecting an interrupted checkout you can explicitly remove
+or detach it under the usual safety rules. Even `--force` cannot remove or
+detach a starting, running or unverifiable session. These safeguards apply
+to Stackit cleanup. They do not lock Git or change stack ownership.
 
 #### Ownership warnings
 
@@ -233,6 +300,42 @@ touch every stack, so it reaches users who would never think to run `worktree
 list`.
 
 **Source**: `internal/actions/worktree/entry.go` (`OwnershipWarnings`).
+
+### Comparing changes across worktrees
+
+```bash
+stackit wt conflicts
+stackit wt conflicts frontend --json
+stackit state --conflicts --json
+```
+
+The first command compares all managed checkouts. Pass one name to compare
+just that checkout against the others. These checks are local and advisory.
+They never block a submit or resolve a conflict.
+
+Stackit compares the committed tip, index and working files, including
+non-ignored untracked files. It examines distinct versions independently.
+If a staged edit conflicts but an unstaged revision merges cleanly, the
+report keeps the conflict. Inherited changes are excluded using the
+worktree base and the pair's shared history.
+
+- **Conflict** means Git could not automatically merge the versions.
+- **Overlap** means both sides touched a path and Git could merge it.
+- **Independent** pairs have no shared paths or detected conflicts. Git
+  also checks for directory moves that affect new files under an old path.
+- **Unknown** means the checkout was unavailable, changed during analysis
+  or could not be compared. Git needs `merge-tree --write-tree` for merge
+  analysis. Older Git versions can still use ordinary Stackit commands.
+
+JSON includes a `conflicts` array of pairs, an `independent_pairs` count and
+any `unknown` checkout reasons. Each pair names both worktrees, branches,
+available sessions and per-file results. With a selector, `with` is the
+selected worktree and `worktree` is its peer. Check the pair's `kind` and
+`reason` before reading the files.
+
+Only explicit comparisons build temporary indexes, trees and commits.
+Stackit discards those temporary objects after the check. Git's normal
+content filters and merge rules still apply.
 
 ### `worktree open` - Navigate to a worktree
 
@@ -287,6 +390,7 @@ stackit worktree prune --dry-run  # Preview what would be removed
 ```
 
 **Skips worktrees that:**
+- Have a starting, running, interrupted or unverifiable session
 - Have stacked branches
 - Have uncommitted changes
 - Are currently checked out

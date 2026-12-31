@@ -7,8 +7,19 @@ description: Give Claude Code and Codex separate working directories, review the
 
 Use two worktrees when the tasks can start independently from trunk.
 For example, one agent can fix cart validation while another updates
-checkout copy. If the second task needs the first one's new API, use
-[a single dependent stack](../start/stack.md) instead.
+checkout copy. If the second task needs the first one's new API, commit the API on a
+tracked branch first. Then launch the second tool from that branch.
+
+```bash
+stackit wt run --name frontend --from api-implementation -- codex
+stackit wt list --tree
+```
+
+The API branch stays in its own checkout. Only committed changes are shared.
+The frontend's first PR targets the API branch. When the API changes,
+run `stackit restack` in the frontend checkout. After the API lands, restack
+again to move the frontend onto trunk. For several layers, restack each
+dependent checkout in order, starting closest to trunk.
 
 ## Prepare the repository
 
@@ -41,10 +52,22 @@ specific scope, such as this request for the validation session.
 
 ## Review each result
 
-From the original checkout, run `stackit worktree list` to locate both
-directories. With [shell integration](shell-integration.md), enter one
-with `stackit worktree open cart-validation`. Otherwise change to the path
-shown in the list.
+Check both sessions from any checkout.
+
+```bash
+stackit worktree list
+stackit worktree list --needs-attention
+```
+
+The full list shows the foreground tool and its process status alongside
+the branch count and local changes. The second command filters for
+interrupted or unverifiable sessions, launch failures, nonzero exits and
+successful exits with edits still on disk. Both commands accept `--json`.
+
+If a tool stops unexpectedly, open its checkout to see what it left behind.
+With [shell integration](shell-integration.md), run
+`stackit worktree open cart-validation`. Otherwise change to the path the
+command prints.
 
 ```bash
 git status --short
@@ -56,6 +79,23 @@ stackit submit --stack --dry-run
 Inspect uncommitted changes separately. Repeat for the other session, run
 the relevant tests, and [submit each stack](../start/submit.md) from the
 worktree that owns it.
+
+## Check for conflicts
+
+Before submitting, compare the committed changes and pending files in all
+managed worktrees, or choose one to compare with its peers.
+
+```bash
+stackit wt conflicts
+stackit wt conflicts cart-validation --json
+stackit state --conflicts --json
+```
+
+`CONFLICT` means Git could not merge the changes automatically. `OVERLAP`
+means both sides touched the path and Git could merge it. Review the
+result for behavior changes even when Git can combine the edits.
+If a checkout changes during the check or Git cannot analyze it, Stackit
+reports `UNKNOWN`. Run the check again once work settles.
 
 ## Clean up
 

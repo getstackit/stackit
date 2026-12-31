@@ -11,11 +11,13 @@ import (
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
+	"github.com/getstackit/stackit/internal/worktree/session"
 )
 
 // ListOptions contains options for the list action
 type ListOptions struct {
-	Selector WorktreeSelector
+	NeedsAttention bool
+	Selector       WorktreeSelector
 }
 
 // WorktreeSelector identifies a managed worktree by either its display name or
@@ -70,6 +72,7 @@ const (
 	LifecycleNeedsRepair LifecycleCapability = "needs_repair"
 	LifecycleCurrent     LifecycleCapability = "current"
 	LifecycleHasBranches LifecycleCapability = "has_branches"
+	LifecycleSession     LifecycleCapability = "session_protected"
 )
 
 // WorktreeLifecycle is the inspected lifecycle state of a managed worktree.
@@ -108,6 +111,8 @@ type ListResult struct {
 
 // Entry represents a single managed worktree
 type Entry struct {
+	Dependency    *Dependency         `json:"dependency,omitempty"`
+	Session       *session.Record     `json:"session,omitempty"`
 	Name          engine.WorktreeName `json:"name"`          // User-provided name
 	AnchorBranch  string              `json:"anchor_branch"` // Registered anchor branch name
 	Path          WorktreePath        `json:"path"`
@@ -124,6 +129,8 @@ type Entry struct {
 // be removed only in a deliberately versioned output change.
 func (e Entry) MarshalJSON() ([]byte, error) {
 	type entryJSON struct {
+		Dependency        *Dependency         `json:"dependency,omitempty"`
+		Session           *session.Record     `json:"session,omitempty"`
 		Name              engine.WorktreeName `json:"name"`
 		AnchorBranch      string              `json:"anchor_branch"`
 		Path              WorktreePath        `json:"path"`
@@ -142,6 +149,8 @@ func (e Entry) MarshalJSON() ([]byte, error) {
 	}
 
 	return json.Marshal(entryJSON{
+		Dependency:        e.Dependency,
+		Session:           e.Session,
 		Name:              e.Name,
 		AnchorBranch:      e.AnchorBranch,
 		Path:              e.Path,
@@ -160,6 +169,25 @@ func (e Entry) MarshalJSON() ([]byte, error) {
 	})
 }
 
+// needsAttention is a session filter. A successful run can leave edits
+// behind, and a clean stack of branches may already be ready for review.
+func (e Entry) needsAttention() bool {
+	if e.Dependency != nil && e.Dependency.NeedsRestack {
+		return true
+	}
+	if e.Session == nil {
+		return false
+	}
+	switch e.Session.State {
+	case session.Starting, session.Running:
+		return false
+	case session.Exited:
+		return e.Lifecycle.IsDirty() || e.Session.ExitCode == nil || *e.Session.ExitCode != 0
+	default:
+		return true
+	}
+}
+
 func (e Entry) displayName() string {
 	if e.Name != "" {
 		return e.Name.String()
@@ -176,6 +204,8 @@ func (e Entry) primaryRootBranch() string {
 
 func (e Entry) removeRefusal(policy RemovalPolicy) string {
 	switch e.Lifecycle.Remove {
+	case LifecycleSession:
+		return e.Session.RemovalBlocker()
 	case LifecycleNeedsRepair:
 		return fmt.Sprintf("managed worktree %s cannot be removed because %s; %s", output.BranchName(e.displayName()), output.Dim(e.StatusMessage), repairHint(&e))
 	case LifecycleCurrent:
@@ -191,6 +221,8 @@ func (e Entry) removeRefusal(policy RemovalPolicy) string {
 
 func (e Entry) detachRefusal(policy RemovalPolicy) string {
 	switch e.Lifecycle.Detach {
+	case LifecycleSession:
+		return e.Session.RemovalBlocker()
 	case LifecycleNeedsRepair:
 		return fmt.Sprintf("managed worktree %s cannot be detached because %s; %s", output.BranchName(e.displayName()), output.Dim(e.StatusMessage), repairHint(&e))
 	case LifecycleCurrent:
@@ -227,6 +259,7 @@ func inspectWorktreeEntry(ctx context.Context, eng engine.Engine, wt engine.Work
 	}
 
 	if entry.Lifecycle.Exists() {
+		entry.Session = session.Read(wt.Path)
 		canonicalPath, err := git.CanonicalWorktreePath(wt.Path)
 		if err == nil {
 			entry.CurrentBranch = branchesByPath[canonicalPath]
@@ -321,6 +354,10 @@ func inspectWorktreeEntry(ctx context.Context, eng engine.Engine, wt engine.Work
 		}
 	}
 
+	if entry.Session.RemovalBlocker() != "" {
+		entry.Lifecycle.Remove = LifecycleSession
+		entry.Lifecycle.Detach = LifecycleSession
+	}
 	return entry
 }
 
@@ -350,9 +387,17 @@ func listEntries(ctx context.Context, deps Deps, opts ListOptions) (*ListResult,
 		}
 	}
 
+	owners := make(map[string]string, len(worktrees))
+	for _, wt := range worktrees {
+		owners[wt.AnchorBranch] = wt.DisplayName()
+	}
 	for _, wt := range worktrees {
 		entry := inspectWorktreeEntry(ctx, deps.Engine, wt, graph, result.CurrentAnchor, branchesByPath)
 		if opts.Selector != "" && entry.AnchorBranch != opts.Selector.String() && entry.Name != engine.WorktreeName(opts.Selector) {
+			continue
+		}
+		entry.Dependency = inspectDependency(ctx, deps.Engine, graph.Snapshot(), wt.AnchorBranch, owners)
+		if opts.NeedsAttention && !entry.needsAttention() {
 			continue
 		}
 		result.Worktrees = append(result.Worktrees, entry)

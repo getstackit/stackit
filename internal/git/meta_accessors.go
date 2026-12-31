@@ -13,6 +13,7 @@ type MetaFields struct {
 	PrInfo               *PrInfoPersistence
 	Scope                *string
 	LockReason           LockReason
+	WorktreeBase         string
 	BranchType           BranchType
 	LastModifiedBy       *ModifiedBy
 	LastModifiedAt       *time.Time
@@ -34,6 +35,7 @@ func NewMetaFrom(f MetaFields) *Meta {
 		prInfo:               f.PrInfo,
 		scope:                f.Scope,
 		lockReason:           f.LockReason,
+		worktreeBase:         f.WorktreeBase,
 		branchType:           f.BranchType,
 		lastModifiedBy:       f.LastModifiedBy,
 		lastModifiedAt:       f.LastModifiedAt,
@@ -87,6 +89,21 @@ func (m *Meta) GetLockReason() LockReason {
 		return LockReasonNone
 	}
 	return m.lockReason
+}
+
+// GetWorktreeBase is the source branch of a dependent worktree anchor.
+// Its ownership parent remains trunk so stack edits stay in one worktree.
+func (m *Meta) GetWorktreeBase() string {
+	if m == nil {
+		return ""
+	}
+	return m.worktreeBase
+}
+
+func (m *Meta) WithWorktreeBase(name string) *Meta {
+	cp := m.withCopy()
+	cp.worktreeBase = name
+	return &cp
 }
 
 // GetBranchType returns the branch type.
@@ -240,6 +257,7 @@ type metaJSON struct {
 	PrInfo               *PrInfoPersistence `json:"prInfo,omitempty"`
 	Scope                *string            `json:"scope,omitempty"`
 	LockReason           LockReason         `json:"lockReason,omitempty"`
+	WorktreeBase         string             `json:"worktreeBase,omitempty"`
 	BranchType           BranchType         `json:"branchType,omitempty"`
 	LastModifiedBy       *ModifiedBy        `json:"lastModifiedBy,omitempty"`
 	LastModifiedAt       *time.Time         `json:"lastModifiedAt,omitempty"`
@@ -256,6 +274,7 @@ func (m Meta) MarshalJSON() ([]byte, error) {
 		PrInfo:               m.prInfo,
 		Scope:                m.scope,
 		LockReason:           m.lockReason,
+		WorktreeBase:         m.worktreeBase,
 		BranchType:           m.branchType,
 		LastModifiedBy:       m.lastModifiedBy,
 		LastModifiedAt:       m.lastModifiedAt,
@@ -276,6 +295,7 @@ func (m *Meta) UnmarshalJSON(data []byte) error {
 	m.prInfo = j.PrInfo
 	m.scope = j.Scope
 	m.lockReason = j.LockReason
+	m.worktreeBase = j.WorktreeBase
 	m.branchType = j.BranchType
 	m.lastModifiedBy = j.LastModifiedBy
 	m.lastModifiedAt = j.LastModifiedAt

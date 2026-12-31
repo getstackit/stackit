@@ -8,6 +8,7 @@ mise run formal
 mise run formal Restack
 mise run formal Reservation
 mise run formal Metadata
+mise run formal Worktree
 ```
 
 You need Git, Go and mise. The first run installs a pinned Java runtime
@@ -17,6 +18,28 @@ Every model must pass with its protections enabled and reach a successful
 outcome. Each named fault must break its expected invariant. The runner
 checks the counterexample against the interruptions a real Git fixture
 can reproduce, then requires the individual Go tests to pass.
+
+## Dependent worktrees
+
+[Worktree.tla](../formal/Worktree.tla) follows two checkouts based on the same
+source branch. One has an uncommitted file. TLC explores a rename, a rewrite
+that drops the source name, a landing, release of the hold, local and global
+restacks, and cleanup. Each operation is an atomic command in this model.
+It excludes concurrent writes within a command and the contents of a rebase.
+
+| Fault | Expected violation |
+| --- | --- |
+| `dropBase` | `LiveBases` rejects removing a branch that still has consumers. |
+| `partialRename` | `LiveBases` catches a rename that leaves one stale reference. |
+| `ignoreHold` | `HoldDirty` catches moving a dirty worktree onto trunk. |
+| `firstReady` | `LiveBases` catches cleanup after only the first consumer restacks. |
+
+The [Git fixture](../internal/integration/worktree_retention_test.go) checks
+branch tips, dependency names and the saved file before allowing cleanup.
+It exercises both the original and renamed source. A successful execution
+must reach cleanup after both consumers move to trunk. Separate fixtures
+cover [branch removal](../internal/integration/worktree_dependency_test.go)
+and holding a running session.
 
 ## Metadata transactions
 

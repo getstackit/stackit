@@ -206,6 +206,14 @@ func splitByHunkWithHandler(ctx context.Context, deps Deps, branchToSplit engine
 		handler.OnBranchCreated(branchName)
 	}
 
+	// The guard can still restore the original tip until UpdateBranchRef.
+	upstackGraph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
+	if !slices.Contains(branchNames, branchToSplit.Name()) {
+		if err := upstackGraph.Snapshot().CheckWorktreeBaseRemoval(branchToSplit.Name()); err != nil {
+			return fmt.Errorf("%w. Keep the original name on a split branch", err)
+		}
+	}
+
 	// Update branchToSplit to point to the last commit we created
 	if err := eng.UpdateBranchRef(gitCtx, branchToSplit.Name(), "HEAD"); err != nil {
 		return fmt.Errorf("failed to update branch reference: %w", err)
@@ -219,7 +227,6 @@ func splitByHunkWithHandler(ctx context.Context, deps Deps, branchToSplit engine
 
 	// Get upstack branches (children)
 	upstackRng := engine.StackRangeUpstack(engine.ExcludeCurrentBranch)
-	upstackGraph := eng.Graph(ctx, engine.SortStrategyAlphabetical)
 	upstackBranches := upstackGraph.Range(branchToSplit, upstackRng)
 
 	// Apply the split to commits

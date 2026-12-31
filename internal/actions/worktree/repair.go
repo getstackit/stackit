@@ -211,7 +211,7 @@ func convertLegacyRegistration(ctx context.Context, deps Deps, cfg RepoConfig, w
 	if err != nil {
 		return "", err
 	}
-	anchorBranch, cleanupAnchor, err := createWorktreeAnchor(ctx, deps.Engine, deps.Out, anchorBranchName, originalParent, scope)
+	anchorBranch, cleanupAnchor, err := createWorktreeAnchor(ctx, deps.Engine, deps.Out, anchorBranchName, originalParent, scope, "")
 	if err != nil {
 		return "", err
 	}

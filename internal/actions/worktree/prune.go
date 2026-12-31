@@ -57,6 +57,9 @@ func PruneAction(ctx context.Context, deps Deps, opts PruneOptions) (*PruneResul
 
 // pruneRefusal returns why a worktree cannot be pruned, or "" when it can.
 func pruneRefusal(wt *Entry) string {
+	if reason := wt.Session.CleanupBlocker(); reason != "" {
+		return reason
+	}
 	switch wt.Lifecycle.Remove {
 	case LifecycleNeedsRepair:
 		return wt.StatusMessage + "; " + repairHint(wt)

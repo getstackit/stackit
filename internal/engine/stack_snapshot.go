@@ -12,6 +12,7 @@ import (
 type BranchSnapshot struct {
 	Name                 string
 	Parent               string
+	WorktreeBase         string
 	ParentBranchRevision string
 	ExplicitScope        Scope
 	Scope                Scope
@@ -140,6 +141,9 @@ func (s *StackSnapshot) indexBranch(b *snapshotNode) {
 	b.Scope = b.ExplicitScope
 	parent := s.nodes[b.Parent]
 	b.prBase = b.Parent
+	if b.IsWorktreeAnchor() && b.WorktreeBase != "" {
+		b.prBase = b.WorktreeBase
+	}
 	if parent != nil && parent.IsWorktreeAnchor() {
 		b.prBase = parent.prBase
 	}

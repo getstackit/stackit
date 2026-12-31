@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/getstackit/stackit/internal/actions"
+	"github.com/getstackit/stackit/internal/actions/worktree"
 	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/github"
@@ -32,7 +33,8 @@ type Deps struct {
 
 // Options configures the state command.
 type Options struct {
-	JSON bool
+	Conflicts bool
+	JSON      bool
 }
 
 // Result is a complete machine-readable snapshot of the repository's
@@ -40,6 +42,7 @@ type Options struct {
 // result instead of fanning out across separate branch/git-status/log/info
 // calls, and it removes brittle scraping of `.git` for conflict state.
 type Result struct {
+	*worktree.ConflictReport
 	CurrentBranch string                 `json:"current_branch"` // "" when detached
 	Detached      bool                   `json:"detached"`
 	Trunk         string                 `json:"trunk"`
@@ -72,6 +75,13 @@ type OperationStatus struct {
 // Action prints a complete snapshot of the stack and working tree.
 func Action(ctx context.Context, deps Deps, opts Options) error {
 	result := Build(ctx, deps)
+	if opts.Conflicts {
+		report, err := worktree.Conflicts(ctx, deps.Engine, "")
+		if err != nil {
+			return err
+		}
+		result.ConflictReport = report
+	}
 
 	if opts.JSON {
 		data, err := json.MarshalIndent(result, "", "  ")
@@ -83,6 +93,9 @@ func Action(ctx context.Context, deps Deps, opts Options) error {
 	}
 
 	printStateHuman(deps.Out, result)
+	if result.ConflictReport != nil {
+		result.Print(deps.Out)
+	}
 	return nil
 }
 

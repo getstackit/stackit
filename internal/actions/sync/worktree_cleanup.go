@@ -7,6 +7,7 @@ import (
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	worktreeutil "github.com/getstackit/stackit/internal/worktree"
+	"github.com/getstackit/stackit/internal/worktree/session"
 )
 
 // WorktreeCleanupResult contains the results of worktree cleanup
@@ -84,6 +85,10 @@ func cleanOrphanedWorktrees(ctx context.Context, deps Deps, dirtyAnchors dirtyAn
 			continue
 		}
 
+		if reason := session.Read(wt.Path).CleanupBlocker(); reason != "" {
+			deps.Out.Info("Keeping worktree %s: %s", wt.DisplayName(), reason)
+			continue
+		}
 		deps.Out.Info("Removing empty worktree %s", wt.AnchorBranch)
 
 		_, removeErr := worktreeutil.RemovePath(ctx, deps.Engine, wt.Path, worktreeutil.RemovalAutomatic)

@@ -14,6 +14,12 @@ func (e *engineImpl) ApplySplitToCommits(ctx context.Context, opts ApplySplitOpt
 		return fmt.Errorf("invalid number of branch names: got %d names but %d branch points", len(opts.BranchNames), len(opts.BranchPoints))
 	}
 
+	if !slices.Contains(opts.BranchNames, opts.BranchToSplit) {
+		if err := e.StackSnapshot(ctx, SortStrategyAlphabetical).CheckWorktreeBaseRemoval(opts.BranchToSplit); err != nil {
+			return err
+		}
+	}
+
 	// Sibling splits write metadata directly rather than going through
 	// TrackBranch, so validate their final topology before any refs move.
 	// This must happen before taking e.mu: the shared linear validator builds

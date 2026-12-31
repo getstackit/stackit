@@ -120,3 +120,25 @@ func TestDependentWorktreeHoldsActiveSession(t *testing.T) {
 	web.Run("restack")
 	require.Equal(t, web.Git("rev-parse server").Output(), web.Git("rev-parse HEAD^").Output())
 }
+
+func TestDetachDependentWorktree(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir())
+	sh.WriteFile("api", "base").Run("create server -m server")
+	sh.Run("wt create web --from server")
+	web := sh.InWorktree(sh.GetWorktreePath("web"))
+	web.WriteFile("ui", "frontend").Run("create ui -m ui")
+	tip := web.Git("rev-parse HEAD").Output()
+
+	sh.Git("branch -m server backend")
+	sh.RunExpectError("wt detach web").OutputContains("server")
+	require.DirExists(t, web.Dir())
+	sh.Git("branch -m backend server")
+	sh.WriteFile("api", "updated").Run("modify")
+	sh.Run("wt detach web")
+	sh.ExpectBranchParent("ui", "server")
+	require.Equal(t, tip, sh.Git("rev-parse ui").Output())
+	sh.Run("restack --branch ui")
+	require.Equal(t, sh.Git("rev-parse server").Output(), sh.Git("rev-parse ui^").Output())
+}

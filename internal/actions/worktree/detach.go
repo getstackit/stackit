@@ -45,6 +45,24 @@ func DetachAction(ctx context.Context, deps Deps, opts DetachOptions) error {
 		return nil
 	}
 
+	// A --from dependency is separate from the anchor's ownership parent.
+	// Validate the resulting stack before removing even a forced checkout.
+	parent := snapshot.AnchorParent
+	if dep := entry.Dependency; dep != nil && len(snapshot.ChildNames) > 0 {
+		if dep.Status == "missing" {
+			return fmt.Errorf("restore missing worktree base %s before detaching", dep.Branch)
+		}
+		parent = dep.Branch
+	}
+	updates := make([]engine.BranchParentUpdate, 0, len(snapshot.ChildNames))
+	for _, child := range snapshot.ChildNames {
+		updates = append(updates, engine.BranchParentUpdate{Branch: child, NewParent: parent, Mode: engine.DivergencePreserve})
+	}
+	reparent, err := deps.Engine.PrepareParentUpdatesAfterRemovals(ctx, updates, []string{entry.AnchorBranch})
+	if err != nil {
+		return fmt.Errorf("cannot reparent children to %s: %w", parent, err)
+	}
+
 	mutation := worktreeMutation{snapshot: snapshot}
 	mutation.pathRemoved, err = removeWorktreeOrPruneMissing(ctx, deps, snapshot.Info.Path, opts.Policy)
 	if err != nil {
@@ -53,11 +71,9 @@ func DetachAction(ctx context.Context, deps Deps, opts DetachOptions) error {
 		}
 		return fmt.Errorf("failed to remove worktree at %s: %w (use --force to discard uncommitted changes)", snapshot.Info.Path, err)
 	}
-	if snapshot.AnchorExists && len(snapshot.ChildNames) > 0 {
-		if err := deps.Engine.ReparentBranchesToParents(ctx, engine.MovesTo(snapshot.ChildNames, snapshot.AnchorParent), engine.ReparentOpts{}); err != nil {
-			return mutation.rollback(ctx, deps, fmt.Errorf("failed to reparent children to %s: %w", snapshot.AnchorParent, err), RestoreChildren)
-		}
-		mutation.reparented = true
+	mutation.reparented = len(updates) > 0
+	if err := reparent(ctx); err != nil {
+		return mutation.rollback(ctx, deps, fmt.Errorf("failed to reparent children to %s: %w", parent, err), RestoreChildren)
 	}
 	if snapshot.AnchorExists {
 		if err := deps.Engine.DeleteBranch(ctx, deps.Engine.GetBranch(snapshot.Info.AnchorBranch)); err != nil {

@@ -370,7 +370,10 @@ Removes the worktree directory but preserves all stack branches in the main repo
 stackit worktree detach my-feature
 ```
 
-Detach reparents children of the hidden anchor to the anchor's parent, unregisters the worktree, and deletes the anchor branch.
+Detach keeps each branch on its existing PR base, unregisters the worktree,
+and deletes the hidden anchor. For a dependent worktree, the source chosen
+with `--from` becomes the direct parent of the stack roots. Restore a missing
+source branch before detaching a stack.
 
 **Options:**
 - `--force`: Detach even with uncommitted changes

@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/exec"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -16,8 +19,6 @@ import (
 const (
 	blobs = "TestValidatedRestackBatchesBlobsAndChecksRefs"
 	save  = "TestSaveDuringPreparedRestack"
-	// Tests selects both fixture families for go test -run.
-	Tests = "^(" + blobs + "|" + save + ")$"
 	// Held is the observation used to test rejection of corrupted traces.
 	Held = save + "/after_parent"
 )
@@ -58,11 +59,11 @@ func (e *edge) UnmarshalJSON(data []byte) error {
 	return tuple(data, &e.from, &e.action, &e.to)
 }
 
-// Fixture accepts only schedules the Git fixtures can interrupt at the same point.
-func Fixture(data []byte) (string, error) {
+// Schedule validates a linear TLC trace and returns its actions and initial state.
+func Schedule(data []byte) (string, map[string]any, error) {
 	var dump struct{ Counterexample struct{ Action []edge } }
 	if err := json.Unmarshal(data, &dump); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	edges := dump.Counterexample.Action
 	slices.SortFunc(edges, func(a, b edge) int { return cmp.Compare(a.from.index, b.from.index) })
@@ -70,12 +71,24 @@ func Fixture(data []byte) (string, error) {
 	for i, e := range edges {
 		if e.from.index != i+1 || e.to.index != i+2 || e.from.state == nil || e.to.state == nil ||
 			(i > 0 && !reflect.DeepEqual(edges[i-1].to.state, e.from.state)) {
-			return "", fmt.Errorf("nonlinear counterexample at step %d", i+1)
+			return "", nil, fmt.Errorf("nonlinear counterexample at step %d", i+1)
 		}
 		actions[i] = e.action.Name
 	}
+	if len(edges) == 0 {
+		return "", nil, errors.New("empty counterexample")
+	}
 	steps := strings.Join(actions, " -> ")
 	fmt.Println(steps)
+	return steps, edges[0].from.state, nil
+}
+
+// Fixture accepts only schedules the Git fixtures can interrupt at the same point.
+func Fixture(data []byte) (string, error) {
+	steps, initial, err := Schedule(data)
+	if err != nil {
+		return "", err
+	}
 	switch steps {
 	case "CommitC -> Preflight -> Inspect -> PublishA -> Recheck -> PublishB -> Checkout -> PublishC":
 		return blobs + "/late_commit", nil
@@ -88,7 +101,7 @@ func Fixture(data []byte) (string, error) {
 	case "Preflight -> Inspect -> SaveB -> PublishA -> Recheck -> PublishB":
 		return save + "/after_inspection", nil
 	case "Preflight -> Inspect -> PublishA -> Recheck -> PublishB -> SaveB -> Checkout":
-		conflict, ok := edges[0].from.state["conflict"].(bool)
+		conflict, ok := initial["conflict"].(bool)
 		if !ok {
 			return "", errors.New("missing conflict flag in initial state")
 		}
@@ -150,7 +163,7 @@ func Observations(data []byte, required []string) (map[string]Trace, error) {
 			traces[event.Test] = t
 		}
 	}
-	for _, name := range append(required, Held) {
+	for _, name := range required {
 		if !passed[name] {
 			return nil, fmt.Errorf("missing pass for %s", name)
 		}
@@ -161,4 +174,24 @@ func Observations(data []byte, required []string) (map[string]Trace, error) {
 		}
 	}
 	return traces, nil
+}
+
+// Run exercises the selected fixture families and requires the exact
+// subtests matched by TLC. Only the restack fixtures emit worktree traces.
+func Run(pkg string, cases []string) (map[string]Trace, error) {
+	slices.Sort(cases)
+	cases = slices.Compact(cases)
+	fmt.Println("Checking " + strings.Join(cases, ", "))
+	names := make([]string, 0, len(cases))
+	for _, test := range cases {
+		name, _, _ := strings.Cut(test, "/")
+		names = append(names, regexp.QuoteMeta(name))
+	}
+	cmd := exec.Command("go", "test", "-count=1", "-json", pkg, "-run", "^("+strings.Join(slices.Compact(names), "|")+")$")
+	cmd.Stderr = os.Stderr
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("replay %s: %w\n%s", pkg, err, output)
+	}
+	return Observations(output, cases)
 }

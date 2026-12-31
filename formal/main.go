@@ -20,6 +20,7 @@ import (
 var models embed.FS
 
 const (
+	witness      = "NoSuccessYet"
 	noFault      = "none"
 	restackModel = "Restack"
 	replayModel  = "Replay"
@@ -55,8 +56,8 @@ func (c checker) run(test check) ([]byte, error) {
 			return nil, err
 		}
 		config = fmt.Appendf(config, "\nCONSTANT Fault = %q\n", test.fault)
-		if test.violation == "NoSuccessYet" {
-			config = append(config, "INVARIANT NoSuccessYet\n"...)
+		if test.violation == witness {
+			config = append(config, "INVARIANT "+witness+"\n"...)
 		}
 		if err := os.WriteFile(filepath.Join(dir, cfg), config, 0o600); err != nil {
 			return nil, err
@@ -94,7 +95,7 @@ func (c checker) restack() error {
 	var cases []string
 	for _, test := range []check{
 		{model: restackModel, fault: noFault},
-		{model: restackModel, fault: noFault, violation: "NoSuccessYet"},
+		{model: restackModel, fault: noFault, violation: witness},
 		{model: restackModel, fault: "lateTip", violation: "KeepCommit"},
 		{model: restackModel, fault: "noLease", violation: "KeepMetadata"},
 		{model: restackModel, fault: "noRecheck", violation: "HoldDirty"},
@@ -112,15 +113,7 @@ func (c checker) restack() error {
 			cases = append(cases, name)
 		}
 	}
-	slices.Sort(cases)
-	fmt.Println("Checking " + strings.Join(cases, ", "))
-	cmd := exec.Command("go", "test", "-count=1", "-json", "./internal/engine", "-run", replay.Tests)
-	cmd.Stderr = os.Stderr
-	output, err := cmd.Output()
-	if err != nil {
-		return fmt.Errorf("engine replay: %w\n%s", err, output)
-	}
-	rows, err := replay.Observations(output, cases)
+	rows, err := replay.Run("./internal/engine", append(cases, replay.Held))
 	if err != nil {
 		return err
 	}
@@ -153,8 +146,20 @@ func main() {
 		}
 		os.Exit(75) // Trib retries unavailable tools.
 	}
-	if err := c.restack(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	checks := map[string]func() error{restackModel: c.restack, "Reservation": c.reservation}
+	names := os.Args[1:]
+	if len(names) == 0 {
+		names = slices.Sorted(maps.Keys(checks))
+	}
+	for _, name := range names {
+		verify, ok := checks[name]
+		if !ok {
+			fmt.Fprintf(os.Stderr, "unknown model %q, choose from %v\n", name, slices.Sorted(maps.Keys(checks)))
+			os.Exit(2)
+		}
+		if err := verify(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 }

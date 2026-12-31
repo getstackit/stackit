@@ -33,6 +33,9 @@ const (
 // During setup the PID identifies the launcher. Once started, track the child
 // directly so that a surviving child remains visible if the launcher dies.
 type Record struct {
+	StartRevision  string     `json:"start_revision,omitempty"`
+	StartBranch    string     `json:"start_branch,omitempty"`
+	Task           string     `json:"task,omitempty"`
 	ID             string     `json:"id,omitempty"`
 	Tool           string     `json:"tool,omitempty"`
 	State          State      `json:"state"`
@@ -56,7 +59,11 @@ type Writer struct {
 
 // Begin reserves the checkout before its managed registration becomes visible.
 func Begin(path git.WorktreePath, tool string) (*Writer, error) {
-	w := &Writer{path: filename(path), record: Record{
+	return BeginTask(path, tool, "", "", "")
+}
+
+func BeginTask(path git.WorktreePath, tool, branch, revision, task string) (*Writer, error) {
+	w := &Writer{path: filename(path), record: Record{StartRevision: revision, StartBranch: branch, Task: task,
 		ID: rand.Text(), Tool: filepath.Base(tool), StartedAt: time.Now().UTC(),
 	}}
 	if err := w.track(Starting, os.Getpid()); err != nil {

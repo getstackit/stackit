@@ -1,1 +1,1 @@
-[{"n":1721,"time":"2026-12-31T19:35:52.593Z","kind":"noted","changes":{"live/fast":[{"at":["state"],"to":"passed"},{"at":["updated"],"to":"2026-12-31T19:35:52.566183088Z"}]}},{"n":1722,"time":"2026-12-31T19:35:53.219Z","kind":"stage-passed","commit":"4d080eaee6a2ea70488aa2d2fc4e05f0083a5c7b","stage":"fast","stage_attempt":1708}]
+[{"n":1723,"time":"2026-12-31T19:35:56.204Z","kind":"noted","changes":{"queue/main":[{"at":["gateWait"],"gone":true},{"at":["pulls","seen","ci/formal-cli-input"],"gone":true}]}}]

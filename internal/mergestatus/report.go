@@ -85,14 +85,15 @@ func Build(snapshot *engine.StackSnapshot, tips engine.RevisionMap, inv *github.
 				if b, ok := snapshot.Branch(p.HeadRefName); ok && b.Parent != "" {
 					n.scope = b.Scope.String()
 					n.entry.Local = true
-					n.entry.LocalBase = b.Parent
-					n.entry.Diverged = b.Parent != p.BaseRefName || tips[b.Name] == "" || tips[b.Name] != p.HeadRefOID
+					n.entry.LocalBase = snapshot.PRBase(b.Name)
+					n.entry.Diverged = n.entry.LocalBase != p.BaseRefName || tips[b.Name] == "" || tips[b.Name] != p.HeadRefOID
 				}
 			}
 		}
 	}
-	// Unpublished children use the engine's parent relation. A local
-	// branch must never become the inferred parent of a GitHub PR.
+	// Index local entries before linking them. A dependent worktree can
+	// precede its source stack, and only GitHub can supply a PR's parent.
+	firstLocal := len(nodes)
 	for _, stack := range snapshot.IndependentStacks() {
 		for _, name := range stack.Branches() {
 			if _, exists := byHead[name]; exists {
@@ -102,17 +103,20 @@ func Build(snapshot *engine.StackSnapshot, tips engine.RevisionMap, inv *github.
 			if b.IsWorktreeAnchor() {
 				continue
 			}
-			e := Entry{Branch: name, Base: b.Parent, Local: true, State: Unpublished, Reason: "no_pr"}
+			e := Entry{Branch: name, Base: snapshot.PRBase(name), Local: true, State: Unpublished, Reason: "no_pr"}
 			if pr := b.PRInfo(); pr != nil && pr.Number != nil && inv == nil {
 				e.Number, e.Title, e.URL = *pr.Number, pr.Title, pr.URL
 				e.State, e.Reason = Unknown, string(Unknown)
 			}
-			n := &node{entry: e, parent: byHead[b.Parent], scope: b.Scope.String()}
-			if n.parent != nil {
-				n.entry.Parent = n.parent.entry.Number
-			}
+			n := &node{entry: e, scope: b.Scope.String()}
 			nodes = append(nodes, n)
 			byHead[name] = n
+		}
+	}
+	for _, n := range nodes[firstLocal:] {
+		n.parent = byHead[n.entry.Base]
+		if n.parent != nil {
+			n.entry.Parent = n.parent.entry.Number
 		}
 	}
 	for _, n := range nodes {

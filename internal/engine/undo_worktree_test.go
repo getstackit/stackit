@@ -1,0 +1,160 @@
+package engine_test
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/testhelpers"
+	"github.com/getstackit/stackit/testhelpers/scenario"
+)
+
+type undoWriter struct {
+	git.Runner
+	beforeWrite func()
+}
+
+func (r *undoWriter) UpdateRefs(ctx context.Context, updates []git.RefUpdate, message string) error {
+	if r.beforeWrite != nil {
+		write := r.beforeWrite
+		r.beforeWrite = nil
+		write()
+	}
+	return r.Runner.UpdateRefs(ctx, updates, message)
+}
+
+func TestUndoSibling(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{"commit", "metadata", "create", "late", "managed", "former", "unchanged"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+			s.WithInitialCommit().CreateBranch("peer").Commit("peer").TrackBranch("peer", "main").Checkout("main")
+			path := filepath.Join(t.TempDir(), "peer")
+			s.RunGit("worktree", "add", path, "peer")
+			if change == "former" {
+				s.CreateBranch("former").Commit("former").TrackBranch("former", "peer").Checkout("main")
+			}
+			if change == "managed" || change == "former" {
+				require.NoError(t, s.Engine.RegisterWorktree(ctx, engine.WorktreeRegistration{AnchorBranch: "peer", Path: engine.WorktreePath(path)}))
+			}
+			require.NoError(t, s.Engine.TakeSnapshot(ctx, snapshotOpts("modify")))
+			id := s.Engine.LastSnapshotID()
+			mainBefore, err := s.Scene.Repo.GetRevision("main")
+			require.NoError(t, err)
+			s.Commit("local change").CreateBranch("local").Commit("extra").TrackBranch("local", "main").Checkout("main")
+			advance := func() {
+				s.RunGit("-C", path, "commit", "--allow-empty", "-m", "peer change")
+			}
+			switch change {
+			case "commit":
+				advance()
+			case "former":
+				s.RunGit("branch", "-D", "former")
+				s.RunGit("update-ref", "-d", git.MetadataRefName("former"))
+			case "metadata":
+				require.NoError(t, s.Engine.SetScope(ctx, s.Engine.GetBranch("peer"), engine.NewScope("changed")))
+			case "create", "managed":
+				s.RunGit("-C", path, "checkout", "-b", "later")
+				advance()
+				s.Rebuild().TrackBranch("later", "peer")
+				if change == "managed" {
+					s.RunGit("-C", path, "checkout", "peer")
+				}
+			}
+
+			refs := func() string {
+				t.Helper()
+				out, err := s.Git.Run(ctx, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/", git.MetadataRefPrefix)
+				require.NoError(t, err)
+				return out
+			}
+			before := refs()
+			writer := &undoWriter{Runner: s.Git}
+			eng, err := engine.NewEngine(ctx, engine.Options{RepoRoot: s.Scene.Dir, Trunk: "main", Git: writer})
+			require.NoError(t, err)
+			peerTip := func() string {
+				t.Helper()
+				sha, err := s.Scene.Repo.GetRevision("peer")
+				require.NoError(t, err)
+				return sha
+			}
+			want := peerTip()
+			if change == "late" {
+				writer.beforeWrite = func() {
+					advance()
+					want = peerTip()
+				}
+			}
+			err = eng.RestoreSnapshot(ctx, id)
+			if change != "late" && change != "unchanged" {
+				require.ErrorContains(t, err, "another worktree")
+				require.Equal(t, before, refs())
+				return
+			}
+			require.NoError(t, err)
+			require.Nil(t, writer.beforeWrite)
+			require.Equal(t, want, peerTip())
+			restored, err := s.Scene.Repo.GetRevision("main")
+			require.NoError(t, err)
+			require.Equal(t, mainBefore, restored)
+		})
+	}
+}
+
+// A ref changing after inspection must reject the whole restore, including
+// deletion of a branch created since the snapshot.
+func TestUndoRefConflict(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+	s.WithInitialCommit()
+	require.NoError(t, s.Engine.TakeSnapshot(ctx, snapshotOpts("modify")))
+	id := s.Engine.LastSnapshotID()
+	s.Commit("new main").CreateBranch("later").Commit("later").TrackBranch("later", "main").Checkout("main")
+	writer := &undoWriter{Runner: s.Git}
+	eng, err := engine.NewEngine(ctx, engine.Options{RepoRoot: s.Scene.Dir, Trunk: "main", Git: writer})
+	require.NoError(t, err)
+	var tip string
+	writer.beforeWrite = func() {
+		s.Commit("concurrent work")
+		var err error
+		tip, err = s.Scene.Repo.GetRevision("main")
+		require.NoError(t, err)
+	}
+	require.ErrorContains(t, eng.RestoreSnapshot(ctx, id), "atomic")
+	require.NotEmpty(t, tip)
+	got, err := s.Scene.Repo.GetRevision("main")
+	require.NoError(t, err)
+	require.Equal(t, tip, got)
+	for _, ref := range []string{"later", git.MetadataRefName("later")} {
+		_, err := s.Scene.Repo.GetRevision(ref)
+		require.NoError(t, err)
+	}
+}
+
+func TestUndoCreateInLinkedCheckout(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+	s.WithInitialCommit()
+	path := filepath.Join(t.TempDir(), "linked")
+	s.RunGit("worktree", "add", "-b", "topic", path, "main")
+	r := git.NewRunnerWithPath(path, nil)
+	eng, err := engine.NewEngine(ctx, engine.Options{RepoRoot: path, Trunk: "main", Git: r})
+	require.NoError(t, err)
+	require.NoError(t, eng.TakeSnapshot(ctx, snapshotOpts("create")))
+	id := eng.LastSnapshotID()
+	require.NoError(t, r.CreateAndCheckoutBranch(ctx, "child"))
+	require.NoError(t, eng.Rebuild(ctx, "main"))
+	require.NoError(t, eng.RestoreSnapshot(ctx, id))
+	head, err := r.GetCurrentBranch(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "topic", head)
+	require.False(t, eng.BranchNames().Contains("child"))
+}

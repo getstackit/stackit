@@ -29,6 +29,11 @@ go = "1.27"
 node = "26"
 pnpm = "12.31.0"
 
+# CLI demo replay (check:vhs)
+python = "3.14"
+vhs = "2.0.1"
+"conda:ffmpeg" = "8"
+
 # Test runner with prettier output
 "go:gotest.tools/gotestsum" = "latest"
 
@@ -62,7 +67,7 @@ golangci-lint = "2.16.0"
 "aqua:ast-grep/ast-grep" = "latest"  # AST-based code search
 "aqua:jqlang/jq" = "latest"          # JSON processing
 "aqua:mikefarah/yq" = "latest"       # YAML processing
-"cargo:tokei" = "latest"             # Code statistics
+"conda:tokei" = "latest"             # Code statistics without a Rust toolchain
 
 [tasks.compile]
 description = "Check compilation only (~2s)"
@@ -205,7 +210,7 @@ description = "Check TLA+ models and replay Git fixtures (optionally name Restac
 run = "bash formal/check.sh"
 
 [tasks.check]
-depends = ["check:vhs", "formal"]
+depends = ["check:vhs", "formal", "web:deps"]
 description = "Run all checks with compact, actionable output"
 run = "scripts/check-quiet.sh all"
 
@@ -224,6 +229,10 @@ depends = ["fmt:check", "lint:verbose", "test:verbose"]
 [tasks."web:install"]
 description = "Install frontend workspace dependencies"
 run = "pnpm install"
+
+[tasks."web:deps"]
+description = "Install frontend dependencies from the committed lockfile"
+run = "pnpm install --frozen-lockfile"
 
 [tasks."web:dev"]
 description = "Run the web app in development mode"
@@ -391,10 +400,12 @@ description = "Run frontend tests with full output"
 run = "pnpm --filter @stackit/web test"
 
 [tasks."check:web"]
+depends = ["web:deps"]
 description = "Run frontend tests, type checks, and build with compact, actionable output"
 run = "scripts/check-quiet.sh web:check"
 
 [tasks."check:web:verbose"]
+depends = ["web:deps"]
 description = "Run frontend tests, type checks, and build with full output"
 run = """
   pnpm --filter @stackit/web test

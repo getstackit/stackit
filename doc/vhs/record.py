@@ -17,7 +17,8 @@ scenes = ("create", "review", "preview", "readme")
 def render(name, root):
     repo = root / name
     repo.mkdir()
-    env = dict(PATH=f"{root}:{os.environ['PATH']}", HOME=str(repo.parent / f"home-{name}"),
+    # Keep VHS frames on the same temporary volume as the recording.
+    env = dict(PATH=f"{root}:{os.environ['PATH']}", HOME=str(repo.parent / f"home-{name}"), TMPDIR=str(root),
                GIT_CONFIG_NOSYSTEM="1", STACKIT_NO_LOGGING="1", LANG="C.UTF-8",
                GIT_AUTHOR_DATE="2026-01-12T12:00:00Z", GIT_COMMITTER_DATE="2026-01-12T12:00:00Z")
     Path(env["HOME"]).mkdir()
@@ -69,7 +70,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     for tool in ("vhs", "ffmpeg"):
         if not shutil.which(tool):
-            raise SystemExit(f"Missing {tool}. Install VHS 2 and ffmpeg as described in MISE.md")
+            raise SystemExit(f"Missing {tool}. Run mise install and mise run check:vhs")
     with TemporaryDirectory() as temp:
         root = Path(temp)
         subprocess.run(["go", "build", "-o", root / "stackit", "./apps/cli"],

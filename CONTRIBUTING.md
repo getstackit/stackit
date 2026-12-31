@@ -9,7 +9,7 @@ Thank you for your interest in contributing to Stackit! This document outlines t
 - **Git 2.36+**
 - **GitHub CLI (`gh`)** for PR operations
 - **[mise](https://mise.jdx.dev/)** - Tool version manager and task runner
-- **Python 3.10+, VHS 2 and ffmpeg** for `mise run check`. Install these separately using the [terminal recording setup](https://github.com/getstackit/stackit/blob/main/MISE.md#terminal-recordings). Use `mise run check:go` for Go-only checks.
+- **Bash** for the check scripts and terminal demos
 
 ### Quick Setup
 
@@ -25,12 +25,15 @@ Thank you for your interest in contributing to Stackit! This document outlines t
    echo 'eval "$(mise activate bash)"' >> ~/.bashrc   # or ~/.zshrc for zsh
    ```
 
-2. Install all project tools and dependencies:
+2. From the repository root, install the tools and run the checks.
    ```bash
    mise install
+   mise check
    ```
 
-This installs Go, gotestsum, goimports, golangci-lint, and CLI utilities (ripgrep, fd, ast-grep, jq, yq, tokei).
+Mise supplies the Go, web and terminal recording tools. The full check installs
+the locked frontend dependencies and downloads Java and TLC on first use.
+Use `mise run check:go` for Go-only checks.
 
 ### Setting Up Your Development Environment
 

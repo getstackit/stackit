@@ -12,13 +12,16 @@ brew install mise
 # Activate mise in your shell
 echo 'eval "$(mise activate bash)"' >> ~/.bashrc   # or ~/.zshrc for zsh
 
-# Install all project tools
+# Install the project tools and run all checks
 cd /path/to/stackit
 mise install
-
-# Additional dependencies for mise run check on Homebrew
-brew install vhs ffmpeg
+mise check
 ```
+
+Start with Git and Bash available. On a new checkout, review and trust
+`mise.toml` if mise prompts you. The first run needs network access.
+`mise check` and `mise run check:web` run `pnpm install --frozen-lockfile`
+before testing the web app. A stale lockfile fails the check without rewriting it.
 
 ## Formal verification
 
@@ -28,12 +31,10 @@ TLA+](docs/formal.md) for the models and how to run them individually.
 
 ## Terminal recordings
 
-Install Python 3.10+, [VHS 2](https://github.com/charmbracelet/vhs) and ffmpeg for
-the full check. On Homebrew run `brew install vhs ffmpeg`. Use DejaVu Sans Mono
-when refreshing posters for consistent typography. On Ubuntu, install
-`ffmpeg` and `fonts-dejavu-core` with apt, then run
-`go install charm.land/vhs/v2@v2.0.1`. The Demos workflow uses the same
-dependencies in its terminal demo job.
+`mise install` provides Python, [VHS 2](https://github.com/charmbracelet/vhs)
+and ffmpeg. Use DejaVu Sans Mono when refreshing posters for consistent
+typography (`fonts-dejavu-core` on Ubuntu). Set `TMPDIR` to a directory with
+room for the rendered frames if the default temporary volume is small.
 
 `mise run check` includes `mise run check:vhs`. It builds the current CLI,
 runs the tapes in separate temporary Git repositories with no remotes, waits

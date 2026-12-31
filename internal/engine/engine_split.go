@@ -36,17 +36,64 @@ func (e *engineImpl) ApplySplitToCommits(ctx context.Context, opts ApplySplitOpt
 		}
 	}
 
+	lastBranchName, children, err := e.createSplitBranches(ctx, opts)
+	if err != nil {
+		return err
+	}
+
+	// Everything below calls methods that take e.mu themselves, so it must run
+	// after createSplitBranches has released it.
+
+	var removed []string
+	if !slices.Contains(opts.BranchNames, opts.BranchToSplit) {
+		removed = []string{opts.BranchToSplit}
+	}
+
+	// Update children to point to last branch.
+	// Note: This applies in both chain and sibling modes. In sibling mode, the split
+	// branches are siblings (share the same parent), but children of the original branch
+	// still need to be reparented to the branch that continues the stack (the last/newest
+	// branch, which is typically the original branch name if it was preserved).
+	if lastBranchName != opts.BranchToSplit {
+		// Validate the final shape: until it is deleted below, a dropped original
+		// is still a sibling of the first new branch.
+		moves := MovesTo(children, lastBranchName)
+		if err := e.validateLinearParentMovesAfterRemovals(ctx, moves, removed); err != nil {
+			return err
+		}
+		if err := e.reparentPreservingDivergence(ctx, moves); err != nil {
+			return fmt.Errorf("failed to reparent children to %s: %w", lastBranchName, err)
+		}
+	}
+
+	// Delete original branch if not in branchNames
+	if len(removed) > 0 {
+		if err := e.DeleteBranch(ctx, e.GetBranch(opts.BranchToSplit)); err != nil {
+			return fmt.Errorf("failed to delete original branch: %w", err)
+		}
+	}
+
+	if err := e.CheckoutBranch(ctx, e.GetBranch(lastBranchName)); err != nil {
+		return fmt.Errorf("failed to checkout branch %s: %w", lastBranchName, err)
+	}
+
+	return nil
+}
+
+// createSplitBranches creates and tracks the new branches under e.mu. It
+// returns the last (newest) one and the children the original branch had.
+func (e *engineImpl) createSplitBranches(ctx context.Context, opts ApplySplitOptions) (string, []string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
 	// Get metadata for the branch being split
 	meta, err := e.readMetadata(opts.BranchToSplit)
 	if err != nil {
-		return fmt.Errorf("failed to read metadata: %w", err)
+		return "", nil, fmt.Errorf("failed to read metadata: %w", err)
 	}
 
 	if meta.GetParentBranchName() == nil {
-		return fmt.Errorf("branch %s has no parent", opts.BranchToSplit)
+		return "", nil, fmt.Errorf("branch %s has no parent", opts.BranchToSplit)
 	}
 
 	// Capture the original stack ID to preserve it on new branches
@@ -57,7 +104,7 @@ func (e *engineImpl) ApplySplitToCommits(ctx context.Context, opts ApplySplitOpt
 
 	parentBranchName := *meta.GetParentBranchName()
 	parentRevision := *meta.GetParentBranchRevision()
-	children := e.state.childrenMap[opts.BranchToSplit]
+	children := slices.Clone(e.state.childrenMap[opts.BranchToSplit])
 
 	// Reverse branch points (newest to oldest -> oldest to newest)
 	reversedBranchPoints := make([]int, len(opts.BranchPoints))
@@ -75,13 +122,13 @@ func (e *engineImpl) ApplySplitToCommits(ctx context.Context, opts ApplySplitOpt
 		// Get commit SHA at the offset
 		branchRevision, err := e.git.ReadRevisions(ctx, fmt.Sprintf("%s~%d", opts.BranchToSplit, reversedBranchPoints[idx])).One()
 		if err != nil {
-			return fmt.Errorf("failed to get commit SHA at offset %d: %w", reversedBranchPoints[idx], err)
+			return "", nil, fmt.Errorf("failed to get commit SHA at offset %d: %w", reversedBranchPoints[idx], err)
 		}
 
 		// Create branch at that SHA
 		err = e.git.CreateBranchForce(ctx, branchName, branchRevision)
 		if err != nil {
-			return fmt.Errorf("failed to create branch %s: %w", branchName, err)
+			return "", nil, fmt.Errorf("failed to create branch %s: %w", branchName, err)
 		}
 
 		// Preserve PR info if branch name matches original
@@ -126,7 +173,7 @@ func (e *engineImpl) ApplySplitToCommits(ctx context.Context, opts ApplySplitOpt
 		}
 
 		if err := e.writeMetadata(ctx, branchName, newMeta); err != nil {
-			return fmt.Errorf("failed to write metadata for %s: %w", branchName, err)
+			return "", nil, fmt.Errorf("failed to write metadata for %s: %w", branchName, err)
 		}
 
 		// Update in-memory cache
@@ -137,33 +184,7 @@ func (e *engineImpl) ApplySplitToCommits(ctx context.Context, opts ApplySplitOpt
 		lastBranchRevision = branchRevision
 	}
 
-	// Update children to point to last branch.
-	// Note: This applies in both chain and sibling modes. In sibling mode, the split
-	// branches are siblings (share the same parent), but children of the original branch
-	// still need to be reparented to the branch that continues the stack (the last/newest
-	// branch, which is typically the original branch name if it was preserved).
-	if lastBranchName != opts.BranchToSplit {
-		lastBranch := e.GetBranch(lastBranchName)
-		if err := e.ReparentBranchesToParents(ctx, MovesTo(children, lastBranch.Name()), ReparentOpts{}); err != nil {
-			return fmt.Errorf("failed to reparent children to %s: %w", lastBranchName, err)
-		}
-	}
-
-	// Delete original branch if not in branchNames
-	if !slices.Contains(opts.BranchNames, opts.BranchToSplit) {
-		if err := e.DeleteBranch(ctx, e.GetBranch(opts.BranchToSplit)); err != nil {
-			return fmt.Errorf("failed to delete original branch: %w", err)
-		}
-	}
-
-	// Checkout last branch
-	e.currentBranch = lastBranchName
-	lastBranch := e.GetBranch(lastBranchName)
-	if err := e.git.CheckoutBranch(ctx, lastBranch.Name()); err != nil {
-		return fmt.Errorf("failed to checkout branch %s: %w", lastBranchName, err)
-	}
-
-	return nil
+	return lastBranchName, children, nil
 }
 
 // Detach detaches HEAD to a specific revision

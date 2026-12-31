@@ -9,6 +9,7 @@ import (
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/testhelpers"
+	"github.com/getstackit/stackit/testhelpers/scenario"
 )
 
 func TestApplySplitToCommits(t *testing.T) {
@@ -375,6 +376,61 @@ func TestApplySplitToCommits(t *testing.T) {
 		child := eng.GetBranch("child")
 		require.Equal(t, "feature", child.Parent().Name())
 	})
+}
+
+// A split that drops the original name reparents its children and deletes it.
+// Both steps take the engine lock, so running them while already holding it
+// would hang here instead of failing.
+func TestApplySplitToCommitsDropsOriginalName(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name      string
+		withChild bool
+		linear    bool
+	}{
+		{name: "without children"},
+		{name: "reparents children to the last branch", withChild: true},
+		{name: "keeps a linear stack linear", withChild: true, linear: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack("base", "feature")
+			s.CommitChange("second.txt", "second feature commit")
+			if tt.withChild {
+				s.CreateBranch("child").CommitChange("child.txt", "child change").TrackBranch("child", "feature")
+			}
+			repo := s.Scene.Repo
+			featureSHA, err := repo.GetBranchSHA("feature")
+			require.NoError(t, err)
+			require.NoError(t, repo.CheckoutDetached(featureSHA))
+
+			eng, err := engine.NewEngine(t.Context(), engine.Options{
+				RepoRoot:     s.Scene.Dir,
+				Trunk:        "main",
+				LinearStacks: tt.linear,
+			})
+			require.NoError(t, err)
+			require.NoError(t, eng.ApplySplitToCommits(t.Context(), engine.ApplySplitOptions{
+				BranchToSplit: "feature",
+				BranchNames:   []string{"first", "second"},
+				BranchPoints:  []int{0, 1},
+			}))
+
+			want := []string{"main", "base", "first", "second"}
+			require.Equal(t, "base", eng.GetBranch("first").Parent().Name())
+			require.Equal(t, "first", eng.GetBranch("second").Parent().Name())
+			if tt.withChild {
+				want = append(want, "child")
+				require.Equal(t, "second", eng.GetBranch("child").Parent().Name())
+				count, err := repo.GetCommitCount("second", "child")
+				require.NoError(t, err)
+				require.Equal(t, 1, count)
+			}
+			testhelpers.ExpectBranches(t, repo, want)
+			require.Equal(t, "second", eng.CurrentBranch(t.Context()).Name())
+		})
+	}
 }
 
 // Test helper functions

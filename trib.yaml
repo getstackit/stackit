@@ -14,6 +14,10 @@ ignore: ["*.md", docs, .claude, .github]
 # has 2 CPUs that several checks share, and took 4 to 10 minutes where GitHub takes 1 or 2. If GitHub
 # has no answer, the check stays open: trib doesn't fall back to the workers.
 checks:
+  formal:
+    run: bash scripts/with-tools.sh go python3 formal/check.py
+    anywhere: true
+    files: [formal, scripts/with-tools.sh, mise.toml, go.mod, go.sum, internal, testhelpers, api]
   format:
     run: |
       bash scripts/with-tools.sh go,go:golang.org/x/tools/cmd/goimports sh -c '
@@ -78,7 +82,7 @@ checks:
 
 stages:
   - name: fast
-    checks: [format, lint, test-fast, test-git, test-integration, store, race, web, build]
+    checks: [formal, format, lint, test-fast, test-git, test-integration, store, race, web, build]
   # Promoting a commit here releases it. trib makes the tag of the version it is told, and waits for
   # release.yml to build the rest. /create-release picks the version, and puts the
   # notes on the GitHub release afterwards.

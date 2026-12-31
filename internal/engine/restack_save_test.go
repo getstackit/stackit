@@ -2,8 +2,10 @@ package engine_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -16,6 +18,8 @@ import (
 
 type saveDuringRestack struct {
 	*restackBlobRunner
+	events       []string
+	saveAfter    string
 	afterPublish func()
 }
 
@@ -24,7 +28,12 @@ func (g *saveDuringRestack) UpdateRefs(ctx context.Context, updates []git.RefUpd
 		return err
 	}
 	for _, u := range updates {
-		if u.RefName == git.BranchRefName("b") && g.afterPublish != nil {
+		branch, ok := strings.CutPrefix(u.RefName, "refs/heads/")
+		if !ok {
+			continue
+		}
+		g.events = append(g.events, branch)
+		if branch == g.saveAfter {
 			g.afterPublish()
 		}
 	}
@@ -33,7 +42,7 @@ func (g *saveDuringRestack) UpdateRefs(ctx context.Context, updates []git.RefUpd
 
 func TestSaveDuringPreparedRestack(t *testing.T) {
 	t.Parallel()
-	for _, when := range []string{"after inspection", "after publication", "incoming tracked", "incoming untracked"} {
+	for _, when := range []string{"after inspection", "after parent", "after publication", "incoming tracked", "incoming untracked"} {
 		t.Run(when, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -62,10 +71,17 @@ func TestSaveDuringPreparedRestack(t *testing.T) {
 			}
 			path := filepath.Join(wt.String(), file)
 			const draft = "saved by editor\n"
-			save := func() { require.NoError(t, os.WriteFile(path, []byte(draft), 0o600)) }
+			save := func() {
+				require.NoError(t, os.WriteFile(path, []byte(draft), 0o600))
+				g.events = append(g.events, "save")
+			}
 			if when == "after inspection" {
 				g.onBatch = func() error { save(); return nil }
 			} else {
+				g.saveAfter = "b"
+				if when == "after parent" {
+					g.saveAfter = "a"
+				}
 				g.afterPublish = save
 			}
 			batch, err := eng.ApplyRestack(ctx, branches, prepared, engine.RestackOpts{})
@@ -73,9 +89,19 @@ func TestSaveDuringPreparedRestack(t *testing.T) {
 			require.NoError(t, readErr)
 			require.Equal(t, draft, string(data))
 			after := g.ReadRevisions(ctx, refs...).Values()
+			// formal/Replay.tla matches the observed order against the model.
+			// Read back the refs and file independently of the runner's events.
+			trace, marshalErr := json.Marshal(map[string]any{
+				"events": g.events, "conflict": when == "incoming tracked" || when == "incoming untracked",
+				"draft": string(data) == draft, "held": batch.Results["b"].HeldBy != "", "failed": err != nil,
+				"b": after["b"] != before["b"], "c": after["c"] != before["c"],
+			})
+			require.NoError(t, marshalErr)
+			t.Logf("restack-trace %s", trace)
 			switch when {
-			case "after inspection":
+			case "after inspection", "after parent":
 				require.NoError(t, err)
+				require.Equal(t, report.NewSHAs["a"], batch.Results["a"].NewRev)
 				require.Contains(t, batch.Results["b"].HeldBy, wt.String())
 				require.Contains(t, batch.Results["c"].HeldBy, "ancestor b")
 				require.Equal(t, before, after)

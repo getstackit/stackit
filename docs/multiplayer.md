@@ -253,11 +253,16 @@ commits that deletion into the stack. So Stackit does not restack the branch at
 all. The branch is **held**, and it self-heals on the next restack once the
 worktree is clean.
 
-Restack prepares the rebased commit before updating the branch and its
-metadata together. During application, restack finishes the current branch before honoring a
-cancellation request. This includes updating the checkout after moving the
-ref. A reset failure names the affected branch and path. Inspect the index
-and files there before staging anything.
+Restack checks the checkout again just before moving the branch and its
+metadata together. An edit saved since the initial inspection can still hold
+the branch and its prepared descendants. Once the refs move, restack finishes
+the checkout before honoring a cancellation request.
+
+If an edit arrives after the last check, Git’s two-tree checkout carries
+unrelated edits forward and refuses to overwrite conflicting files. On
+refusal, restack stops and names the branch and path. The refs have already
+moved. Inspect the index and files there before staging anything. Save a copy
+of your edits before reconciling the checkout.
 
 ### What holds a branch
 
@@ -276,9 +281,7 @@ worktree's checked-out branch, and a mid-rebase worktree reports no branch — s
 `modify`, `squash`, and absorb-driven restacks can still move the ref of a
 branch being rebased elsewhere. Known gap.
 
-Untracked files are the case worth being careful about. `git reset --hard`
-overwrites an untracked file only when the incoming commit contains that same
-path, and leaves every other one alone. Holding on *any* untracked file would
+Untracked files need special care. Holding on *any* untracked file would
 stop a restack for the ordinary state of having written a new file and not
 staged it — so the collision is checked per branch, once the incoming tree is
 known. For a frozen branch, Stackit checks the remote commit that would

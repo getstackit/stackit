@@ -149,6 +149,10 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, pre
 		} else {
 			result, err = e.restackBranch(applyCtx, branch, snap, squashCache)
 		}
+		if _, held := errors.AsType[*git.WorktreeHeldError](err); held {
+			result = RestackBranchResult{Result: RestackUnneeded, HeldBy: snap.checkouts.HoldReason(branchName)}
+			err = nil
+		}
 		results[branchName] = result
 
 		if err == nil && progress != nil {
@@ -241,14 +245,15 @@ func (e *engineImpl) ContinueRebase(ctx context.Context, spec ContinueRebaseSpec
 	}
 	ctx = context.WithoutCancel(ctx)
 
-	err = e.git.UpdateBranchRefCAS(ctx, git.BranchRefUpdate{Branch: branchName, NewRevision: newRev, ExpectedOld: expectedBranchRevision})
+	move := git.BranchRefUpdate{Branch: branchName, NewRevision: newRev, ExpectedOld: expectedBranchRevision}
+	err = e.git.UpdateBranchRefCAS(ctx, move)
 	if err != nil {
 		return ContinueRebaseResult{BranchName: branchName}, fmt.Errorf("failed to update branch reference %s: %w", branchName, err)
 	}
 
 	if reset.ResetPath != "" {
-		if err := e.git.ResetWorktreeWorkingDir(ctx, reset.ResetPath); err != nil {
-			return ContinueRebaseResult{BranchName: branchName}, fmt.Errorf("updated %s but failed to reset worktree %s: %w", branchName, reset.ResetPath, err)
+		if err := git.RefreshRestackCheckout(ctx, e.git, reset.ResetPath, move); err != nil {
+			return ContinueRebaseResult{BranchName: branchName}, err
 		}
 	}
 

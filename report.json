@@ -1,1 +1,1 @@
-[{"n":1927,"time":"2026-12-31T20:09:03.366Z","kind":"noted","changes":{"queue/main":[{"at":["interrupted","on","5b458eddd435da238c22a9095adea265"],"to":"linux/amd64"},{"at":["interrupted","passed","5b458eddd435da238c22a9095adea265"],"to":24000000000}]}}]
+[{"n":1928,"time":"2026-12-31T20:09:11.179Z","kind":"branches-deleted","commits":["3b2ef4f6df126e4c54d3257cdd4f9acb5ac9a0f9"],"branches":["ci/mise-check-deps"],"automatic":true}]

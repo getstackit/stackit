@@ -113,3 +113,20 @@ func (c checker) worktreeLifecycle() error {
 		{"lostChild", recovered, "RemoveCheckout -> Unparent" + rollback, transfer + "detach"},
 	})
 }
+
+func (c checker) worktreeCleanup() error {
+	const session = "KeepSession"
+	const remove = " -> Inspect -> Remove"
+	const crash = "Begin -> Start -> Crash"
+	const orphan = "TestWorktreeSessionSurvivesLauncherCrash"
+	const failure = "TestSyncCleanupRetainsCheckoutOnFailure/"
+	return c.protocol("WorktreeCleanup", "./internal/integration", []mutation{
+		{"lateStart", session, "Begin" + remove, "TestAutomaticCleanupDuringSetup"},
+		{"launcher", session, crash + remove, orphan},
+		{"forgetCrash", session, crash + " -> Stop" + remove, orphan},
+		{"parse", session, "Begin -> Start -> Finish -> Corrupt" + remove, "TestWorktreeSessionUnreadable"},
+		{"skipIgnored", "KeepFiles", "Ignored" + remove, "TestSyncProtectsIgnoredEmptyManagedCheckout"},
+		{"force", "KeepFiles", "Dirty" + remove, "TestAutomaticCleanupWithDraft"},
+		{"noRestore", "Restored", "Inspect -> Prepare -> Remove -> Reject -> Restore", failure + "apply"},
+	}, failure+"prepare", failure+"inspect", "TestWorktreeSessionCleanup", "TestSyncProtectsIgnoredLinkedCheckout")
+}

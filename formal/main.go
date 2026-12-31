@@ -151,6 +151,7 @@ func main() {
 		"Reservation": c.reservation,
 		"Metadata":    c.metadata,
 		"Worktree":    c.worktree,
+		"Checkout":    c.checkout,
 	}
 	names := os.Args[1:]
 	if len(names) == 0 {

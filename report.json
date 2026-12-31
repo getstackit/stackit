@@ -1,1 +1,1 @@
-[{"n":1724,"time":"2026-12-31T19:36:37.259Z","kind":"noted","changes":{"queue/main":[{"at":["stacks","on","ci/formal-cli-input"],"gone":true}]}}]
+[{"n":1725,"time":"2026-12-31T19:36:53.848Z","kind":"pull-closed","branch":"ci/formal-cli-input","title":"ci: include the CLI in formal verification inputs","id":"2156","url":"https://github.com/getstackit/stackit/pull/2156","changes":{"queue/main":[{"at":["pulls","open","ci/formal-cli-input"],"gone":true}]}}]

@@ -1,1 +1,1 @@
-[{"n":2105,"time":"2026-12-31T20:37:50.588Z","kind":"noted","changes":{"queue/main":[{"at":["stacks","on","feat/archive-storage"],"gone":true},{"at":["stacks","on","feat/wt-archive"],"gone":true},{"at":["stacks","on","feat/wt-claim"],"gone":true},{"at":["stacks","on","feat/wt-wait"],"gone":true},{"at":["stacks","on","test/checkout-recovery"],"gone":true}]}}]
+[{"n":2106,"time":"2026-12-31T20:38:00.96Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2026-12-31T20:38:00.952297091Z"}]}}]

@@ -12,6 +12,7 @@ import (
 	"github.com/getstackit/stackit/internal/actions/validation"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/output"
+	"github.com/getstackit/stackit/internal/worktree/session"
 	"github.com/getstackit/stackit/internal/xslices"
 )
 
@@ -359,6 +360,10 @@ func cleanupWorktreesForDeletedStacks(ctx context.Context, eng Engine, out outpu
 			continue // No worktree registered for this stack
 		}
 
+		if reason := session.Read(wt.Path).CleanupBlocker(); reason != "" {
+			out.Warn("Keeping worktree %s: %s", wt.Path, reason)
+			continue
+		}
 		// Check if user is in this worktree - we'll need to navigate back to main repo
 		if here.InManagedWorktree && here.Worktree != nil &&
 			here.Worktree.AnchorBranch == stackRoot {

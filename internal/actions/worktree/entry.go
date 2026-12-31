@@ -11,6 +11,7 @@ import (
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
+	"github.com/getstackit/stackit/internal/worktree/session"
 )
 
 // ListOptions contains options for the list action
@@ -70,6 +71,7 @@ const (
 	LifecycleNeedsRepair LifecycleCapability = "needs_repair"
 	LifecycleCurrent     LifecycleCapability = "current"
 	LifecycleHasBranches LifecycleCapability = "has_branches"
+	LifecycleSession     LifecycleCapability = "session_protected"
 )
 
 // WorktreeLifecycle is the inspected lifecycle state of a managed worktree.
@@ -108,6 +110,7 @@ type ListResult struct {
 
 // Entry represents a single managed worktree
 type Entry struct {
+	Session       *session.Record     `json:"session,omitempty"`
 	Name          engine.WorktreeName `json:"name"`          // User-provided name
 	AnchorBranch  string              `json:"anchor_branch"` // Registered anchor branch name
 	Path          WorktreePath        `json:"path"`
@@ -124,6 +127,7 @@ type Entry struct {
 // be removed only in a deliberately versioned output change.
 func (e Entry) MarshalJSON() ([]byte, error) {
 	type entryJSON struct {
+		Session           *session.Record     `json:"session,omitempty"`
 		Name              engine.WorktreeName `json:"name"`
 		AnchorBranch      string              `json:"anchor_branch"`
 		Path              WorktreePath        `json:"path"`
@@ -142,6 +146,7 @@ func (e Entry) MarshalJSON() ([]byte, error) {
 	}
 
 	return json.Marshal(entryJSON{
+		Session:           e.Session,
 		Name:              e.Name,
 		AnchorBranch:      e.AnchorBranch,
 		Path:              e.Path,
@@ -176,6 +181,8 @@ func (e Entry) primaryRootBranch() string {
 
 func (e Entry) removeRefusal(policy RemovalPolicy) string {
 	switch e.Lifecycle.Remove {
+	case LifecycleSession:
+		return e.Session.RemovalBlocker()
 	case LifecycleNeedsRepair:
 		return fmt.Sprintf("managed worktree %s cannot be removed because %s; %s", output.BranchName(e.displayName()), output.Dim(e.StatusMessage), repairHint(&e))
 	case LifecycleCurrent:
@@ -191,6 +198,8 @@ func (e Entry) removeRefusal(policy RemovalPolicy) string {
 
 func (e Entry) detachRefusal(policy RemovalPolicy) string {
 	switch e.Lifecycle.Detach {
+	case LifecycleSession:
+		return e.Session.RemovalBlocker()
 	case LifecycleNeedsRepair:
 		return fmt.Sprintf("managed worktree %s cannot be detached because %s; %s", output.BranchName(e.displayName()), output.Dim(e.StatusMessage), repairHint(&e))
 	case LifecycleCurrent:
@@ -227,6 +236,7 @@ func inspectWorktreeEntry(ctx context.Context, eng engine.Engine, wt engine.Work
 	}
 
 	if entry.Lifecycle.Exists() {
+		entry.Session = session.Read(wt.Path)
 		canonicalPath, err := git.CanonicalWorktreePath(wt.Path)
 		if err == nil {
 			entry.CurrentBranch = branchesByPath[canonicalPath]
@@ -321,6 +331,10 @@ func inspectWorktreeEntry(ctx context.Context, eng engine.Engine, wt engine.Work
 		}
 	}
 
+	if entry.Session.RemovalBlocker() != "" {
+		entry.Lifecycle.Remove = LifecycleSession
+		entry.Lifecycle.Detach = LifecycleSession
+	}
 	return entry
 }
 

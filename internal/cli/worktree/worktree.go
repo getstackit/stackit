@@ -112,6 +112,9 @@ Examples:
 		SilenceUsage: true,
 		Args:         cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if args[0] == "" {
+				return errors.New("worktree run requires a command")
+			}
 			worktreeName := name
 			if worktreeName == "" {
 				worktreeName = generatedRunWorktreeName(args[0], time.Now())
@@ -123,9 +126,10 @@ Examples:
 					return err
 				}
 				result, err := worktree.CreateAction(ctx.Context, DepsFrom(ctx), worktree.CreateOptions{
-					Name:   worktreeName,
-					Scope:  scope,
-					Config: cfg,
+					Name:        worktreeName,
+					SessionTool: args[0],
+					Scope:       scope,
+					Config:      cfg,
 				})
 				if err != nil {
 					return err
@@ -139,7 +143,17 @@ Examples:
 				runCmd.Stdout = cmd.OutOrStdout()
 				runCmd.Stderr = cmd.ErrOrStderr()
 
-				if err := runCmd.Run(); err != nil {
+				err = runCmd.Start()
+				if err == nil {
+					if recordErr := result.Session.Started(runCmd.Process); recordErr != nil {
+						ctx.Output.Warn("Could not record worktree session process: %v", recordErr)
+					}
+					err = runCmd.Wait()
+				}
+				if recordErr := result.Session.Finish(runCmd.ProcessState); recordErr != nil {
+					ctx.Output.Warn("Could not record worktree session exit: %v", recordErr)
+				}
+				if err != nil {
 					if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 						cmd.SilenceErrors = true
 						return common.NewExitCodeError(exitErr.ExitCode(), err)

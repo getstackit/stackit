@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -155,4 +156,27 @@ func processStart(pid int) (int64, error) {
 		}
 	}
 	return p.CreateTime()
+}
+
+// RemovalBlocker applies even to forced removal. --force only opts in to
+// discarding changes, never to deleting a running command's directory.
+func (r *Record) RemovalBlocker() string {
+	if r == nil {
+		return ""
+	}
+	switch r.State {
+	case Starting, Running:
+		return fmt.Sprintf("active worktree session %q (PID %d)", r.Tool, r.PID)
+	case Unknown:
+		return "cannot verify worktree session"
+	}
+	return ""
+}
+
+// CleanupBlocker also leaves interrupted sessions for explicit review.
+func (r *Record) CleanupBlocker() string {
+	if r != nil && r.State == Interrupted {
+		return "interrupted worktree session"
+	}
+	return r.RemovalBlocker()
 }

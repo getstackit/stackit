@@ -21,6 +21,16 @@ type BranchState struct {
 	LocalModified        bool           // Has local metadata changes not yet pushed
 }
 
+func (e *engineImpl) restackParent(s *BranchState) string {
+	if s.BranchType == git.BranchTypeWorktreeAnchor && s.WorktreeBase != "" {
+		return s.WorktreeBase
+	}
+	if parent := e.readState(s.Parent); parent != nil && parent.BranchType == git.BranchTypeWorktreeAnchor && parent.WorktreeBase != "" {
+		return parent.WorktreeBase
+	}
+	return s.Parent
+}
+
 // HasScope returns true if this branch has an explicit scope set.
 func (s *BranchState) HasScope() bool {
 	return !s.Scope.IsEmpty()

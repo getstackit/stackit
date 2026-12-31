@@ -17,7 +17,7 @@ import (
 
 // Keep a real foreground shell alive on a pipe while other checkouts act on
 // the repository. Closing the pipe lets it exit even if the launcher died.
-func startWorktreeSession(t *testing.T, sh *TestShell) (*exec.Cmd, *os.File, string) {
+func startWorktreeSession(t *testing.T, sh *TestShell, options ...string) (*exec.Cmd, *os.File, string) {
 	t.Helper()
 	base := t.TempDir()
 	sh.SetWorktreeBasePath(base)
@@ -28,8 +28,9 @@ func startWorktreeSession(t *testing.T, sh *TestShell) (*exec.Cmd, *os.File, str
 
 	binary := testhelpers.GetSharedBinaryPath()
 	require.NoError(t, testhelpers.GetBinaryError())
-	cmd := exec.CommandContext(t.Context(), binary, "--no-interactive", "wt", "run", "--name", "demo",
-		"--", "/bin/sh", "-c", "read answer || exit 0", "private-argument")
+	args := append([]string{"--no-interactive", "wt", "run", "--name", "demo"}, options...)
+	args = append(args, "--", "/bin/sh", "-c", "read answer || exit 0", "private-argument")
+	cmd := exec.CommandContext(t.Context(), binary, args...)
 	cmd.Dir = sh.Dir()
 	cmd.Stdin = reader
 	cmd.Stderr = os.Stderr
@@ -54,7 +55,7 @@ func TestWorktreeSessionCleanup(t *testing.T) {
 	cmd, writer, path := startWorktreeSession(t, sh)
 
 	sh.Run("wt list").OutputContains("sh running")
-	sh.Run("wt list --needs-attention").OutputContains("No worktree sessions need attention")
+	sh.Run("wt list --needs-attention").OutputContains("No worktrees need attention")
 	sh.Run("wt prune --dry-run").OutputContains("active worktree session")
 	sh.Run("wt prune").OutputContains("active worktree session")
 	sh.RunExpectError("wt remove demo --force").OutputContains("active worktree session")

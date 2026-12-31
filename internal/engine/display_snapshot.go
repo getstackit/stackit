@@ -61,7 +61,16 @@ func (s DisplaySnapshot) Description(root string) git.StackDescription {
 // NeedsRestack compares the recorded divergence point with the captured parent tip.
 func (s DisplaySnapshot) NeedsRestack(name string) bool {
 	b := s.nodes[name]
-	return b != nil && b.Parent != "" && (b.ParentBranchRevision == "" || b.ParentBranchRevision != s.revisions[b.Parent])
+	if b == nil || b.Parent == "" {
+		return false
+	}
+	parent := b.Parent
+	if b.IsWorktreeAnchor() && b.WorktreeBase != "" {
+		parent = b.WorktreeBase
+	} else if owner := s.nodes[parent]; owner != nil && owner.IsWorktreeAnchor() && owner.WorktreeBase != "" {
+		parent = owner.WorktreeBase
+	}
+	return b.ParentBranchRevision == "" || b.ParentBranchRevision != s.revisions[parent]
 }
 
 // BranchDisplay contains batched, best-effort Git results for a single branch.

@@ -165,24 +165,25 @@ func (e *engineImpl) IsUpToDate(ctx context.Context, branch Branch) bool {
 
 	e.mu.RLock()
 	state := e.readState(branch.Name())
-	e.mu.RUnlock()
-
 	if state == nil {
+		e.mu.RUnlock()
 		return true // Not tracked, consider it fixed
 	}
 
-	if state.ParentBranchRevision == "" {
+	parent, expected := e.restackParent(state), state.ParentBranchRevision
+	e.mu.RUnlock()
+	if expected == "" {
 		return false // No stored revision, needs restack
 	}
 
-	// Get current parent revision.
-	parentRev, err := e.git.ReadRevisions(ctx, state.Parent).One()
+	// A dependent anchor follows its source independently of ownership.
+	parentRev, err := e.git.ReadRevisions(ctx, parent).One()
 	if err != nil {
 		return false // Can't determine, assume needs restack
 	}
 
 	// Branch is up to date if stored revision matches current parent revision.
-	return state.ParentBranchRevision == parentRev
+	return expected == parentRev
 }
 
 // ReadBranchStatuses reads status facts for a group of branches.
@@ -217,11 +218,12 @@ func (e *engineImpl) ReadBranchStatuses(ctx context.Context, branches Branches) 
 			continue
 		}
 
+		parent := e.restackParent(state)
 		pending[name] = pendingCheck{
-			parent:      state.Parent,
+			parent:      parent,
 			expectedRev: state.ParentBranchRevision,
 		}
-		parentSet[state.Parent] = struct{}{}
+		parentSet[parent] = struct{}{}
 	}
 	e.mu.RUnlock()
 

@@ -276,7 +276,7 @@ Use --no-open to skip the automatic directory change.`,
 
 // newListCmd creates the worktree list command
 func newListCmd() *cobra.Command {
-	var jsonOutput, needsAttention bool
+	var jsonOutput, needsAttention, tree bool
 
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -310,11 +310,16 @@ and the foreground session started by worktree run, when available.`,
 				}
 
 				if needsAttention && len(result.Worktrees) == 0 {
-					ctx.Output.Info("No worktree sessions need attention.")
+					ctx.Output.Info("No worktrees need attention.")
 				}
 				needsRepair := false
+				if tree {
+					renderDependencyTree(ctx, result)
+				}
 				for _, wt := range result.Worktrees {
-					renderWorktreeEntry(ctx, wt, result.CurrentAnchor)
+					if !tree {
+						renderWorktreeEntry(ctx, wt, result.CurrentAnchor, "")
+					}
 					needsRepair = needsRepair || wt.Lifecycle.NeedsRepair()
 				}
 				for _, warning := range result.OwnershipWarnings {
@@ -330,7 +335,8 @@ and the foreground session started by worktree run, when available.`,
 	}
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output in JSON format")
-	cmd.Flags().BoolVar(&needsAttention, "needs-attention", false, "Show interrupted, failed or unverifiable sessions and runs that exited with edits")
+	cmd.Flags().BoolVar(&tree, "tree", false, "Group worktrees by upstream dependency")
+	cmd.Flags().BoolVar(&needsAttention, "needs-attention", false, "Show sessions needing review and worktrees with changed upstreams")
 
 	return cmd
 }
@@ -370,7 +376,7 @@ func sessionSummary(r *session.Record) string {
 }
 
 // renderWorktreeEntry renders a single worktree entry
-func renderWorktreeEntry(ctx *app.Context, wt worktree.Entry, currentAnchor string) {
+func renderWorktreeEntry(ctx *app.Context, wt worktree.Entry, currentAnchor, prefix string) {
 	// Indicator for current worktree
 	indicator := "  "
 	isCurrent := currentAnchor != "" && wt.AnchorBranch == currentAnchor
@@ -406,7 +412,7 @@ func renderWorktreeEntry(ctx *app.Context, wt worktree.Entry, currentAnchor stri
 
 	// Status indicator
 	statusParts := make([]string, 0, 4)
-	if rootInfo != "" {
+	if prefix == "" && rootInfo != "" {
 		statusParts = append(statusParts, rootInfo)
 	}
 	if !wt.Lifecycle.Exists() {
@@ -418,23 +424,38 @@ func renderWorktreeEntry(ctx *app.Context, wt worktree.Entry, currentAnchor stri
 	switch {
 	case wt.Lifecycle.NeedsRepair():
 		statusParts = append(statusParts, style.ColorYellow("repair"))
-	case wt.Session != nil && (wt.Lifecycle.IsDirty() || wt.Session.State == session.Interrupted):
+	case prefix != "" || (wt.Session != nil && (wt.Lifecycle.IsDirty() || wt.Session.State == session.Interrupted)):
 		// Keep the focus on reviewing the checkout before offering deletion.
 	case wt.Lifecycle.CanRemove():
 		statusParts = append(statusParts, style.ColorGreen("remove"))
 	case wt.Lifecycle.CanDetach():
 		statusParts = append(statusParts, style.ColorGreen("detach"))
 	}
-	if wt.Lifecycle.NeedsRepair() || (wt.Session == nil && wt.StatusMessage != "") {
+	if wt.Lifecycle.NeedsRepair() || (prefix == "" && wt.Session == nil && wt.StatusMessage != "") {
 		statusParts = append(statusParts, style.ColorDim(wt.StatusMessage))
 	}
 
 	// Build the output line
-	line := indicator + coloredName
+	line := prefix + indicator + coloredName
 	if wt.Session != nil {
 		line += "  " + sessionSummary(wt.Session)
 	}
-	line += "  " + stackInfo
+	if d := wt.Dependency; d != nil {
+		line += "  from " + d.Branch
+		if d.NeedsRestack {
+			status := d.Status
+			if d.Ahead > 0 {
+				status += fmt.Sprintf(" by %d %s", d.Ahead, actions.Pluralize("commit", d.Ahead))
+			}
+			if status != "missing" && status != "unknown" {
+				status += ", run stackit restack in " + name.String()
+			}
+			line += "  " + style.ColorYellow(status)
+		}
+	}
+	if prefix == "" {
+		line += "  " + stackInfo
+	}
 	if branchInfo != "" {
 		line += fmt.Sprintf("  on %s", branchInfo)
 	}

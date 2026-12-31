@@ -7,8 +7,19 @@ description: Give Claude Code and Codex separate working directories, review the
 
 Use two worktrees when the tasks can start independently from trunk.
 For example, one agent can fix cart validation while another updates
-checkout copy. If the second task needs the first one's new API, use
-[a single dependent stack](../start/stack.md) instead.
+checkout copy. If the second task needs the first one's new API, commit the API on a
+tracked branch first. Then launch the second tool from that branch.
+
+```bash
+stackit wt run --name frontend --from api-implementation -- codex
+stackit wt list --tree
+```
+
+The API branch stays in its own checkout. Only committed changes are shared.
+The frontend's first PR targets the API branch. When the API changes,
+run `stackit restack` in the frontend checkout. After the API lands, restack
+again to move the frontend onto trunk. For several layers, restack each
+dependent checkout in order, starting closest to trunk.
 
 ## Prepare the repository
 

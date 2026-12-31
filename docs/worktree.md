@@ -138,6 +138,37 @@ stackit create api-changes -m "refactor: update auth API"
 stackit create ui-updates -m "feat: new login UI"
 ```
 
+### Dependent worktrees
+
+Start a checkout at the committed tip of a local Stackit branch. You can
+leave that branch checked out in another worktree.
+
+```bash
+stackit wt create frontend --from api-implementation
+stackit wt run --name tests --from frontend-implementation -- codex
+stackit wt list --tree
+stackit wt list --needs-attention --json
+```
+
+Commit the API changes first. Staged and unstaged changes stay in the source
+checkout. Each worktree owns its own branches and can have several dependents.
+For a new stack, the first PR targets the named source branch.
+
+The hidden anchor records the upstream name and the commit the worktree
+started from. A Stackit rename updates the name. When the upstream advances
+or is rewritten, open the dependent worktree and run `stackit restack`.
+Do this from the bottom up for a chain of worktrees. The recorded commit
+keeps inherited changes out of the replay. After the source lands, restack
+the dependents onto trunk before running sync again to clean up the source.
+
+`wt list --json` adds a `dependency` object with the source branch, its
+owning worktree when available, the recorded base, the current tip and
+`needs_restack`. If the branch was removed or renamed outside Stackit,
+restore the missing local branch before restacking. Stackit refuses to delete
+a source branch while another worktree still depends on it. This includes
+untracking the source, popping it or folding it into another branch. When
+splitting by hunk, keep the original name on one of the split branches.
+
 ### `worktree run` - Start a tool in a generated worktree
 
 Creates a fresh worktree with a generated name, then runs a command with that
@@ -149,7 +180,7 @@ stackit worktree run -- claude
 stackit wt run -- codex
 ```
 
-The worktree starts on a hidden anchor branch at trunk. The first
+The worktree starts on a hidden anchor branch at trunk or the branch chosen with `--from`. The first
 `stackit create` run inside the worktree creates the first real branch under
 that anchor, so the stack remains rooted in the generated worktree.
 
@@ -237,7 +268,7 @@ Stackit follows the direct child of `wt run`, so use a foreground command.
 A tool that launches a background worker and immediately exits ends the
 tracked session.
 
-`wt list --needs-attention` includes interrupted, unknown and failed sessions,
+`wt list --needs-attention` includes changed or missing upstreams, interrupted, unknown and failed sessions,
 nonzero exits, and successful exits with uncommitted changes. It also accepts
 `--json`. Use `wt open <name>` to review the files and stack in place.
 

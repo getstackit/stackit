@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,6 +44,31 @@ func TestDependentWorktree(t *testing.T) {
 	web.WriteFile("ui.txt", "frontend").Run("create ui -m ui")
 	old := web.Git("rev-parse HEAD").Output()
 	api.WriteFile("api.txt", "amended").Run("modify")
+	sh.Run("wt list --needs-attention").OutputContains("from server").OutputContains("rewritten")
+	var result struct {
+		Stack struct {
+			Branches []struct {
+				Name         string
+				Parent       string
+				Children     []string
+				NeedsRestack bool `json:"needs_restack"`
+			}
+		}
+	}
+	sh.Run("state --json")
+	require.NoError(t, json.Unmarshal([]byte(sh.Output()), &result))
+	require.Len(t, result.Stack.Branches, 3)
+	for _, b := range result.Stack.Branches {
+		switch b.Name {
+		case "server":
+			require.Contains(t, b.Children, "ui")
+		case "main":
+			require.NotContains(t, b.Children, "ui")
+		case "ui":
+			require.Equal(t, "server", b.Parent)
+			require.True(t, b.NeedsRestack)
+		}
+	}
 	require.Equal(t, old, web.Git("rev-parse HEAD").Output())
 	api.RunExpectError("delete server --force").OutputContains("depend on it")
 	web.WriteUnstaged("pending.txt", "local change")
@@ -62,12 +88,35 @@ func TestDependentWorktree(t *testing.T) {
 	check("server", "amended")
 	api.Run("rename backend")
 	api.WriteFile("api.txt", "advanced").Git("commit -m advanced")
+	sh.Run("wt list --tree").OutputContains("from backend").OutputContains("advanced by 1 commit")
 	web.Run("restack")
 	check("backend", "advanced")
 	sh.Run("wt run --name tests --from ui -- /bin/sh -c 'test -f ui.txt'")
 	sh.Run("wt create docs --from backend")
+	sh.Run("wt list --tree").OutputContains("from ui")
+	sh.Run("wt list --json").OutputContains(`"worktree": "web"`).OutputContains(`"status": "current"`)
 	SimulateMerge(sh, "backend")
+	sh.Run("wt list --needs-attention").OutputContains("landed")
 	web.Run("restack")
 	check("main", "advanced")
 	sh.RunExpectError("wt create broken --from missing")
+}
+
+func TestDependentWorktreeHoldsActiveSession(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir()).Run("wt create api")
+	api := sh.InWorktree(sh.GetWorktreePath("api"))
+	api.WriteFile("api.txt", "original").Run("create server -m server")
+	cmd, writer, path := startWorktreeSession(t, sh, "--from", "server")
+	web := sh.InWorktree(path)
+	web.WriteFile("ui.txt", "frontend").Run("create ui -m ui")
+	old := web.Git("rev-parse HEAD").Output()
+	api.WriteFile("api.txt", "amended").Run("modify")
+	sh.Run("restack --all-stacks")
+	require.Equal(t, old, web.Git("rev-parse HEAD").Output())
+	require.NoError(t, writer.Close())
+	require.NoError(t, cmd.Wait())
+	web.Run("restack")
+	require.Equal(t, web.Git("rev-parse server").Output(), web.Git("rev-parse HEAD^").Output())
 }

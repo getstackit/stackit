@@ -213,12 +213,15 @@ func (e *engineImpl) branchRev(ctx context.Context, snap *restackSnapshot, branc
 	return branch.Revision(ctx)
 }
 
-// restackWorktreeAnchor fast-forwards a worktree anchor to trunk instead of
-// rebasing it. handled is false for any branch that isn't an anchor, so callers
-// fall through to the normal path.
-//
-// An anchor carries no commits of its own, so there is nothing to replay: the
-// ref and its recorded parent revision are moved to trunk in one atomic update.
+// anchorTarget resolves the upstream independently of the ownership graph.
+func (e *engineImpl) anchorTarget(base string, landed func(string, string) bool) string {
+	if base == "" || base == e.trunk || landed(base, e.trunk) {
+		return e.trunk
+	}
+	return base
+}
+
+// restackWorktreeAnchor moves the marker and its recorded revision together.
 func (e *engineImpl) restackWorktreeAnchor(
 	ctx context.Context,
 	branch Branch,
@@ -229,24 +232,22 @@ func (e *engineImpl) restackWorktreeAnchor(
 	}
 	branchName := branch.Name()
 
-	// Read live, not from snap.revs: trunkRev is written as the anchor ref's
-	// NewSHA below. A stale cached value would point the anchor at an old trunk
-	// commit, and the compare-and-swap guards the anchor's own ref rather than
-	// the value going into it, so nothing would catch it. One read per anchor,
-	// and there is one anchor per worktree.
-	trunkRev, err := e.Trunk().Revision(ctx)
+	base := snap.meta.Get(branchName).GetWorktreeBase()
+	target := e.anchorTarget(base, func(name, trunk string) bool {
+		return e.branchLanded(ctx, name, trunk, git.NewSquashMergeCache())
+	})
+	// Read the new ref value live. The CAS guards the old anchor only.
+	targetRev, err := e.GetBranch(target).Revision(ctx)
 	if err != nil {
-		return RestackBranchResult{Result: RestackConflict}, true, fmt.Errorf("failed to get trunk revision for anchor %s: %w", branchName, err)
+		return RestackBranchResult{Result: RestackConflict}, true, fmt.Errorf("resolve worktree base %s: %w", target, err)
 	}
 
-	// Safe to read cached: only compared against trunkRev and used as OldSHA.
 	anchorRev, err := e.branchRev(ctx, snap, branch)
 	if err != nil {
 		return RestackBranchResult{Result: RestackConflict}, true, fmt.Errorf("failed to get anchor revision for %s: %w", branchName, err)
 	}
 
-	// If already at trunk, nothing to do
-	if anchorRev == trunkRev {
+	if anchorRev == targetRev && (base == "" || base == target) {
 		return RestackBranchResult{Result: RestackUnneeded}, true, nil
 	}
 
@@ -254,15 +255,18 @@ func (e *engineImpl) restackWorktreeAnchor(
 	if err != nil {
 		return RestackBranchResult{Result: RestackConflict}, true, fmt.Errorf("failed to read anchor metadata: %w", err)
 	}
-	move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: anchorRev, NewRevision: trunkRev}
-	if err := e.commitRestack(ctx, snap, move, meta.WithParentBranchRevision(&trunkRev), reflogRestackAnchor); err != nil {
+	if base != "" {
+		meta = meta.WithWorktreeBase(target)
+	}
+	move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: anchorRev, NewRevision: targetRev}
+	if err := e.commitRestack(ctx, snap, move, meta.WithParentBranchRevision(&targetRev), reflogRestackAnchor); err != nil {
 		return RestackBranchResult{Result: RestackConflict}, true, err
 	}
 
 	return RestackBranchResult{
 		Result:            RestackDone,
-		RebasedBranchBase: trunkRev,
-		NewRev:            trunkRev,
+		RebasedBranchBase: targetRev,
+		NewRev:            targetRev,
 	}, true, nil
 }
 
@@ -346,12 +350,7 @@ func (e *engineImpl) restackBranch(
 	}
 
 	// Worktree anchors are handled before the landed check, mirroring
-	// planRestackBranch. An anchor holds no commits of its own -- it marks where
-	// trunk was when the worktree was created -- so it is always an ancestor of
-	// trunk and branchLanded always reports it as landed. Checking that first
-	// meant the anchor returned "unneeded" before ever reaching the
-	// fast-forward below, so it never moved, and every consumer that measures a
-	// child against its recorded parent drifted further with each trunk advance.
+	// planRestackBranch. The anchor carries no commits of its own.
 	if anchorResult, handled, err := e.restackWorktreeAnchor(ctx, branch, snap); handled {
 		return anchorResult, err
 	}
@@ -453,28 +452,16 @@ func (e *engineImpl) restackBranch(
 		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, fmt.Errorf("failed to get parent revision: %w", err)
 	}
 
-	// A worktree anchor is a hidden marker at trunk. When a branch parented
-	// under an anchor is restacked in isolation (e.g. EnterConflictWorkflow
-	// restacking just the conflict branch), the anchor ref can still lag trunk
-	// because it isn't part of this restack set. PlanRestack substitutes trunk
-	// for a stale anchor parent (see restack_plan.go); restackBranch must too.
-	// Without it, parentRev stays at the anchor's stale tip, the check below
-	// finds parentRev == oldParentRev and skips the rebase as "unneeded" — while
-	// validation (which used trunk) predicted a conflict. That mismatch trips
-	// EnterConflictWorkflow's "expected conflict but rebase completed
-	// successfully" assertion and leaves the branch un-restacked.
-	// Measure the other end of the replay range against trunk too. An anchor is
-	// never the branch's real rebase base, and its own revision is always a
-	// trunk commit -- so it stays an ancestor of any branch sitting on trunk and
-	// the is-ancestor check below cannot spot that it has gone stale. Taking the
-	// merge base against the anchor while rebasing onto trunk puts every trunk
-	// commit since the anchor was created inside the range, which
-	// .claude/rules/multiplayer-safety.md forbids. Mirrors planRestackBranch.
+	// A root may be replayed without its marker in the selection.
 	rebaseBase := parent
 	if e.IsWorktreeAnchor(parentBranch) {
-		rebaseBase = e.trunk
-		if trunkRev, trunkErr := e.Trunk().Revision(ctx); trunkErr == nil && trunkRev != parentRev {
-			parentRev = trunkRev
+		base := snap.meta.Get(parent).GetWorktreeBase()
+		rebaseBase = e.anchorTarget(base, func(name, trunk string) bool {
+			return e.branchLanded(ctx, name, trunk, squashCache)
+		})
+		parentRev, err = e.GetBranch(rebaseBase).Revision(ctx)
+		if err != nil {
+			return RestackBranchResult{Result: RestackConflict}, err
 		}
 	}
 
@@ -672,6 +659,9 @@ func (e *engineImpl) applyBranchAndMetadata(
 	}
 
 	updatedMeta := meta.WithParentBranchRevision(&parentRev)
+	if item.Action == RestackPlanApplyAnchor && meta.GetWorktreeBase() != "" {
+		updatedMeta = updatedMeta.WithWorktreeBase(item.NewParent)
+	}
 	if item.Reparented {
 		updatedMeta = updatedMeta.WithParentBranchName(&item.NewParent)
 		updatedMeta = e.withMergedDownstack(updatedMeta, item.OldParent, snap.meta)

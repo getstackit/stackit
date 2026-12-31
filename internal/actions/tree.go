@@ -124,11 +124,6 @@ func BuildTreeJSON(ctx context.Context, eng engine.Engine, gh github.Client, req
 	if branchesToInclude == nil {
 		branchesToInclude = eng.AllBranches()
 	}
-	included := make(map[string]bool, len(branchesToInclude))
-	for _, b := range branchesToInclude {
-		included[b.Name()] = true
-	}
-
 	// Short views are local and structural: never initialize the GitHub client.
 	var ghClient github.Client
 	if req.Style != TreeStyleShort {
@@ -160,12 +155,26 @@ func BuildTreeJSON(ctx context.Context, eng engine.Engine, gh github.Client, req
 	}
 	branchResults := make(chan branchResult, len(branchesToInclude))
 
-	// Filter out worktree anchors before parallel processing
+	// Project the ownership graph onto the visible PR bases. In particular
+	// a dependent worktree has a separate stack root but targets a branch
+	// in the upstream checkout. Derive both directions from the same edge.
+	topology := graph.Snapshot()
+	children := make(map[string][]string)
+	parents := make(map[string]string)
 	processable := engine.NewBranchesBuilder(len(branchesToInclude))
 	for _, b := range branchesToInclude {
-		if !b.IsWorktreeAnchor() {
-			processable.Add(b)
+		if b.IsWorktreeAnchor() {
+			continue
 		}
+		processable.Add(b)
+		if parent := b.Parent(); parent != nil {
+			base := topology.PRBase(b.Name())
+			parents[b.Name()] = base
+			children[base] = append(children[base], b.Name())
+		}
+	}
+	for _, names := range children {
+		slices.Sort(names)
 	}
 	processableBranches := processable.Build()
 
@@ -192,24 +201,12 @@ func BuildTreeJSON(ctx context.Context, eng engine.Engine, gh github.Client, req
 				NeedsRestack: !statuses.IsUpToDate(branch) && !branch.IsTrunk(),
 			}
 
-			// Worktree anchors are an implementation detail. JSON consumers only
-			// receive visible branches, so walk past anchors to avoid emitting a
-			// parent that does not exist in the result.
-			if parent := visibleTreeParent(branch); parent != nil {
-				info.Parent = parent.Name()
-			}
+			info.Parent = parents[branchName]
+			info.Children = children[branchName]
 
 			// Scope
 			if scope := branch.Scope(); !scope.IsNone() {
 				info.Scope = scope.String()
-			}
-
-			// Children, limited to the result so a bounded view never names a
-			// branch the consumer cannot look up.
-			for _, child := range visibleTreeChildren(graph, branch) {
-				if included[child.Name()] {
-					info.Children = append(info.Children, child.Name())
-				}
 			}
 
 			// Commits and diff stats from the batched stats resolved above.
@@ -286,28 +283,4 @@ func BuildTreeJSON(ctx context.Context, eng engine.Engine, gh github.Client, req
 	})
 
 	return result
-}
-
-func visibleTreeParent(branch engine.Branch) *engine.Branch {
-	parent := branch.Parent()
-	for parent != nil && parent.IsWorktreeAnchor() {
-		parent = parent.Parent()
-	}
-	return parent
-}
-
-func visibleTreeChildren(graph *engine.StackGraph, branch engine.Branch) engine.Branches {
-	children := engine.NewBranchesBuilder(0)
-	var collect func(engine.Branch)
-	collect = func(parent engine.Branch) {
-		for _, child := range graph.ChildBranches(parent) {
-			if child.IsWorktreeAnchor() {
-				collect(child)
-				continue
-			}
-			children.Add(child)
-		}
-	}
-	collect(branch)
-	return children.Build()
 }

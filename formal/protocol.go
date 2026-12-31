@@ -68,3 +68,14 @@ func (c checker) metadata() error {
 		{"keepCache", "FreshRetry", race + " -> Retry -> " + reads + "Stage -> Commit", prefix + "00/shared/after"},
 	}, cases...)
 }
+
+func (c checker) worktree() error {
+	const liveBases = "LiveBases"
+	const original = "TestWorktreeRetention/original"
+	return c.protocol("Worktree", "./internal/integration", []mutation{
+		{"dropBase", liveBases, "Drop", "TestWorktreeBaseRemoval"},
+		{"partialRename", liveBases, "Rename", "TestWorktreeRetention/renamed"},
+		{"ignoreHold", "HoldDirty", "Land -> RestackAll", original},
+		{"firstReady", liveBases, "Land -> RestackAll -> Clean", original},
+	}, "TestDependentWorktreeHoldsActiveSession")
+}

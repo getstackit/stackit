@@ -24,8 +24,10 @@ import (
 	"github.com/getstackit/stackit/internal/engine"
 	sterrors "github.com/getstackit/stackit/internal/errors"
 	"github.com/getstackit/stackit/internal/term"
+	"github.com/getstackit/stackit/internal/timeutil"
 	"github.com/getstackit/stackit/internal/tui"
 	"github.com/getstackit/stackit/internal/tui/style"
+	"github.com/getstackit/stackit/internal/worktree/session"
 )
 
 const (
@@ -78,6 +80,7 @@ directory. Create a worktree with 'stackit worktree create' from trunk.`,
 
 	cmd.AddCommand(newCreateCmd())
 	cmd.AddCommand(newListCmd())
+	cmd.AddCommand(newConflictsCmd())
 	cmd.AddCommand(newRemoveCmd())
 	cmd.AddCommand(newOpenCmd())
 	cmd.AddCommand(newPruneCmd())
@@ -93,6 +96,7 @@ directory. Create a worktree with 'stackit worktree create' from trunk.`,
 func newRunCmd() *cobra.Command {
 	var (
 		name  string
+		from  string
 		scope string
 	)
 
@@ -101,7 +105,10 @@ func newRunCmd() *cobra.Command {
 		Short: "Create a new worktree and run a command inside it",
 		Long: `Create a new stackit-managed worktree with a generated name and run a command inside it.
 
-The worktree starts on a hidden anchor branch at trunk. When the command creates
+View the foreground command and its exit status with worktree list.
+Stackit protects the checkout from cleanup while the session runs.
+
+The hidden anchor starts at trunk or the branch selected with --from. When the command creates
 the first real branch with 'stackit create', that branch becomes rooted under
 the worktree anchor.
 
@@ -112,6 +119,9 @@ Examples:
 		SilenceUsage: true,
 		Args:         cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if args[0] == "" {
+				return errors.New("worktree run requires a command")
+			}
 			worktreeName := name
 			if worktreeName == "" {
 				worktreeName = generatedRunWorktreeName(args[0], time.Now())
@@ -123,9 +133,11 @@ Examples:
 					return err
 				}
 				result, err := worktree.CreateAction(ctx.Context, DepsFrom(ctx), worktree.CreateOptions{
-					Name:   worktreeName,
-					Scope:  scope,
-					Config: cfg,
+					From:        from,
+					Name:        worktreeName,
+					SessionTool: args[0],
+					Scope:       scope,
+					Config:      cfg,
 				})
 				if err != nil {
 					return err
@@ -139,7 +151,17 @@ Examples:
 				runCmd.Stdout = cmd.OutOrStdout()
 				runCmd.Stderr = cmd.ErrOrStderr()
 
-				if err := runCmd.Run(); err != nil {
+				err = runCmd.Start()
+				if err == nil {
+					if recordErr := result.Session.Started(runCmd.Process); recordErr != nil {
+						ctx.Output.Warn("Could not record worktree session process: %v", recordErr)
+					}
+					err = runCmd.Wait()
+				}
+				if recordErr := result.Session.Finish(runCmd.ProcessState); recordErr != nil {
+					ctx.Output.Warn("Could not record worktree session exit: %v", recordErr)
+				}
+				if err != nil {
 					if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 						cmd.SilenceErrors = true
 						return common.NewExitCodeError(exitErr.ExitCode(), err)
@@ -152,6 +174,7 @@ Examples:
 	}
 
 	cmd.Flags().StringVar(&name, "name", "", "Use an explicit worktree name instead of generating one")
+	cmd.Flags().StringVar(&from, "from", "", "Start from the committed tip of a tracked branch")
 	cmd.Flags().StringVarP(&scope, "scope", "s", "", "Scope to apply to all branches in this worktree")
 
 	return cmd
@@ -197,6 +220,7 @@ func generatedRunWorktreeName(command string, now time.Time) string {
 // newCreateCmd creates the worktree create command
 func newCreateCmd() *cobra.Command {
 	var (
+		from   string
 		scope  string
 		noOpen bool
 	)
@@ -206,7 +230,7 @@ func newCreateCmd() *cobra.Command {
 		Short: "Create a new worktree",
 		Long: `Create a new stackit-managed worktree.
 
-Creates a worktree with an anchor branch that tracks trunk. The anchor branch
+Creates a worktree with an anchor that tracks trunk or the branch selected with --from. The anchor branch
 serves as the base for stacked branches created within the worktree.
 
 The worktree will be created in a sibling directory to your repository.
@@ -222,6 +246,7 @@ Use --no-open to skip the automatic directory change.`,
 					return err
 				}
 				result, err := worktree.CreateAction(ctx.Context, DepsFrom(ctx), worktree.CreateOptions{
+					From:   from,
 					Name:   args[0],
 					Scope:  scope,
 					Config: cfg,
@@ -243,6 +268,7 @@ Use --no-open to skip the automatic directory change.`,
 		},
 	}
 
+	cmd.Flags().StringVar(&from, "from", "", "Start from the committed tip of a tracked branch")
 	cmd.Flags().StringVarP(&scope, "scope", "s", "", "Scope to apply to all branches in this worktree")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "Don't change to the worktree directory after creation")
 
@@ -251,23 +277,24 @@ Use --no-open to skip the automatic directory change.`,
 
 // newListCmd creates the worktree list command
 func newListCmd() *cobra.Command {
-	var jsonOutput bool
+	var jsonOutput, needsAttention, tree bool
 
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List all managed worktrees",
 		Long: `List all stackit-managed worktrees.
 
-Shows each worktree's name, root branch, stack size, registration health, and status.`,
+Shows each worktree's name, root branch, stack size, registration health,
+and the foreground session started by worktree run, when available.`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return common.Run(cmd, func(ctx *app.Context) error {
-				result, err := worktree.ListAction(ctx.Context, DepsFrom(ctx), worktree.ListOptions{})
+				result, err := worktree.ListAction(ctx.Context, DepsFrom(ctx), worktree.ListOptions{NeedsAttention: needsAttention})
 				if err != nil {
 					return err
 				}
 
-				if len(result.Worktrees) == 0 {
+				if len(result.Worktrees) == 0 && !jsonOutput && !needsAttention {
 					ctx.Output.Info("No managed worktrees found.")
 					ctx.Output.Tip("Create one with: stackit worktree create <name>")
 					return nil
@@ -283,9 +310,17 @@ Shows each worktree's name, root branch, stack size, registration health, and st
 					return nil
 				}
 
+				if needsAttention && len(result.Worktrees) == 0 {
+					ctx.Output.Info("No worktrees need attention.")
+				}
 				needsRepair := false
+				if tree {
+					renderDependencyTree(ctx, result)
+				}
 				for _, wt := range result.Worktrees {
-					renderWorktreeEntry(ctx, wt, result.CurrentAnchor)
+					if !tree {
+						renderWorktreeEntry(ctx, wt, result.CurrentAnchor, "")
+					}
 					needsRepair = needsRepair || wt.Lifecycle.NeedsRepair()
 				}
 				for _, warning := range result.OwnershipWarnings {
@@ -301,12 +336,48 @@ Shows each worktree's name, root branch, stack size, registration health, and st
 	}
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output in JSON format")
+	cmd.Flags().BoolVar(&tree, "tree", false, "Group worktrees by upstream dependency")
+	cmd.Flags().BoolVar(&needsAttention, "needs-attention", false, "Show sessions needing review and worktrees with changed upstreams")
 
 	return cmd
 }
 
+func sessionSummary(r *session.Record) string {
+	tool := strings.Map(func(c rune) rune {
+		if unicode.IsControl(c) {
+			return '?'
+		}
+		return c
+	}, r.Tool)
+	if tool == "" {
+		return style.ColorYellow("session unknown")
+	}
+	status := string(r.State)
+	switch r.State {
+	case session.Exited:
+		status = fmt.Sprintf("exited %d", *r.ExitCode)
+	case session.Failed:
+		status = "failed to start"
+	}
+	summary := tool + " " + status
+	if r.EndedAt != nil {
+		summary += " (" + timeutil.FormatTimeAgo(*r.EndedAt) + ")"
+	} else if !r.StartedAt.IsZero() {
+		summary += " (started " + timeutil.FormatTimeAgo(r.StartedAt) + ")"
+	}
+	switch r.State {
+	case session.Starting, session.Running:
+		return style.ColorCyan(summary)
+	case session.Exited:
+		if *r.ExitCode == 0 {
+			return style.ColorDim(summary)
+		}
+	}
+	return style.ColorYellow(summary)
+}
+
 // renderWorktreeEntry renders a single worktree entry
-func renderWorktreeEntry(ctx *app.Context, wt worktree.Entry, currentAnchor string) {
+func renderWorktreeEntry(ctx *app.Context, wt worktree.Entry, currentAnchor, prefix string) {
 	// Indicator for current worktree
 	indicator := "  "
 	isCurrent := currentAnchor != "" && wt.AnchorBranch == currentAnchor
@@ -325,6 +396,8 @@ func renderWorktreeEntry(ctx *app.Context, wt worktree.Entry, currentAnchor stri
 	stackInfo := style.ColorDim("empty")
 	if wt.StackSize > 0 {
 		stackInfo = fmt.Sprintf("%d %s", wt.StackSize, actions.Pluralize("branch", wt.StackSize))
+	} else if wt.Session != nil {
+		stackInfo = style.ColorDim("no branches")
 	}
 
 	rootInfo := ""
@@ -340,7 +413,7 @@ func renderWorktreeEntry(ctx *app.Context, wt worktree.Entry, currentAnchor stri
 
 	// Status indicator
 	statusParts := make([]string, 0, 4)
-	if rootInfo != "" {
+	if prefix == "" && rootInfo != "" {
 		statusParts = append(statusParts, rootInfo)
 	}
 	if !wt.Lifecycle.Exists() {
@@ -352,17 +425,38 @@ func renderWorktreeEntry(ctx *app.Context, wt worktree.Entry, currentAnchor stri
 	switch {
 	case wt.Lifecycle.NeedsRepair():
 		statusParts = append(statusParts, style.ColorYellow("repair"))
+	case prefix != "" || (wt.Session != nil && (wt.Lifecycle.IsDirty() || wt.Session.State == session.Interrupted)):
+		// Keep the focus on reviewing the checkout before offering deletion.
 	case wt.Lifecycle.CanRemove():
 		statusParts = append(statusParts, style.ColorGreen("remove"))
 	case wt.Lifecycle.CanDetach():
 		statusParts = append(statusParts, style.ColorGreen("detach"))
 	}
-	if wt.Lifecycle.Registration != worktree.RegistrationStateOK || wt.StatusMessage != "" {
+	if wt.Lifecycle.NeedsRepair() || (prefix == "" && wt.Session == nil && wt.StatusMessage != "") {
 		statusParts = append(statusParts, style.ColorDim(wt.StatusMessage))
 	}
 
 	// Build the output line
-	line := fmt.Sprintf("%s%s  %s", indicator, coloredName, stackInfo)
+	line := prefix + indicator + coloredName
+	if wt.Session != nil {
+		line += "  " + sessionSummary(wt.Session)
+	}
+	if d := wt.Dependency; d != nil {
+		line += "  from " + d.Branch
+		if d.NeedsRestack {
+			status := d.Status
+			if d.Ahead > 0 {
+				status += fmt.Sprintf(" by %d %s", d.Ahead, actions.Pluralize("commit", d.Ahead))
+			}
+			if status != "missing" && status != "unknown" {
+				status += ", run stackit restack in " + name.String()
+			}
+			line += "  " + style.ColorYellow(status)
+		}
+	}
+	if prefix == "" {
+		line += "  " + stackInfo
+	}
 	if branchInfo != "" {
 		line += fmt.Sprintf("  on %s", branchInfo)
 	}
@@ -418,7 +512,8 @@ func newPruneCmd() *cobra.Command {
 		Long: `Remove all worktrees that have no stacked branches.
 
 Empty worktrees are those with only the anchor branch and no work in progress.
-Worktrees with uncommitted changes are skipped.
+Worktrees with uncommitted changes or active, interrupted, or unverifiable
+sessions are skipped.
 
 Each directory is deleted with everything in it, including files Git ignores.
 Ignored files do not count as uncommitted, so a worktree holding only a

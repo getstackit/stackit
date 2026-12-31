@@ -11,13 +11,24 @@ import (
 type BranchState struct {
 	pr                   *PrInfo
 	stackID              string
-	Parent               string         // Parent branch name
+	Parent               string // Parent branch name
+	WorktreeBase         string
 	ParentBranchRevision string         // Stored parent SHA from metadata; "" if none recorded
 	Scope                Scope          // Explicit scope (may be empty)
 	LockReason           git.LockReason // Lock reason (empty if not locked)
 	Frozen               bool           // Whether branch is frozen (local-only state)
 	BranchType           git.BranchType // Branch type (worktree-anchor, utility, etc.)
 	LocalModified        bool           // Has local metadata changes not yet pushed
+}
+
+func (e *engineImpl) restackParent(s *BranchState) string {
+	if s.BranchType == git.BranchTypeWorktreeAnchor && s.WorktreeBase != "" {
+		return s.WorktreeBase
+	}
+	if parent := e.readState(s.Parent); parent != nil && parent.BranchType == git.BranchTypeWorktreeAnchor && parent.WorktreeBase != "" {
+		return parent.WorktreeBase
+	}
+	return s.Parent
 }
 
 // HasScope returns true if this branch has an explicit scope set.
@@ -228,6 +239,7 @@ func (state *BranchState) applyMetadata(meta *git.Meta) {
 	state.ParentBranchRevision = getStringValue(meta.GetParentBranchRevision())
 	state.LockReason = meta.GetLockReason()
 	state.BranchType = meta.GetBranchType()
+	state.WorktreeBase = meta.GetWorktreeBase()
 	state.stackID = getStringValue(meta.GetStackID())
 	state.pr = NewPrInfoFromMeta(meta)
 }

@@ -35,6 +35,9 @@ func (e *engineImpl) collectRestackData(ctx context.Context, branchNames []strin
 		current := name
 		for {
 			state := e.readState(current)
+			if state != nil && state.WorktreeBase != "" {
+				allInvolvedBranches[state.WorktreeBase] = true
+			}
 			if state == nil || state.Parent == e.trunk || allInvolvedBranches[state.Parent] {
 				break
 			}

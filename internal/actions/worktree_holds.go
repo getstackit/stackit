@@ -9,6 +9,7 @@ import (
 
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/internal/worktree/session"
 )
 
 const (
@@ -92,6 +93,7 @@ func CollectRestackWorktreeHolds(ctx context.Context, eng engine.Engine, topolog
 
 // ManagedWorktreeSource is the engine surface ManagedWorktreeHolds needs.
 type ManagedWorktreeSource interface {
+	RepoRoot() string
 	ManagedWorktreeInspector
 	ListManagedWorktrees(ctx context.Context) ([]engine.WorktreeInfo, error)
 }
@@ -106,7 +108,11 @@ func ManagedWorktreeHolds(ctx context.Context, eng ManagedWorktreeSource) ([]Res
 	}
 	var holds []RestackWorktreeHold
 	for _, wt := range managed {
-		if reason := ManagedWorktreeHoldReason(ctx, eng, wt.Path); reason != "" {
+		reason := ManagedWorktreeHoldReason(ctx, eng, wt.Path)
+		if reason == "" && !git.IsMainWorktree(wt.Path, eng.RepoRoot()) {
+			reason = session.Read(wt.Path).RemovalBlocker()
+		}
+		if reason != "" {
 			holds = append(holds, RestackWorktreeHold{
 				Scope:        RestackWorktreeHoldStack,
 				Branch:       wt.AnchorBranch,

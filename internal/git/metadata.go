@@ -43,6 +43,7 @@ type Meta struct {
 	lockReason           LockReason
 
 	// Fields for remote sync
+	worktreeBase   string
 	branchType     BranchType
 	lastModifiedBy *ModifiedBy
 	lastModifiedAt *time.Time

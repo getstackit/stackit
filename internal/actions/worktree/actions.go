@@ -16,6 +16,7 @@ import (
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
 	worktreeutil "github.com/getstackit/stackit/internal/worktree"
+	"github.com/getstackit/stackit/internal/worktree/session"
 )
 
 // Deps are the collaborators the worktree lifecycle actions need. Adapters
@@ -315,8 +316,10 @@ func OpenAction(ctx context.Context, deps Deps, opts OpenOptions) (WorktreePath,
 
 // CreateOptions contains options for the create action
 type CreateOptions struct {
-	Name  string // User-provided name for the worktree
-	Scope string // Optional scope to set on the anchor branch
+	From        string
+	SessionTool string // Executable for worktree run, empty for ordinary creation
+	Name        string // User-provided name for the worktree
+	Scope       string // Optional scope to set on the anchor branch
 	// Config is the main repository's resolved configuration. Worktrees are
 	// always created from the main repository, so when the command runs inside
 	// a managed worktree the caller resolves the main repository's config.
@@ -348,9 +351,10 @@ func resolveRepoConfig(cfg RepoConfig, loaded config.Configurer) (RepoConfig, er
 
 // WorktreeResult describes a created or attached managed worktree.
 type WorktreeResult struct {
-	Name         string       // The name of the worktree
-	AnchorBranch string       // The name of the anchor branch
-	Path         WorktreePath // The path to the worktree
+	Session      *session.Writer // Only set for worktree run
+	Name         string          // The name of the worktree
+	AnchorBranch string          // The name of the anchor branch
+	Path         WorktreePath    // The path to the worktree
 }
 
 // CreateAction creates a new worktree with an anchor branch
@@ -399,11 +403,21 @@ func CreateAction(ctx context.Context, deps Deps, opts CreateOptions) (*Worktree
 		out.Warn("Local %s is behind remote. Consider running 'st sync' first.", trunk.Name())
 	}
 
-	// Inform user if not on trunk (worktree is always created from trunk)
+	// Report the source when creating from another checkout.
 	currentBranch := eng.CurrentBranch(ctx)
-	if currentBranch == nil {
+	switch {
+	case opts.From != "":
+		base := eng.GetBranch(opts.From)
+		if !eng.BranchNames().Contains(opts.From) || !base.IsTracked() || base.IsWorktreeAnchor() || base.IsTrunk() {
+			return nil, fmt.Errorf("--from requires a tracked, non-anchor branch, got %q", opts.From)
+		}
+		if _, err := eng.OwningWorktree(ctx, base); err != nil {
+			return nil, err
+		}
+		out.Info("Creating worktree from %s", opts.From)
+	case currentBranch == nil:
 		out.Info("Creating worktree from %s (currently in detached HEAD state)", trunk.Name())
-	} else if currentBranch.Name() != trunk.Name() {
+	case currentBranch.Name() != trunk.Name():
 		out.Info("Creating worktree from %s (current branch: %s)", trunk.Name(), currentBranch.Name())
 	}
 
@@ -411,6 +425,8 @@ func CreateAction(ctx context.Context, deps Deps, opts CreateOptions) (*Worktree
 		Name:         opts.Name,
 		Scope:        opts.Scope,
 		AnchorParent: trunk.Name(),
+		From:         opts.From,
+		SessionTool:  opts.SessionTool,
 		Config:       cfg,
 	})
 	if err != nil {
@@ -424,6 +440,8 @@ func CreateAction(ctx context.Context, deps Deps, opts CreateOptions) (*Worktree
 }
 
 type anchoredWorktreeOptions struct {
+	From           string
+	SessionTool    string
 	Name           string
 	Scope          string
 	AnchorParent   string
@@ -484,13 +502,17 @@ func resolveWorktreeTarget(ctx context.Context, deps Deps, eng engine.Engine, cf
 // createWorktreeAnchor creates and configures the hidden branch that owns a
 // managed worktree. Call the returned cleanup function if a later lifecycle
 // step fails.
-func createWorktreeAnchor(ctx context.Context, eng engine.Engine, out output.Output, anchorName, parentName, scope string) (engine.Branch, func(), error) {
+func createWorktreeAnchor(ctx context.Context, eng engine.Engine, out output.Output, anchorName, parentName, scope, from string) (engine.Branch, func(), error) {
 	if eng.BranchNames().Contains(anchorName) {
 		return engine.Branch{}, nil, fmt.Errorf("branch %s already exists", anchorName)
 	}
 
 	parentBranch := eng.GetBranch(parentName)
-	parentSHA, err := parentBranch.Revision(ctx)
+	source := parentBranch
+	if from != "" {
+		source = eng.GetBranch(from)
+	}
+	parentSHA, err := source.Revision(ctx)
 	if err != nil {
 		return engine.Branch{}, nil, fmt.Errorf("failed to get anchor parent revision: %w", err)
 	}
@@ -509,6 +531,12 @@ func createWorktreeAnchor(ctx context.Context, eng engine.Engine, out output.Out
 	if err := eng.SetBranchType(ctx, anchorBranch, git.BranchTypeWorktreeAnchor); err != nil {
 		cleanup()
 		return engine.Branch{}, nil, fmt.Errorf("failed to set anchor branch type: %w", err)
+	}
+	if from != "" {
+		if err := eng.SetWorktreeBase(ctx, anchorName, from); err != nil {
+			cleanup()
+			return engine.Branch{}, nil, err
+		}
 	}
 	if scope != "" {
 		if err := eng.SetScope(ctx, anchorBranch, engine.NewScope(scope)); err != nil {
@@ -584,7 +612,7 @@ func createAnchoredWorktree(ctx context.Context, deps Deps, eng engine.Engine, r
 	}
 	worktreePath := target.Path
 	anchorBranchName := target.AnchorName
-	anchorBranch, cleanupAnchor, err := createWorktreeAnchor(ctx, eng, deps.Out, anchorBranchName, opts.AnchorParent, opts.Scope)
+	anchorBranch, cleanupAnchor, err := createWorktreeAnchor(ctx, eng, deps.Out, anchorBranchName, opts.AnchorParent, opts.Scope, opts.From)
 	if err != nil {
 		return nil, err
 	}
@@ -640,6 +668,17 @@ func createAnchoredWorktree(ctx context.Context, deps Deps, eng engine.Engine, r
 		out.Warn("Did not warm-start %s: %s (selected by %s)", skip.Path, skip.Reason, WorktreeIncludeFile)
 	}
 
+	// Protect the empty checkout as soon as it becomes visible, including
+	// while post-create hooks run before the command starts.
+	var run *session.Writer
+	if opts.SessionTool != "" {
+		run, err = session.Begin(worktreePath, opts.SessionTool)
+		if err != nil {
+			cleanup()
+			return nil, fmt.Errorf("record worktree session: %w", err)
+		}
+	}
+
 	if err := eng.RegisterWorktree(ctx, engine.WorktreeRegistration{
 		AnchorBranch: anchorBranchName,
 		Path:         worktreePath,
@@ -651,6 +690,7 @@ func createAnchoredWorktree(ctx context.Context, deps Deps, eng engine.Engine, r
 	registered = true
 
 	return &WorktreeResult{
+		Session:      run,
 		Name:         opts.Name,
 		AnchorBranch: anchorBranchName,
 		Path:         worktreePath,

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/worktree/session"
 )
 
 // RemovalPolicy makes the destructive intent of worktree removal explicit.
@@ -86,6 +87,9 @@ func ignoredEntries(files []string) string {
 // CheckAutomaticRemoval protects local files Git silently discards even on
 // non-forced worktree removal. Explicit user-requested removals use Git's rules.
 func CheckAutomaticRemoval(ctx context.Context, eng WorktreeRemover, path engine.WorktreePath) error {
+	if reason := session.Read(path).CleanupBlocker(); reason != "" {
+		return fmt.Errorf("worktree %s: %s", path, reason)
+	}
 	ignored, err := eng.ListIgnoredFiles(ctx, path)
 	if err != nil {
 		return err

@@ -125,6 +125,13 @@ func PlanBranchDeletions(ctx context.Context, deps CleanBranchesDeps, opts Clean
 		return nil, err
 	}
 
+	// Keep the named source until its dependents restack past the landing.
+	for _, name := range topology.BranchNames() {
+		if b, ok := topology.Branch(name); ok && b.IsWorktreeAnchor() && b.WorktreeBase != "" {
+			delete(deleteStatuses, b.WorktreeBase)
+		}
+	}
+
 	// Phase 2: Build deletion plan
 	plan, branchesWithNewParents, _ := buildDeletionPlan(ctx, deps, topology, deleteStatuses)
 

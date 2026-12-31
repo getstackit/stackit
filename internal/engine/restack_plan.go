@@ -186,25 +186,26 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 	}
 
 	// Worktree anchors are handled before the landed check below. An anchor
-	// holds no commits of its own -- it marks where trunk was when the worktree
-	// was created -- so it is always an ancestor of trunk and the landed check
+	// holds no commits of its own. For a trunk-based worktree the landed check
 	// would always skip it. Skipping it means it never fast-forwards, and every
 	// consumer that measures a child against its recorded parent (restack
 	// ranges, tree commit counts and diffs) drifts further from reality with
 	// each trunk advance.
 	if branch.IsWorktreeAnchor() {
-		trunkRev, err := e.planRev(ctx, p.revisions, e.trunk)
+		base := p.metadata.Get(branchName).GetWorktreeBase()
+		target := e.anchorTarget(base, p.landed)
+		targetRev, err := e.planRev(ctx, p.revisions, target)
 		if err != nil {
-			return item, fmt.Errorf("resolve %s: %w", e.trunk, err)
+			return item, fmt.Errorf("resolve worktree base %s: %w", target, err)
 		}
 		anchorRev, err := e.planRev(ctx, p.revisions, branchName)
 		if err != nil {
 			return item, fmt.Errorf("resolve %s: %w", branchName, err)
 		}
-		if anchorRev == trunkRev {
+		if anchorRev == targetRev && (base == "" || target == base) {
 			return skippedRestack(branchName, RestackBranchResult{Result: RestackUnneeded}), nil
 		}
-		return anchorRestack(branchName, e.trunk, trunkRev), nil
+		return anchorRestack(branchName, target, targetRev), nil
 	}
 
 	// If this branch has already landed, do not rebase it during restack. This
@@ -260,18 +261,17 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 		oldParentRev = *rev
 	}
 
-	// A worktree anchor is never the branch's real rebase base: children of an
-	// anchor are rebased onto trunk's tip below. Measure the other end of the
-	// range against trunk too, or the two ends sit on different bases. The
-	// anchor's recorded revision goes stale as soon as trunk advances, and the
-	// is-ancestor check below cannot detect that: a stale anchor revision is an
-	// ancestor of trunk, so it stays an ancestor of a branch sitting on trunk.
-	// Trusting it keeps every trunk commit since the anchor was created inside
-	// the replay range.
+	// Ordinary anchors can lag trunk. Measure both ends against live trunk
+	// so we do not replay inherited commits when the marker is stale.
 	rebaseBase := parentName
 	if e.IsWorktreeAnchor(e.GetBranch(parentName)) {
-		rebaseBase = e.trunk
-		oldParentRev = ""
+		base := p.metadata.Get(parentName).GetWorktreeBase()
+		rebaseBase = e.anchorTarget(base, p.landed)
+		// The recorded boundary on a dependent root survives a rewrite
+		// or squash of its upstream. A fresh merge-base would replay it.
+		if base == "" {
+			oldParentRev = ""
+		}
 	}
 
 	if oldParentRev != "" {
@@ -296,18 +296,9 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 	}
 	item.OldUpstream = oldParentRev
 
-	parentRev, err := e.planRev(ctx, p.revisions, parentName)
+	parentRev, err := e.planRev(ctx, p.revisions, rebaseBase)
 	if err != nil {
-		return item, fmt.Errorf("resolve %s: %w", parentName, err)
-	}
-	if e.IsWorktreeAnchor(e.GetBranch(parentName)) {
-		trunkRev, err := e.planRev(ctx, p.revisions, e.trunk)
-		if err != nil {
-			return item, fmt.Errorf("resolve %s: %w", e.trunk, err)
-		}
-		if parentRev != trunkRev {
-			parentRev = trunkRev
-		}
+		return item, fmt.Errorf("resolve %s: %w", rebaseBase, err)
 	}
 	item.ParentRev = parentRev
 

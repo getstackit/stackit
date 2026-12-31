@@ -16,7 +16,11 @@ View all stackit-managed worktrees:
 stackit worktree list
 ```
 
-Shows each worktree's anchor branch, path, and status.
+Use `stackit worktree list --json` for paths and registration details.
+For checkouts created by `worktree run`, the list also shows the foreground
+tool, its status and the time it started or stopped. Use
+`stackit worktree list --needs-attention` to [review sessions](agents.md#review-each-result)
+that may need follow-up.
 
 ## Opening an Existing Worktree
 
@@ -47,8 +51,9 @@ This removes:
 - The worktree directory
 - The worktree registration in stackit
 
-The stack's branches remain intact. Use `--force` to remove even if there are errors.
-Use `--keep-branch` to preserve the anchor branch when removing the worktree.
+Removal requires an empty stack and deletes its hidden anchor. Use `--force`
+only to discard uncommitted changes. Both removal and detachment refuse
+active or unverifiable sessions even with `--force`.
 
 !!! warning "Ignored files are deleted with the directory"
     Deleting the worktree directory deletes everything in it, including files
@@ -96,8 +101,9 @@ stackit worktree prune
 
 Use `--dry-run` to preview what would be cleaned up without making changes.
 
-Prune skips worktrees that still hold stacked branches or have uncommitted
-changes. It does delete directories that are still on disk but empty of stack
+Prune and automatic sync cleanup leave active, interrupted or unverifiable
+sessions in place. Prune also skips worktrees that still hold stacked branches
+or have uncommitted changes. It does delete directories that are still on disk but empty of stack
 branches — and ignored files do not make a worktree count as dirty, so a
 worktree holding nothing but a warm-started `.env` is prunable and that file
 goes with it.

@@ -20,6 +20,12 @@ mise install
 brew install vhs ffmpeg
 ```
 
+## Formal verification
+
+`mise check` and Trib both run `mise run formal`. The first run installs a
+pinned Java runtime and caches the TLC jar. See [Checking Stackit with
+TLA+](docs/formal.md) for the models and how to run them individually.
+
 ## Terminal recordings
 
 Install Python 3.10+, [VHS 2](https://github.com/charmbracelet/vhs) and ffmpeg for
@@ -87,7 +93,8 @@ path and update the SHA in the description. Previous links remain valid.
 mise tasks
 
 # Run tasks
-mise run check         # Format, lint, test, and replay the VHS demos
+mise run check         # Format, lint, test, check TLA+ models and replay the VHS demos
+mise run formal        # Check TLA+ models and replay Git fixtures
 mise run build         # Build the binary
 mise run test          # Run all tests
 mise run test:fast     # Run fast unit tests

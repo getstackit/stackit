@@ -15,14 +15,7 @@ ignore: ["*.md", docs, .claude, .github]
 # has no answer, the check stays open: trib doesn't fall back to the workers.
 checks:
   formal:
-    # Run the binary directly so Trib gets exit 75 when tools are unavailable.
-    run: |
-      bash scripts/with-tools.sh go sh -ec '
-        dir="$(mktemp -d)"
-        cleanup() { rm -f "$dir/check"; rmdir "$dir"; }
-        trap cleanup EXIT
-        go build -o "$dir/check" ./formal
-        "$dir/check"'
+    run: bash scripts/with-tools.sh go mise run formal
     anywhere: true
     files: [formal, scripts/with-tools.sh, mise.toml, go.mod, go.sum, internal, testhelpers, api]
   format:

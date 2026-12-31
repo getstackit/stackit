@@ -200,14 +200,18 @@ run = "python3 doc/vhs/record.py"
 description = "Replay the CLI demos in disposable repositories and verify published assets"
 run = "python3 doc/vhs/record.py --check"
 
+[tasks.formal]
+description = "Check TLA+ models and replay Git fixtures (optionally name Restack, Reservation or Metadata)"
+run = "bash formal/check.sh"
+
 [tasks.check]
-depends = ["check:vhs"]
+depends = ["check:vhs", "formal"]
 description = "Run all checks with compact, actionable output"
 run = "scripts/check-quiet.sh all"
 
 [tasks."check:verbose"]
 description = "Run all checks with full output"
-depends = ["fmt:check", "lint:verbose", "test:verbose", "check:web:verbose", "check:vhs"]
+depends = ["fmt:check", "lint:verbose", "test:verbose", "check:web:verbose", "check:vhs", "formal"]
 
 [tasks."check:go"]
 description = "Run all Go checks with compact, actionable output"

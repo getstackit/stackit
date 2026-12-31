@@ -1,1 +1,1 @@
-[{"n":2237,"time":"2026-12-31T20:54:34.902Z","kind":"noted","changes":{"queue/main":[{"at":["joined"],"splice":{"from":1,"add":[{"base":"bb824055ac716d62bad589fe216a6d7d3f8a8b8f","blockedBy":"verify/worktree-cleanup","request":"dac3e353f4b5a1a0492a3de4548bcdd8f829f426","time":"0001-01-01T00:00:00Z"}]}}]}}]
+[{"n":2238,"time":"2026-12-31T20:54:35.827Z","kind":"noted","changes":{"live/fast":[{"at":["cleaning","check"],"to":"lint"},{"at":["cleaning","done"],"to":2},{"at":["updated"],"to":"2026-12-31T20:54:35.826557781Z"}]}}]

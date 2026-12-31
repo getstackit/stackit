@@ -14,7 +14,7 @@ import (
 	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/github"
 	"github.com/getstackit/stackit/internal/output"
-	"github.com/getstackit/stackit/internal/worktree/session"
+	worktreeutil "github.com/getstackit/stackit/internal/worktree"
 )
 
 // MergeMethodConfig reads and persists the repository's merge.method setting.
@@ -464,12 +464,9 @@ func removeWorktreeForBranch(ctx context.Context, branchName string, worktrees g
 		return fmt.Errorf("%w: %s", errBranchInMainWorktree, worktreePath)
 	}
 
-	if reason := session.Read(worktreePath).CleanupBlocker(); reason != "" {
-		return fmt.Errorf("keeping worktree %s: %s", worktreePath, reason)
-	}
 	out.Debug("Removing worktree at %s for branch %s", worktreePath, branchName)
 
-	if err := eng.RemoveWorktree(ctx, worktreePath); err != nil {
+	if err := worktreeutil.RemoveInactive(ctx, eng, worktreePath); err != nil {
 		return fmt.Errorf("failed to remove worktree at %s for branch %s: %w", worktreePath, branchName, err)
 	}
 

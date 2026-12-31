@@ -3,6 +3,8 @@ package merge
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -37,6 +39,7 @@ func TestRemoveWorktreeForBranch(t *testing.T) {
 
 	mainRepo := git.WorktreePath(t.TempDir())
 	linked := git.WorktreePath(t.TempDir())
+	require.NoError(t, os.WriteFile(filepath.Join(linked.String(), ".git"), []byte("gitdir: "+t.TempDir()), 0600))
 	worktrees := git.WorktreeList{
 		{Path: mainRepo, Branch: "landed"},
 		{Path: linked, Branch: "feature"},

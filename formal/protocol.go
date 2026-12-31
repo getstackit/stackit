@@ -79,3 +79,11 @@ func (c checker) worktree() error {
 		{"firstReady", liveBases, "Land -> RestackAll -> Clean", original},
 	}, "TestDependentWorktreeHoldsActiveSession")
 }
+
+func (c checker) checkout() error {
+	return c.protocol("Checkout", "./internal/integration", []mutation{
+		{"staleCheck", "KeepOwner", "Inspect -> Claim -> Recheck -> Remove", "TestClaimDuringCleanup"},
+		{"earlyUnlock", "KeepOwner", "Inspect -> Recheck -> Claim -> Remove", "TestRemovalHoldsClaimLock"},
+		{"doubleUnlock", "RetryCompletes", "Park -> Unpack -> Unlock -> Retry", "TestWorktreeRestoreRetry"},
+	})
+}

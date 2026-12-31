@@ -103,3 +103,60 @@ Stop the sessions and save any local files you need, including ignored files.
 Preview `stackit worktree prune --dry-run` before pruning empty worktrees.
 To keep an active stack while removing its directory, read
 [the detach and removal rules](management.md#detaching-a-worktree).
+
+## Hand off and resume work
+
+Use an optional task reference with a foreground command. Only supply notes and
+task references that are safe to store locally in Git's worktree directory.
+
+```bash
+stackit wt run --name api --task T-42 -- codex
+stackit wt list --abandoned
+stackit wt inspect api --conflicts --json
+stackit wt handoff api -F notes.txt
+stackit wt handoff api --json
+```
+
+Inspection reports commits on the managed branches, paths that differ from
+the session's initial revision, index and working tree changes, untracked
+files, local conflicts and interrupted Git operations. The commit list describes
+the current stack. It cannot establish who authored a change. Use
+`--conflicts` to include other checkouts. A handoff note survives until
+replaced or the checkout is removed.
+
+`--abandoned` selects failed or interrupted sessions with edits or stack
+branches. Use `--needs-attention` for a wider review, including uncertain
+owners. Claiming preserves the checkout and records the previous session ID.
+
+```bash
+stackit wt claim api --agent codex --pid "$worker_pid" --json
+stackit wt claim api --pid "$worker_pid" --renew "$session_id"
+stackit wt claim api --pid "$worker_pid" --release "$session_id"
+```
+
+An external worker may register an unowned checkout the same way. The default
+PID belongs to the calling process, which can be a short-lived shell. Pass
+the long-lived process explicitly when needed. Renewals timestamp activity.
+A missed renewal never releases ownership. A release records successful
+completion. A worker disappearing first is reported as interrupted.
+
+## Wait for a scope
+
+Launch workers from separate shells with `wt run --scope checkout`. Once
+they have registered, use the same scope to inspect them together.
+
+```bash
+stackit wt list --scope checkout
+stackit wt wait --scope checkout --timeout 30m --conflicts --json
+stackit wt conflicts --scope checkout
+```
+
+Wait snapshots the current session IDs, including completed runs still in
+that scope. Use a distinct scope for each batch if you want to exclude older
+runs. Later arrivals are excluded. No daemon runs and the command never
+starts, stops or retries a worker.
+
+Exit code 0 means the sessions completed cleanly. Code 1 means work needs
+attention, including nonzero exits and edits left behind. Code 2 means an
+unknown or replaced session, timeout, empty selection or error. Optional
+conflict analysis runs after completion and remains advisory.

@@ -206,7 +206,7 @@ description = "Replay the CLI demos in disposable repositories and verify publis
 run = "python3 doc/vhs/record.py --check"
 
 [tasks.formal]
-description = "Check TLA+ models and replay Git fixtures (optionally name Restack, Reservation, Metadata or Worktree)"
+description = "Check TLA+ models and replay Git fixtures (optionally name Restack, Reservation, Metadata, Worktree or Checkout)"
 run = "bash formal/check.sh"
 
 [tasks.check]

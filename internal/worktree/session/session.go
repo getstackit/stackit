@@ -33,6 +33,10 @@ const (
 // During setup the PID identifies the launcher. Once started, track the child
 // directly so that a surviving child remains visible if the launcher dies.
 type Record struct {
+	PreviousID     string     `json:"previous_id,omitempty"`
+	PreviousTool   string     `json:"previous_tool,omitempty"`
+	LastActivity   time.Time  `json:"last_activity,omitzero"`
+	External       bool       `json:"external,omitempty"`
 	StartRevision  string     `json:"start_revision,omitempty"`
 	StartBranch    string     `json:"start_branch,omitempty"`
 	Task           string     `json:"task,omitempty"`
@@ -104,6 +108,22 @@ func (w *Writer) Finish(result *os.ProcessState) error {
 }
 
 func (w *Writer) save() error {
+	return WithLock(filepath.Dir(w.path), func() error {
+		data, err := os.ReadFile(w.path)
+		if err == nil {
+			var current Record
+			if json.Unmarshal(data, &current) != nil || current.ID != w.record.ID {
+				return errors.New("worktree session has changed")
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return w.write()
+	})
+}
+
+func (w *Writer) write() error {
+	w.record.LastActivity = time.Now().UTC()
 	f, err := os.CreateTemp(filepath.Dir(w.path), "stackit-session-*")
 	if err != nil {
 		return err

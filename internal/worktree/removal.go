@@ -18,6 +18,7 @@ type RemovalPolicy uint8
 const (
 	RemovalRespectChanges RemovalPolicy = iota
 	RemovalDiscardChanges
+	RemovalCleanup   // Preserve interrupted sessions even if the worker exited during cleanup.
 	RemovalAutomatic // Sync must also protect ignored files.
 )
 
@@ -49,14 +50,34 @@ func RemovePath(ctx context.Context, eng WorktreeRemover, path engine.WorktreePa
 			return false, err
 		}
 	}
-	if policy.DiscardsChanges() {
-		if err := eng.ForceRemoveWorktree(ctx, path); err != nil {
-			return false, err
-		}
-	} else if err := eng.RemoveWorktree(ctx, path); err != nil {
-		return false, err
+	if policy == RemovalAutomatic || policy == RemovalCleanup {
+		err = RemoveInactive(ctx, eng, path)
+	} else {
+		err = session.WithCheckoutLock(path, func() error {
+			if reason := session.Read(path).RemovalBlocker(); reason != "" {
+				return fmt.Errorf("worktree %s: %s", path, reason)
+			}
+			if policy.DiscardsChanges() {
+				return eng.ForceRemoveWorktree(ctx, path)
+			}
+			return eng.RemoveWorktree(ctx, path)
+		})
 	}
-	return true, nil
+	return err == nil, err
+}
+
+// RemoveInactive rechecks the session after preflight and holds the same
+// lock as Claim through Git's removal, including for automatic cleanup
+// outside the worktree commands.
+func RemoveInactive(ctx context.Context, eng interface {
+	RemoveWorktree(context.Context, engine.WorktreePath) error
+}, path engine.WorktreePath) error {
+	return session.WithCheckoutLock(path, func() error {
+		if reason := session.Read(path).CleanupBlocker(); reason != "" {
+			return fmt.Errorf("worktree %s: %s", path, reason)
+		}
+		return eng.RemoveWorktree(ctx, path)
+	})
 }
 
 // ErrIgnoredFiles identifies a checkout Git would silently discard local files from.

@@ -16,6 +16,7 @@ import (
 
 // ListOptions contains options for the list action
 type ListOptions struct {
+	Abandoned      bool
 	NeedsAttention bool
 	Selector       WorktreeSelector
 }
@@ -186,6 +187,14 @@ func (e Entry) needsAttention() bool {
 	default:
 		return true
 	}
+}
+
+func (e Entry) Abandoned() bool {
+	if e.Session == nil || !e.Lifecycle.Exists() {
+		return false
+	}
+	unfinished := e.Lifecycle.IsDirty() || e.StackSize > 0
+	return unfinished && (e.Session.State == session.Interrupted || e.Session.State == session.Failed || (e.Session.State == session.Exited && e.Session.ExitCode != nil && *e.Session.ExitCode != 0))
 }
 
 func (e Entry) displayName() string {
@@ -397,6 +406,9 @@ func listEntries(ctx context.Context, deps Deps, opts ListOptions) (*ListResult,
 			continue
 		}
 		entry.Dependency = inspectDependency(ctx, deps.Engine, graph.Snapshot(), wt.AnchorBranch, owners)
+		if opts.Abandoned && !entry.Abandoned() {
+			continue
+		}
 		if opts.NeedsAttention && !entry.needsAttention() {
 			continue
 		}

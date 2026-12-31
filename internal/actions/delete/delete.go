@@ -12,6 +12,7 @@ import (
 	"github.com/getstackit/stackit/internal/actions/validation"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/output"
+	worktreeutil "github.com/getstackit/stackit/internal/worktree"
 	"github.com/getstackit/stackit/internal/worktree/session"
 	"github.com/getstackit/stackit/internal/xslices"
 )
@@ -380,8 +381,9 @@ func cleanupWorktreesForDeletedStacks(ctx context.Context, eng Engine, out outpu
 
 		// Remove worktree directory if it exists
 		if _, statErr := os.Stat(wt.Path.String()); statErr == nil {
-			if removeErr := eng.RemoveWorktree(ctx, wt.Path); removeErr != nil {
-				out.Debug("Failed to remove worktree at %s: %v", wt.Path, removeErr)
+			if removeErr := worktreeutil.RemoveInactive(ctx, eng, wt.Path); removeErr != nil {
+				out.Warn("Keeping worktree %s: %v", wt.Path, removeErr)
+				continue
 			}
 		}
 

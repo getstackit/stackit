@@ -33,11 +33,12 @@ const (
 // from being safely restacked. It is read-only diagnostic data; callers must
 // never move refs or reset worktrees in response to it.
 type RestackWorktreeHold struct {
-	Scope        RestackWorktreeHoldScope
-	Branch       string
-	StackRoot    string
-	WorktreePath engine.WorktreePath
-	Reason       string
+	Scope           RestackWorktreeHoldScope
+	Branch          string
+	StackRoot       string
+	WorktreePath    engine.WorktreePath
+	Reason          string
+	RestoreWorktree string
 }
 
 // RestackWorktreeHoldReport contains the holds that affect a restack and
@@ -71,13 +72,11 @@ func CollectRestackWorktreeHolds(ctx context.Context, eng engine.Engine, topolog
 	trunk := topology.TrunkName()
 	if worktrees, err := eng.ListWorktrees(ctx); err == nil {
 		for _, wt := range worktrees {
-			if wt.Branch == "" || report.blocksStack(wt.Branch) || wt.Branch == trunk {
+			if wt.Branch == "" || report.blocksStack(wt.Branch) || report.blocksStack(topology.StackRoot(wt.Branch)) || wt.Branch == trunk {
 				continue
 			}
 			if wt.Prunable {
-				if !report.blocksStack(topology.StackRoot(wt.Branch)) {
-					addBranchHold(wt.Branch, wt.Path, git.PrunableWorktreeReason)
-				}
+				addBranchHold(wt.Branch, wt.Path, git.PrunableWorktreeReason)
 				continue
 			}
 			if reason := branchWorktreeHoldReason(ctx, eng, wt.Branch, wt.Path); reason != "" {
@@ -108,17 +107,26 @@ func ManagedWorktreeHolds(ctx context.Context, eng ManagedWorktreeSource) ([]Res
 	}
 	var holds []RestackWorktreeHold
 	for _, wt := range managed {
-		reason := ManagedWorktreeHoldReason(ctx, eng, wt.Path)
-		if reason == "" && !git.IsMainWorktree(wt.Path, eng.RepoRoot()) {
-			reason = session.Read(wt.Path).RemovalBlocker()
+		// An archive deliberately removes tracked files. Git sees deletions,
+		// but committing them would prevent restoration.
+		var reason, restore string
+		record := session.Read(wt.Path)
+		if record != nil && record.State == session.Archived {
+			reason, restore = "is archived, restore it first", wt.DisplayName()
+		} else {
+			reason = ManagedWorktreeHoldReason(ctx, eng, wt.Path)
+			if reason == "" && !git.IsMainWorktree(wt.Path, eng.RepoRoot()) {
+				reason = record.RemovalBlocker()
+			}
 		}
 		if reason != "" {
 			holds = append(holds, RestackWorktreeHold{
-				Scope:        RestackWorktreeHoldStack,
-				Branch:       wt.AnchorBranch,
-				StackRoot:    wt.AnchorBranch,
-				WorktreePath: wt.Path,
-				Reason:       reason,
+				Scope:           RestackWorktreeHoldStack,
+				Branch:          wt.AnchorBranch,
+				StackRoot:       wt.AnchorBranch,
+				WorktreePath:    wt.Path,
+				Reason:          reason,
+				RestoreWorktree: restore,
 			})
 		}
 	}
@@ -145,7 +153,7 @@ func (r RestackWorktreeHoldReport) Filter(topology *engine.StackSnapshot, branch
 	kept := branches.Filter(func(branch engine.Branch) bool {
 		hold, ok := r.holdFor(branch.Name(), topology.StackRoot(branch.Name()))
 		if ok {
-			held = append(held, RestackHeldInfo{Branch: branch.Name(), Reason: hold.HeldBy()})
+			held = append(held, hold.Info(branch.Name()))
 		}
 		return !ok
 	})
@@ -196,6 +204,11 @@ func (h RestackWorktreeHold) Warning() string {
 	default:
 		return fmt.Sprintf("Holding %s because worktree %s %s", h.Branch, h.WorktreePath, h.Reason)
 	}
+}
+
+// Info carries the recovery action into the final restack or sync summary.
+func (h RestackWorktreeHold) Info(branch string) RestackHeldInfo {
+	return RestackHeldInfo{Branch: branch, Reason: h.HeldBy(), RestoreWorktree: h.RestoreWorktree}
 }
 
 // HeldBy renders the hold as the per-branch reason carried in restack results

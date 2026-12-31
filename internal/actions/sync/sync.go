@@ -24,7 +24,7 @@ type DryRunResult struct {
 	WouldClean         []string `json:"would_clean,omitempty"`          // Branches that would be deleted
 	WouldRestack       []string `json:"would_restack,omitempty"`        // Branches that would be restacked
 	WouldRestackStacks []string `json:"would_restack_stacks,omitempty"` // Deduped independent stack roots covering the current dry-run's would_restack set; recompute after sync before passing to `restack --stacks <roots>` because cleanup/reparenting can change roots
-	SkippedStacks      []string `json:"skipped_stacks,omitempty"`       // Stacks skipped due to dirty worktrees
+	SkippedStacks      []string `json:"skipped_stacks,omitempty"`       // Stacks skipped due to worktree holds
 	TrunkStateUnknown  bool     `json:"trunk_state_unknown,omitempty"`  // Trunk's relationship to its remote could not be resolved (objects not fetched); an absent would_pull does NOT mean trunk is current
 }
 
@@ -77,7 +77,7 @@ func Action(ctx context.Context, deps Deps, opts Options, handler Handler) (err 
 		}
 		dirtyAnchors[hold.StackRoot] = true
 		summary.SkippedStacks = append(summary.SkippedStacks, hold.StackRoot)
-		summary.WorktreeHolds = append(summary.WorktreeHolds, actions.RestackHeldInfo{Branch: hold.StackRoot, Reason: hold.HeldBy()})
+		summary.WorktreeHolds = append(summary.WorktreeHolds, hold.Info(hold.StackRoot))
 		out.Warn("%s", hold.Warning())
 	}
 
@@ -365,7 +365,7 @@ type Summary struct {
 	BranchesBlocked   int      // Number of branches left untouched because their stack conflicted
 	UpToDate          bool     // Everything was already current
 	WorktreesCleaned  int      // Number of orphaned worktrees cleaned up
-	SkippedStacks     []string // Stacks skipped due to dirty worktrees
+	SkippedStacks     []string // Stacks skipped due to worktree holds
 	HeldBranches      []string // Branches (trunk included) a worktree held back
 
 	WorktreeHolds []actions.RestackHeldInfo // Reasons retained for recovery after progress closes.

@@ -171,9 +171,9 @@ func renderSyncDryRunText(out output.Output, plan sync.DryRunPlan) {
 
 	if len(plan.SkippedStacks) > 0 {
 		out.Newline()
-		out.Info("Skipped (worktree has uncommitted changes):")
-		for _, name := range plan.SkippedStacks {
-			out.Info("  %s", style.ColorBranchName(name))
+		out.Info("Skipped stacks:")
+		for _, hold := range plan.SkippedStacks {
+			out.Info("  %s %s", style.ColorBranchName(hold.StackRoot), style.ColorDim("("+hold.Reason+")"))
 		}
 		printed = true
 	}

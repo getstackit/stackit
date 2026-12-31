@@ -195,6 +195,8 @@ func WorktreeHints(holds []actions.RestackHeldInfo, retry, indent string) string
 		reason, _, _ := strings.Cut(hold.Reason, " (holds the stack rooted at ")
 		action := "Inspect the worktree and resolve the hold"
 		switch {
+		case hold.RestoreWorktree != "":
+			action = "Run " + style.ColorCyan("st worktree restore -- "+branchArgument(hold.RestoreWorktree))
 		case hold.IgnoredFiles:
 			action = "Move ignored files out of the worktree"
 			if hold.DetachWorktree != "" {

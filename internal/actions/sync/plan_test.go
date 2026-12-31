@@ -20,7 +20,7 @@ func TestDryRunPlanResult(t *testing.T) {
 		Clean:         []DryRunCleanItem{{Branch: "feat-old", Reason: "merged into main"}},
 		Restack:       []DryRunRestackItem{{Branch: "feat-api", Parent: "main"}},
 		RestackStacks: []string{"feat-api"},
-		SkippedStacks: []string{"feat-wip"},
+		SkippedStacks: []actions.RestackWorktreeHold{{StackRoot: "feat-wip", Reason: "uncommitted changes"}},
 	}
 	result := plan.Result()
 	require.Equal(t, "main", result.WouldPull)

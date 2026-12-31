@@ -871,7 +871,7 @@ func formatSyncSummaryParts(summary syncAction.Summary) []string {
 		parts = append(parts, fmt.Sprintf("blocked %d", summary.BranchesBlocked))
 	}
 	if len(summary.SkippedStacks) > 0 {
-		parts = append(parts, fmt.Sprintf("skipped %d %s (dirty worktree)", len(summary.SkippedStacks), actions.Pluralize("stack", len(summary.SkippedStacks))))
+		parts = append(parts, fmt.Sprintf("skipped %d %s (worktree hold)", len(summary.SkippedStacks), actions.Pluralize("stack", len(summary.SkippedStacks))))
 	}
 
 	return parts

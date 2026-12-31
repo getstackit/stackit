@@ -1,1 +1,1 @@
-[{"n":2301,"time":"2026-12-31T20:57:00.981Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2026-12-31T20:57:00.953649823Z"}]}}]
+[{"n":2302,"time":"2026-12-31T20:57:05.419Z","kind":"check-passed","branch":"verify/worktree-undo","commit":"7111af2e6e8a39a4e701e6949b67a58f3fca7147","title":"fix: preserve sibling worktree changes during undo and abort","stage":"fast","check":"test-integration","worker":"github","seconds":76,"try":1,"among":2,"landing":"dac3e353f4b5a1a0492a3de4548bcdd8f829f426","run":"3dbfc96a2d00"}]

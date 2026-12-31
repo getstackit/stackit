@@ -1,12 +1,13 @@
 # Checking Stackit with TLA+
 
-Run the full check from the repository root or name one model for a focused run.
+Both `mise check` and Trib's required `formal` check run the full suite.
+To run it separately or focus on one model, use the same mise task.
 
 ```sh
-go run ./formal
-go run ./formal Restack
-go run ./formal Reservation
-go run ./formal Metadata
+mise run formal
+mise run formal Restack
+mise run formal Reservation
+mise run formal Metadata
 ```
 
 You need Git, Go and mise. The first run installs a pinned Java runtime

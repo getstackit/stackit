@@ -205,7 +205,8 @@ jq '.dependencies' package.json       # Parse JSON
 **All changes must pass tests and lint before committing:**
 
 ```bash
-mise run check         # Formatting, lint, all Go tests, and web checks
+mise run check         # Formatting, lint, Go and web tests, formal verification and VHS demos
+mise run formal        # Check TLA+ models and replay Git fixtures
 mise run check:go      # Formatting, lint, and all Go tests
 mise run test:fast     # Run fast unit tests (~30s)
 mise run test:integration  # Run integration tests (~90s)

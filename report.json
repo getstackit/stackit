@@ -1,1 +1,1 @@
-[{"n":4989,"time":"2027-01-01T18:20:38.416Z","kind":"noted","changes":{"queue/main":[{"at":["stacks","on","fix/abort-conflict-checkpoints"],"gone":true},{"at":["stacks","on","fix/detach-anchor-boundary"],"gone":true},{"at":["stacks","on","fix/nonrecursive-snapshot-recovery"],"gone":true},{"at":["stacks","on","fix/sync-retire-landed-anchors"],"gone":true}]}}]
+[{"n":4990,"time":"2027-01-01T18:20:59.787Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T18:20:59.786111617Z"}]}}]

@@ -440,3 +440,16 @@ func TestSyncPreservesCurrentMergedWorktree(t *testing.T) {
 		})
 	}
 }
+
+func TestSyncFromFreshWorktree(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t, WithRemote())
+	sh.SetWorktreeBasePath(t.TempDir())
+	sh.Run("worktree create fresh")
+	path := sh.GetWorktreePath("fresh")
+	wt := sh.InWorktree(path)
+	wt.Run("sync").OutputContains("Everything is up to date").
+		OutputNotContains("Sync incomplete").OutputNotContains("main checkout")
+	require.DirExists(t, path)
+	wt.WriteFile("feature", "draft").Run("create feature -m feature").OnBranch("feature")
+}

@@ -137,6 +137,7 @@ func (c checker) worktreeUndo() error {
 	const concurrent = "Inspect -> LocalCommit -> Publish"
 	const conflict = "TestUndoRefConflict"
 	return c.protocol("WorktreeUndo", "./internal/engine", []mutation{
+		{"pathOnly", "LocalAllowed", "Inspect", "TestUndoGitDirectory/separate"},
 		{"skipHolder", intact, "PeerWrite(commit) -> Inspect -> Publish", sibling + "commit"},
 		{"headsOnly", intact, "PeerWrite(metadata) -> Inspect -> Publish", sibling + "metadata"},
 		{"skipNew", intact, "PeerWrite(create) -> Inspect -> Publish", sibling + "create"},
@@ -145,5 +146,5 @@ func (c checker) worktreeUndo() error {
 		{"rewriteAll", intact, "Inspect -> PeerWrite(commit) -> Publish", sibling + "late"},
 		{"blindRestore", "KeepLocal", concurrent, conflict},
 		{"earlyDelete", "Atomic", concurrent, conflict},
-	}, sibling+"unchanged", "TestUndoCreateInLinkedCheckout")
+	}, "TestUndoGitDirectory/submodule", sibling+"unchanged", "TestUndoCreateInLinkedCheckout")
 }

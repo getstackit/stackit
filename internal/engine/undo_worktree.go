@@ -66,7 +66,11 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 	if err != nil {
 		return err
 	}
-	for _, wt := range checkouts {
+	// Git lists the main checkout first, sometimes under its administrative
+	// directory (submodules and --separate-git-dir). Only the main checkout
+	// uses the common directory as its own Git directory.
+	main := git.GetGitDir(e.repoRoot) == git.GetGitCommonDir(e.repoRoot)
+	for i, wt := range checkouts {
 		if wt.Branch == "" || !touched[wt.Branch] {
 			continue
 		}
@@ -74,7 +78,11 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 		if err != nil {
 			return err
 		}
-		if path != local {
+		isLocal := path == local
+		if i == 0 {
+			isLocal = main
+		}
+		if !isLocal {
 			return fmt.Errorf("cannot restore %s: checked out in another worktree at %s", wt.Branch, path)
 		}
 	}

@@ -158,3 +158,31 @@ func TestUndoCreateInLinkedCheckout(t *testing.T) {
 	require.Equal(t, "topic", head)
 	require.False(t, eng.BranchNames().Contains("child"))
 }
+
+func TestUndoGitDirectory(t *testing.T) {
+	t.Parallel()
+	for _, layout := range []string{"separate", "submodule"} {
+		t.Run(layout, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+			root := filepath.Join(s.Scene.Dir, "nested")
+			if layout == "submodule" {
+				s.RunGit("-c", "protocol.file.allow=always", "submodule", "add", s.Scene.Dir, "nested")
+			} else {
+				s.RunGit("clone", "--separate-git-dir", filepath.Join(t.TempDir(), "admin"), s.Scene.Dir, root)
+			}
+			r := git.NewRunnerWithPath(root, nil)
+			eng, err := engine.NewEngine(ctx, engine.Options{RepoRoot: root, Trunk: "main", Git: r})
+			require.NoError(t, err)
+			require.NoError(t, eng.TakeSnapshot(ctx, snapshotOpts("modify")))
+			before, err := r.Run(ctx, "rev-parse", "HEAD")
+			require.NoError(t, err)
+			s.RunGit("-C", root, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-m", "edit")
+			require.NoError(t, eng.RestoreSnapshot(ctx, eng.LastSnapshotID()))
+			after, err := r.Run(ctx, "rev-parse", "HEAD")
+			require.NoError(t, err)
+			require.Equal(t, before, after)
+		})
+	}
+}

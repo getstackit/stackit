@@ -1,1 +1,1 @@
-[{"n":5184,"time":"2027-01-01T23:29:22.66Z","kind":"noted","changes":{"promote/done/published":[{"at":["past",0,"jobs",2,"step"],"to":"Set up QEMU"},{"at":["past",0,"why"],"to":"v0.33.0 · running goreleaser / Set up QEMU · 2 passed"}]}}]
+[{"n":5185,"time":"2027-01-01T23:29:35.91Z","kind":"noted","changes":{"promote/done/published":[{"at":["past",0,"jobs",2,"step"],"to":"Run GoReleaser"},{"at":["past",0,"why"],"to":"v0.33.0 · running goreleaser / Run GoReleaser · 2 passed"}]}}]

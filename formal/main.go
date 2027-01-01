@@ -184,6 +184,7 @@ func checkAll() int {
 		"Ownership":           c.ownership,
 	}
 	checks["WorktreeAbort"] = c.worktreeAbort
+	checks["SubmoduleRecovery"] = c.submoduleRecovery
 	names := os.Args[1:]
 	if reference {
 		names = names[1:]

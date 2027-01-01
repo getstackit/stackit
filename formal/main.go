@@ -180,6 +180,7 @@ func checkAll() int {
 		"Checkout":            c.checkout,
 		"Ownership":           c.ownership,
 	}
+	checks["WorktreeAbort"] = c.worktreeAbort
 	names := os.Args[1:]
 	if reference {
 		names = names[1:]

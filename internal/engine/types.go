@@ -377,6 +377,7 @@ func (r RestackBranchResult) IsLocked() bool {
 
 // RestackBatchResult represents the result of restacking multiple branches
 type RestackBatchResult struct {
+	Moves             git.RestackMoves
 	ConflictBranch    string                         // The branch that hit a conflict
 	RebasedBranchBase string                         // The parent revision for the conflict
 	RemainingBranches []string                       // Branches that weren't reached

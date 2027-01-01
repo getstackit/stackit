@@ -13,6 +13,7 @@ type RestackCheckouts struct {
 	runner   Runner
 	byBranch map[string]*restackCheckout
 	blobs    map[string]string
+	moves    RestackMoves
 }
 
 type restackCheckout struct {
@@ -29,7 +30,7 @@ func InspectRestackCheckouts(ctx context.Context, r Runner) (RestackCheckouts, e
 	if err != nil {
 		return RestackCheckouts{}, fmt.Errorf("cannot restack without inspecting Git worktrees: %w", err)
 	}
-	checkouts := RestackCheckouts{runner: r, byBranch: make(map[string]*restackCheckout, len(list))}
+	checkouts := RestackCheckouts{runner: r, moves: make(RestackMoves), byBranch: make(map[string]*restackCheckout, len(list))}
 	for _, wt := range list {
 		if wt.Branch == "" {
 			continue
@@ -124,6 +125,19 @@ func (c *RestackCheckouts) PrepareMetadata(ctx context.Context, values []*Meta) 
 	}
 }
 
+// RestackMoves records the exact ref pairs published by a batch. Path is
+// set only for a checkout whose index and files were also updated.
+type RestackMoves map[string]RestackMove
+
+type RestackMove struct {
+	Before, After                 string
+	MetadataBefore, MetadataAfter string
+	Path                          WorktreePath
+}
+
+// Moves returns completed moves for the interrupted command's continuation.
+func (c RestackCheckouts) Moves() RestackMoves { return c.moves }
+
 // RestackUpdate pairs a conditional branch move with its metadata blob.
 // An empty PreviousMetadataSHA requires the metadata ref to be absent.
 type RestackUpdate struct {
@@ -193,9 +207,14 @@ func (c RestackCheckouts) Commit(ctx context.Context, store *MetadataStore, upda
 		return fmt.Errorf("failed to update refs atomically for %s: %w", name, err)
 	}
 	store.RecordCommitted(MetadataTierShared, CommittedMetadata{Branch: name, SHA: sha, Meta: update.Metadata})
+	record := RestackMove{Before: move.ExpectedOld, After: move.NewRevision, MetadataBefore: oldMeta, MetadataAfter: sha}
 	if checkout != nil {
-		return RefreshRestackCheckout(ctx, c.runner, checkout.path, move)
+		if err := RefreshRestackCheckout(ctx, c.runner, checkout.path, move); err != nil {
+			return err
+		}
+		record.Path = checkout.path
 	}
+	c.moves[name] = record
 	return nil
 }
 

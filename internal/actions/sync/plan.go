@@ -112,6 +112,24 @@ func PlanDryRun(ctx context.Context, deps Deps, opts Options) (DryRunPlan, error
 	}
 	snapshot := afterCleanup(deletion.Topology, cleanup)
 	names := restackCandidates(snapshot, opts, dirty, cleanup)
+	// Match the engine's whole-stack hold even when only a descendant
+	// was selected. An ownership edge alone cannot reveal a missing base.
+	for _, name := range names {
+		root := snapshot.StackRoot(name)
+		if dirty[root] {
+			continue
+		}
+		if base := snapshot.WorktreeDependency(name); base != "" {
+			if _, exists := snapshot.Branch(base); !exists {
+				dirty[root] = true
+				plan.SkippedStacks = append(plan.SkippedStacks, actions.RestackWorktreeHold{
+					Scope: actions.RestackWorktreeHoldStack, Branch: root, StackRoot: root,
+					Reason: engine.MissingWorktreeBaseReason(base, root),
+				})
+			}
+		}
+	}
+	names = slices.DeleteFunc(names, func(name string) bool { return dirty[snapshot.StackRoot(name)] })
 	statuses := eng.ReadBranchStatuses(ctx, engine.BranchesFromNames(eng, names))
 	roots := map[string]bool{}
 	moving := map[string]bool{snapshot.TrunkName(): plan.PullBranch != ""}

@@ -245,3 +245,25 @@ func TestGetRecentCommitsInRange_Empty(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, commits)
 }
+
+func TestTribLandingHistory(t *testing.T) {
+	t.Parallel()
+	scene := testhelpers.NewSceneParallel(t, testhelpers.InitialCommitSceneSetup)
+	commit := func(subject, trailers string) {
+		t.Helper()
+		require.NoError(t, scene.Repo.RunGitCommand("commit", "--allow-empty", "-m", subject, "-m", "Trib-Landed: topic request=abc\n"+trailers))
+	}
+	commit("fix: direct", "")
+	commit("fix: reviewed", "Trib-Pull: 42 by=author")
+	commit("Land #50 (2 pull requests)", "Trib-Pull: 44 by=a\nTrib-Pull: 50 by=b\nTrib-Pull: 45 by=c\nTrib-Pull: 44 by=a")
+	r := git.NewRunnerWithPath(scene.Dir, nil)
+	got, err := r.GetRecentCommitsInRange(t.Context(), "HEAD~3..HEAD")
+	require.NoError(t, err)
+	require.Len(t, got, 3)
+	require.Equal(t, git.RecentCommitKindStackMerge, got[0].Kind)
+	require.Equal(t, git.PRNumber(50), got[0].PRNumber)
+	require.Equal(t, []git.PRNumber{44, 45}, got[0].StackPRNumbers)
+	require.Equal(t, git.PRNumber(42), got[1].PRNumber)
+	require.Zero(t, got[2].PRNumber)
+	require.Equal(t, "fix: direct", got[2].Subject)
+}

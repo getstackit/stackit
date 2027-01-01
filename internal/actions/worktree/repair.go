@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
 )
 
@@ -42,7 +43,7 @@ func RepairAction(ctx context.Context, deps Deps, opts RepairOptions) (*RepairRe
 		return nil, err
 	}
 	if opts.Selector != "" && len(listResult.Worktrees) == 0 {
-		return nil, fmt.Errorf("no worktree found for %s", output.BranchName(opts.Selector.String()))
+		return repairUnregisteredAnchor(ctx, deps, opts.Selector.String())
 	}
 
 	result := &RepairResult{
@@ -239,4 +240,40 @@ func convertLegacyRegistration(ctx context.Context, deps Deps, cfg RepoConfig, w
 	}
 	registrationMigrated = true
 	return anchorBranchName, nil
+}
+
+// An older undo could restore a hidden anchor but neither its checkout
+// nor its registration. Require an explicit anchor and an unambiguous
+// linked checkout of that exact branch. Never adopt a child or main.
+func repairUnregisteredAnchor(ctx context.Context, deps Deps, anchor string) (*RepairResult, error) {
+	eng := deps.Engine
+	if !eng.BranchNames().Contains(anchor) || !eng.GetBranch(anchor).IsWorktreeAnchor() {
+		return nil, fmt.Errorf("no worktree found for %s", output.BranchName(anchor))
+	}
+	if git.GetGitDir(deps.RepoRoot) != git.GetGitCommonDir(deps.RepoRoot) {
+		return nil, errors.New("repair an unregistered anchor from the main checkout")
+	}
+	checkouts, err := eng.ListWorktrees(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var path engine.WorktreePath
+	for i, wt := range checkouts {
+		if wt.Branch != anchor {
+			continue
+		}
+		if i == 0 || wt.Prunable || wt.Path == "" || path != "" {
+			return nil, fmt.Errorf("cannot identify a unique linked checkout for %s. Inspect 'git worktree list' first", anchor)
+		}
+		path = wt.Path
+	}
+	if path == "" {
+		return nil, fmt.Errorf("no checkout for anchor %s. After any attach or repair finishes, run 'git worktree add <unused-path> %s' and retry 'stackit worktree repair %s'", anchor, anchor, anchor)
+	}
+	if err := eng.RegisterWorktree(ctx, engine.WorktreeRegistration{AnchorBranch: anchor, Path: path}); err != nil {
+		return nil, fmt.Errorf("cannot register %s at %s: %w", anchor, path, err)
+	}
+	return &RepairResult{Repaired: []RepairEntry{{
+		Name: anchor, AnchorBranch: anchor, Action: fmt.Sprintf("registered checkout at %s. To keep the branches here, run 'stackit worktree detach %s'", path, anchor),
+	}}}, nil
 }

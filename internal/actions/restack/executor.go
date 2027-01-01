@@ -3,6 +3,7 @@ package restack
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/engine"
@@ -44,6 +45,7 @@ func (f ContinuationFile) Save(state *config.ContinuationState) error {
 // Executor applies Plans.
 type Executor struct {
 	Engine ApplyEngine
+	Moves  git.RestackMoves // shared by sequential groups in one command
 	Log    Logger
 	// Report receives each branch's outcome. Use TextReporter for plain output.
 	Report ProgressFunc
@@ -81,11 +83,16 @@ func (e Executor) Execute(ctx context.Context, plan *Plan, mode ConflictMode, re
 		apply, blocked = holdBackConflictedStacks(ctx, e.Engine, apply, plan.Conflicts, blocked)
 	}
 
+	if e.Moves == nil {
+		e.Moves = make(git.RestackMoves)
+	}
 	if mode == ConflictEnterWorkflow && len(plan.Conflicts) > 0 {
 		if len(apply) > 0 {
-			if _, err := e.Engine.ApplyRestack(ctx, apply, plan.prepared, e.restackOpts(ctx)); err != nil {
+			batch, err := e.Engine.ApplyRestack(ctx, apply, plan.prepared, e.restackOpts(ctx))
+			if err != nil {
 				return fmt.Errorf("failed to restack branches before conflict: %w", err)
 			}
+			maps.Copy(e.Moves, batch.Moves)
 		}
 		return e.enterConflictWorkflow(ctx, plan.Conflicts[0], plan.Branches, resume)
 	}
@@ -161,6 +168,7 @@ func (e Executor) apply(ctx context.Context, plan *Plan, apply engine.Branches, 
 		}
 	}
 
+	maps.Copy(e.Moves, batch.Moves)
 	e.logResults(batch.Results)
 	return nil
 }
@@ -307,11 +315,17 @@ func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict strin
 		// Bind abort's rollback to the snapshot this command took. Empty when
 		// the command took none, which abort reads as "no rollback point"
 		// rather than reaching for an unrelated command's snapshot.
-		SnapshotID: e.Engine.LastSnapshotID(),
+		SnapshotID:   e.Engine.LastSnapshotID(),
+		RestackMoves: e.Moves,
 	}
 	if resume != nil {
 		continuation.SnapshotID = resume.SnapshotID
 		continuation.ReturnToBranch = resume.ReturnToBranch
+		for name, prior := range resume.RestackMoves {
+			if _, repeated := continuation.RestackMoves[name]; !repeated {
+				continuation.RestackMoves[name] = prior
+			}
+		}
 	}
 
 	if err := e.Continuations.Save(continuation); err != nil {

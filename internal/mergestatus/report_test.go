@@ -89,8 +89,8 @@ func TestWorktreePRBases(t *testing.T) {
 	require.Equal(t, "api", stack.Entries[1].LocalBase)
 	require.Empty(t, stack.Blockers)
 	require.Equal(t, "shippable", stack.Status)
-	require.Equal(t, 2, stack.Drainable)
-	require.Contains(t, report.Text(), "st merge drain --count 2 --branch ui")
+	require.Equal(t, 1, stack.Drainable)
+	require.Contains(t, report.Text(), "st merge next --branch api")
 
 	inv.PRs = inv.PRs[:1]
 	report = Build(snapshot, tips, &inv, false)

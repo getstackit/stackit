@@ -152,7 +152,18 @@ func runRestack(ctx context.Context, deps RestackDeps, req RestackRequest, handl
 		if newWorktreeEngine == nil {
 			newWorktreeEngine = engine.NewEngineForWorktree
 		}
-		err := restackGroupsParallel(ctx, deps, req.Jobs, groups, tally, activity, newWorktreeEngine)
+		var err error
+		for start := 0; start < len(groups); {
+			end := start + 1
+			for end < len(groups) && groups[end].level == groups[start].level {
+				end++
+			}
+			err = restackGroupsParallel(ctx, deps, req.Jobs, groups[start:end], tally, activity, newWorktreeEngine)
+			if err != nil {
+				break
+			}
+			start = end
+		}
 		if err != nil {
 			tally.blockUnreported(groups)
 		}
@@ -161,11 +172,16 @@ func runRestack(ctx context.Context, deps RestackDeps, req RestackRequest, handl
 		return RestackOutcome{Summary: summary}, true, err
 	}
 
+	deps.moves = make(git.RestackMoves)
 	mode := restack.ConflictContinue
 	if req.ConflictPolicy == RestackConflictEnterWorkflow {
 		mode = restack.ConflictEnterWorkflow
 	}
 	for _, group := range groups {
+		// A source in an earlier group may now have a different tip.
+		if group.level > 0 {
+			group.enginePlan = nil
+		}
 		groupRoot := group.rootBranch
 		progress := func(p restack.Progress) {
 			p.StackRoot = groupRoot
@@ -328,6 +344,7 @@ func restackerFor(deps RestackDeps, report restack.ProgressFunc) (restack.Planne
 		Engine:        deps.Engine,
 		Log:           deps.Log,
 		Report:        report,
+		Moves:         deps.moves,
 		Continuations: restack.ContinuationFile(deps.RepoRoot),
 		Conflicts:     &restack.ConflictReporter{Engine: deps.Engine, Out: deps.Out, RepoRoot: deps.RepoRoot},
 	}

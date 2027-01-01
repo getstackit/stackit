@@ -128,4 +128,36 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+
+  # Keep the existing formulae and upgrade path, including Linux and the
+  # st symlink. Retry a tap failure without republishing release artifacts.
+  homebrew:
+    needs: goreleaser
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: getstackit/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          path: tap
+      - name: Render and check both formulae
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B scripts/test_homebrew.py
+          gh release download "$GITHUB_REF_NAME" --pattern checksums.txt
+          python3 scripts/homebrew.py "$GITHUB_REF_NAME" checksums.txt tap/Formula
+          ruby -c tap/Formula/stackit.rb
+          ruby -c tap/Formula/stackit-server.rb
+      - name: Update the Homebrew tap
+        working-directory: tap
+        run: |
+          git add Formula/stackit.rb Formula/stackit-server.rb
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Update Stackit to $GITHUB_REF_NAME"
+          git push origin HEAD

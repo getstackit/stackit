@@ -566,6 +566,27 @@ func (e *engineImpl) RestoreSnapshot(ctx context.Context, snapshotID string) err
 	return e.restoreSnapshot(ctx, snapshot, nil, true)
 }
 
+// ReattachAfterAbort returns a detached checkout to its original branch
+// without rolling back refs or discarding edits restored by autostash.
+func (e *engineImpl) ReattachAfterAbort(ctx context.Context, branch string) error {
+	if branch == "" {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	current, err := e.git.GetWorktreeCurrentBranch(ctx, e.worktreeRoot())
+	if err != nil || current != "" {
+		return err
+	}
+	// The original branch may no longer exist. Never guess a remote
+	// tracking branch or interpret the name as a path to restore.
+	if _, err := e.git.Run(ctx, "switch", "--no-guess", "--no-overwrite-ignore", "--no-recurse-submodules", "--", branch); err != nil {
+		return fmt.Errorf("could not return to %s without overwriting work: %w", branch, err)
+	}
+	e.currentBranch = branch
+	return nil
+}
+
 // PrepareAbort verifies the bound snapshot before unwinding Git. Replan
 // under the lock when applying, since Git and other worktrees can change.
 func (e *engineImpl) PrepareAbort(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves) (func(context.Context) error, error) {

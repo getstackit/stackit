@@ -337,6 +337,7 @@ type gitWorktrees interface {
 	RemoveWorktree(ctx context.Context, path WorktreePath) error
 	ForceRemoveWorktree(ctx context.Context, path WorktreePath) error
 	WorktreeHasUncommittedChanges(ctx context.Context, worktreePath WorktreePath) (bool, error)
+	WorktreeHasEditsBlockingRestore(ctx context.Context, worktreePath WorktreePath) (bool, error)
 	WorktreeHasTrackedChanges(ctx context.Context, worktreePath WorktreePath) (bool, error)
 	ListIgnoredFiles(ctx context.Context, worktreePath WorktreePath) ([]string, error)
 }

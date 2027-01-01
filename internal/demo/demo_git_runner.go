@@ -539,6 +539,10 @@ func (d *demoGitRunner) WorktreeHasUncommittedChanges(_ context.Context, _ git.W
 	return false, nil
 }
 
+func (d *demoGitRunner) WorktreeHasEditsBlockingRestore(ctx context.Context, path git.WorktreePath) (bool, error) {
+	return d.WorktreeHasTrackedChanges(ctx, path)
+}
+
 func (d *demoGitRunner) WorktreeHasTrackedChanges(_ context.Context, _ git.WorktreePath) (bool, error) {
 	return false, nil
 }

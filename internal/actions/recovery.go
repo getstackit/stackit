@@ -17,7 +17,7 @@ type RecoveryEngine interface {
 	IsMergeInProgress(ctx context.Context) bool
 	RebaseAbort(ctx context.Context) error
 	MergeAbort(ctx context.Context) error
-	WorktreeHasTrackedChanges(ctx context.Context, worktreePath engine.WorktreePath) (bool, error)
+	WorktreeHasEditsBlockingRestore(ctx context.Context, worktreePath engine.WorktreePath) (bool, error)
 	RestoreSnapshot(ctx context.Context, snapshotID string) error
 	RestoreWorktree(ctx context.Context, snapshotID string) (bool, error)
 }
@@ -28,7 +28,7 @@ type RecoveryEngine interface {
 // first carries them across a checkout. RestoreSnapshot checks untracked
 // collisions separately against the target tree.
 func CheckRestoreWorktree(ctx context.Context, eng RecoveryEngine, root, command string) error {
-	dirty, err := eng.WorktreeHasTrackedChanges(ctx, engine.WorktreePath(root))
+	dirty, err := eng.WorktreeHasEditsBlockingRestore(ctx, engine.WorktreePath(root))
 	if err != nil {
 		return fmt.Errorf("failed to check for uncommitted changes: %w", err)
 	}

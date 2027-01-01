@@ -24,6 +24,7 @@ type Engine interface {
 	actions.RecoveryEngine
 	actions.TopologyEngine
 	engine.BranchLookup
+	ReattachAfterAbort(ctx context.Context, branch string) error
 	PrepareAbort(ctx context.Context, snapshot *engine.Snapshot, moves git.RestackMoves) (func(context.Context) error, error)
 	LoadSnapshot(snapshotID string) (*engine.Snapshot, error)
 }
@@ -138,7 +139,7 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 	ctx = context.WithoutCancel(ctx)
 	if snapshot != nil && gitActive {
 		if err := actions.CheckRestoreWorktree(ctx, eng, deps.RepoRoot, "abort"); err != nil {
-			return err
+			return errors.Join(err, eng.ReattachAfterAbort(ctx, snapshot.CurrentBranch))
 		}
 	}
 

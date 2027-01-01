@@ -68,6 +68,8 @@ func enableAutoMerge(ctx context.Context, deps Deps, handler Handler, infos []In
 // autoMergeWarning describes a refusal that the submit can report and move past.
 func autoMergeWarning(pr git.PRNumber, err error) (string, bool) {
 	switch {
+	case errors.Is(err, github.ErrPRUnstableStatus):
+		return fmt.Sprintf("auto-merge not enabled for PR #%d. GitHub reports unstable status. Review pending or failed checks before merging", pr), true
 	case errors.Is(err, github.ErrPRCleanStatus):
 		return fmt.Sprintf("auto-merge not enabled: PR #%d can already merge, and GitHub only sets auto-merge on a PR that is waiting for something", pr), true
 	case errors.Is(err, github.ErrAutoMergeNotEnabled):

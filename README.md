@@ -123,6 +123,10 @@ eval "$(stackit shell zsh)"
 - **Scripts** using `stackit merge status --json` should drop `local_ci_ok` and
   include `unknown_count` when totaling stacks. A stack can now include open
   GitHub PRs without a local branch. See [Automation & CI](#automation--ci).
+- **Server operators** using `ghcr.io/getstackit/stackit-server:main` or a short
+  commit SHA will stop receiving new images. Once the release image is available,
+  switch to `:latest` or pin a [released version](docs/deploy.md#updating)
+  and redeploy.
 - **GitHub Actions** users can pick up the new stack order check with
   `stackit github install --force`. It waits up to a minute for parent metadata
   during a native stack drain. Save customizations first, then review and

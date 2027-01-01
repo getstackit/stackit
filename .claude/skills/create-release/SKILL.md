@@ -115,6 +115,15 @@ authors see the compatibility change before upgrading.
 > GitHub PRs with no local branch. Check `entries[].local` before using local Git
 > commands, or look up the PR by number.
 
+For the same baseline, include this server migration in Highlights immediately
+after the script migration.
+
+> **Update your Stackit server image.** Pushes to `main` no longer publish
+> images. If you deploy from `ghcr.io/getstackit/stackit-server:main` or a short
+> commit SHA, switch to `ghcr.io/getstackit/stackit-server:latest` once the new
+> image is available, or pin a release version. Redeploy the service to pick up
+> the change, including on Railway.
+
 Pick **2–5 Highlights**. A highlight is something a user will notice or care about — a new flag, a workflow improvement, a major refactor with visible impact. Skip cosmetic refactors and dependency bumps. Each highlight gets a 1–3 sentence bullet explaining *what* changed and *why it matters to the user*.
 
 ### Step 6: Confirm the Next Version

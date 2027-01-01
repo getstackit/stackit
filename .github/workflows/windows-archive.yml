@@ -1,0 +1,23 @@
+name: Windows archive
+on:
+  pull_request:
+    paths:
+      - internal/worktree/archive/**
+      - .github/workflows/windows-archive.yml
+  push:
+    branches: [main]
+    paths:
+      - internal/worktree/archive/**
+
+permissions:
+  contents: read
+
+jobs:
+  round-trip:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+      - run: go test -count=1 ./internal/worktree/archive

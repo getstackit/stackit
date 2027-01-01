@@ -123,10 +123,7 @@ func (c checkout) pack(ctx context.Context) (Result, error) {
 		return Result{}, err
 	}
 	res.CompressedBytes = info.Size()
-	if err = os.Rename(tmp.Name(), c.dest); err != nil {
-		return Result{}, err
-	}
-	if err = syncDir(filepath.Dir(c.dest)); err != nil {
+	if err = publishArchive(tmp.Name(), c.dest); err != nil {
 		return Result{}, err
 	}
 	for _, file := range z.File {
@@ -138,14 +135,6 @@ func (c checkout) pack(ctx context.Context) (Result, error) {
 		}
 	}
 	return res, nil
-}
-
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	return errors.Join(d.Sync(), d.Close())
 }
 
 func addFile(ctx context.Context, root *os.Root, w *zip.Writer, name string) error {

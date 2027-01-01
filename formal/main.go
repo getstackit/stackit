@@ -165,6 +165,7 @@ func checkAll() int {
 		progressProperty:      c.progress,
 		"AbortConflict":       c.abortConflict,
 		"AbortRetry":          c.abortRetry,
+		"AbortBranches":       c.abortBranches,
 		"UndoIgnored":         c.undoIgnored,
 		"UndoTransfer":        c.undoTransfer,
 		"WorktreeGraph":       c.worktreeGraph,

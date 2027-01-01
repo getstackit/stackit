@@ -38,7 +38,7 @@ func (p *snapshotPlan) checkAbortBranchTips(tips map[string]string) error {
 // snapshotUpdates runs under e.mu. Compare actual refs, not the engine cache.
 // Omitting unchanged refs also keeps a sibling commit made after inspection
 // out of the transaction. Lease each changed ref against that same inspection.
-func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves) (*snapshotPlan, error) {
+func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves, branchTips map[string]string) (*snapshotPlan, error) {
 	heads, err := e.git.ListRefs(ctx, git.BranchRefPrefix)
 	if err != nil {
 		return nil, err
@@ -59,14 +59,30 @@ func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot, mo
 			MustNotExist: oldSHA == "", IsDelete: newSHA == "",
 		})
 	}
+	// Explicit undo restores the whole snapshot. Abort only owns changes
+	// through its conflict checkpoint. Leave unrelated Git branch creations
+	// and deletions alone, including both halves of a rename.
+	unrelated := func(name string) bool {
+		return branchTips != nil && name != e.trunk && name != snapshot.CurrentBranch &&
+			current[name] == "" && snapshot.MetadataSHAs[name] == ""
+	}
 	for ref, sha := range heads {
 		name := strings.TrimPrefix(ref, git.BranchRefPrefix)
 		if _, ok := snapshot.BranchSHAs[name]; !ok && name != e.trunk {
+			if _, recorded := branchTips[ref]; !recorded && unrelated(name) {
+				continue
+			}
 			compare(name, ref, sha, "")
 		}
 	}
 	for name, sha := range snapshot.BranchSHAs {
 		ref := git.BranchRefName(name)
+		if tip := branchTips[ref]; heads[ref] == "" && tip != "" {
+			if tip == sha && unrelated(name) {
+				continue
+			}
+			return nil, fmt.Errorf("branch %s was deleted after the conflict began. To restore it, recreate it at %s and retry 'stackit abort'", name, tip)
+		}
 		compare(name, ref, heads[ref], sha)
 	}
 	for name, sha := range current {

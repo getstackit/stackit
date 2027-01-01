@@ -612,7 +612,7 @@ func (e *engineImpl) AbortBranchTips(ctx context.Context, snapshotID string) (ma
 func (e *engineImpl) PrepareAbort(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves, branchTips map[string]string) (func(context.Context) error, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	plan, err := e.planRestore(ctx, snapshot, moves)
+	plan, err := e.planRestore(ctx, snapshot, moves, branchTips)
 	if err != nil {
 		return nil, err
 	}
@@ -627,7 +627,7 @@ func (e *engineImpl) PrepareAbort(ctx context.Context, snapshot *Snapshot, moves
 	}, nil
 }
 
-func (e *engineImpl) planRestore(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves) (*snapshotPlan, error) {
+func (e *engineImpl) planRestore(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves, branchTips map[string]string) (*snapshotPlan, error) {
 	// A hard reset can overwrite untracked files that obstruct the restored
 	// tree. Inspect the snapshot's commit before changing any refs, while the
 	// index still correctly identifies the user's untracked work.
@@ -650,13 +650,13 @@ func (e *engineImpl) planRestore(ctx context.Context, snapshot *Snapshot, moves 
 		}
 	}
 
-	return e.snapshotUpdates(ctx, snapshot, moves)
+	return e.snapshotUpdates(ctx, snapshot, moves, branchTips)
 }
 
 func (e *engineImpl) restoreSnapshot(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves, branchTips map[string]string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	plan, err := e.planRestore(ctx, snapshot, moves)
+	plan, err := e.planRestore(ctx, snapshot, moves, branchTips)
 	if err != nil {
 		return fmt.Errorf("cannot prepare snapshot restore: %w", err)
 	}

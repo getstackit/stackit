@@ -285,6 +285,15 @@ rollback through metadata left under the old name and retry after clearing
 a ref lock. Git prepares the entire ref transaction before abort unwinds the
 conflict.
 
+[`AbortBranches`](../formal/AbortBranches.tla) checks branch changes
+between the conflict and rollback, including a rename after Git aborts
+but before Stackit publishes the rollback. A plain Git branch added,
+removed or renamed outside the stack must survive in its new state.
+Deleting a branch needed by rollback blocks the operation until the user
+recreates it at its checkpointed tip. The [Git fixtures](../internal/integration/abort_external_refs_test.go)
+also save a new commit on a branch after a manual Git abort. This model
+covers one external change and one previously moved stack branch.
+
 The checkout scenario checks that tracked edits, including a staged gitlink,
 block rollback after a manual Git abort, while pointer-only submodule drift
 allows rollback. If Git brings an autostash back during abort, Stackit

@@ -46,6 +46,13 @@ func TestAbortRetryPreservesNewCommit(t *testing.T) {
 			}
 			sh.Git("add draft").Git("commit -m saved-draft")
 			saved := sh.revParse("HEAD")
+			if target == "new branch" {
+				sh.Run("abort --force").OnBranch("main")
+				require.Equal(t, early, sh.revParse("a"))
+				require.Equal(t, saved, sh.revParse("later"))
+				require.Equal(t, "my edits", sh.Git("show later:draft").Output())
+				return
+			}
 			sh.RunExpectError("abort --force").OutputContains("changed since abort began")
 			require.Equal(t, saved, sh.revParse("HEAD"))
 			require.Equal(t, moved, sh.revParse("a"))

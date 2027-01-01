@@ -67,16 +67,32 @@ checks:
     anywhere: true
     files: &web [apps/web, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, .pnpmfile.cjs, mise.toml, scripts/with-tools.sh]
   build:
+    # Keep the full export and link check on a dedicated runner. Shared
+    # workers have timed out building the same commit that passed on retry.
+    runs_on: github
     run: |
       bash scripts/with-tools.sh go,node,pnpm sh -ec '
         mkdir -p bin
         pnpm install --frozen-lockfile
         pnpm --filter @stackit/web build
+        test -s apps/web/out/index.html
         ./scripts/sync-web-static.sh
-        go build -o bin/stackit ./apps/cli
-        go build -o bin/stackit-server ./apps/server
-        go build -o bin/st-tui ./apps/st-tui'
+        go build -o bin/ ./apps/cli ./apps/server ./apps/st-tui'
     anywhere: true
+    files:
+      - apps
+      - internal
+      - api
+      - "!**/*_test.go"
+      - go.mod
+      - go.sum
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .pnpmfile.cjs
+      - mise.toml
+      - scripts/with-tools.sh
+      - scripts/sync-web-static.sh
   # Downloads the latest release and compares it with the commit that was promoted.
   release: bash scripts/check-release.sh
 

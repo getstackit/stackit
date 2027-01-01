@@ -1,6 +1,10 @@
 package integration
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -43,23 +47,57 @@ func TestAbortSubmodule(t *testing.T) {
 	}
 }
 
+// The occupied case changes PATH to insert a worktree after Git unwinds.
 func TestAbortAutoStash(t *testing.T) {
-	t.Parallel()
-	sh := NewTestShellInProcess(t)
-	sh.Git("config rebase.autoStash true")
-	sh.WriteFile("draft", "base").WriteFile("shared", "base").Git("commit -m base")
-	sh.WriteFile("shared", "child").Run("create child -m child")
-	sh.Checkout("main").WriteFile("shared", "trunk").Git("commit -m trunk")
-	main, child := sh.revParse("main"), sh.revParse("child")
-	sh.WriteUnstaged("draft", "my edits")
-	sh.RunExpectError("restack --all-stacks").OutputContains("conflict")
-	sh.RunExpectError("abort --force").OutputContains("uncommitted changes").OnBranch("main")
-	require.Equal(t, main, sh.revParse("main"))
-	require.Equal(t, child, sh.revParse("child"))
-	require.Equal(t, "my edits", sh.fileContent("draft"))
-	state, err := config.GetContinuationState(sh.Dir())
-	require.NoError(t, err)
-	require.True(t, state.RollbackPending)
-	sh.Git("stash push").Run("abort --force").OnBranch("main").Git("stash pop")
-	require.Equal(t, "my edits", sh.fileContent("draft"))
+	for _, name := range []string{"safe", "occupied"} {
+		t.Run(name, func(t *testing.T) {
+			sh := NewTestShellInProcess(t)
+			sh.Git("config rebase.autoStash true")
+			sh.WriteFile("draft", "base").WriteFile("shared", "base").Git("commit -m base")
+			sh.WriteFile("shared", "child").Run("create child -m child")
+			sh.Checkout("main").WriteFile("shared", "trunk").Git("commit -m trunk")
+			main, child := sh.revParse("main"), sh.revParse("child")
+			sh.WriteUnstaged("draft", "my edits")
+			sh.RunExpectError("restack --all-stacks").OutputContains("conflict")
+			other := filepath.Join(t.TempDir(), "other")
+			if name == "occupied" {
+				git, err := exec.LookPath("git")
+				require.NoError(t, err)
+				wrapperDir := t.TempDir()
+				wrapper := `#!/bin/sh
+case "$*" in
+  *"rebase --abort")
+    "$STACKIT_TEST_REAL_GIT" "$@" || exit "$?"
+    exec "$STACKIT_TEST_REAL_GIT" worktree add "$STACKIT_TEST_OTHER_WORKTREE" main
+    ;;
+esac
+exec "$STACKIT_TEST_REAL_GIT" "$@"
+`
+				require.NoError(t, os.WriteFile(filepath.Join(wrapperDir, "git"), []byte(wrapper), 0o700))
+				t.Setenv("STACKIT_TEST_REAL_GIT", git)
+				t.Setenv("STACKIT_TEST_OTHER_WORKTREE", other)
+				t.Setenv("PATH", wrapperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+				sh.RunExpectError("abort --force").OutputContains("uncommitted changes").
+					OutputContains("could not return to main without overwriting work")
+				require.Equal(t, "HEAD", strings.TrimSpace(sh.Git("rev-parse --abbrev-ref HEAD").Output()))
+			} else {
+				sh.RunExpectError("abort --force").OutputContains("uncommitted changes").OnBranch("main")
+			}
+			require.Equal(t, main, sh.revParse("main"))
+			require.Equal(t, child, sh.revParse("child"))
+			require.Equal(t, "my edits", sh.fileContent("draft"))
+			state, err := config.GetContinuationState(sh.Dir())
+			require.NoError(t, err)
+			require.True(t, state.RollbackPending)
+
+			sh.Git("stash push")
+			if name == "occupied" {
+				sh.Git("worktree remove '" + other + "'")
+			}
+			sh.Run("abort --force").OnBranch("main").Git("stash pop")
+			_, err = config.GetContinuationState(sh.Dir())
+			require.EqualError(t, err, "no continuation state found")
+			require.Equal(t, "my edits", sh.fileContent("draft"))
+		})
+	}
 }

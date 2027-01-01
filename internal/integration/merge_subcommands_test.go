@@ -96,10 +96,16 @@ func TestMergeEmptyRepo(t *testing.T) { //nolint:tparallel // subtests share one
 			Run("create stack-b -m 'Add stack-b'")
 
 		requireReadOnly(sh, func() {
-			sh.Run("merge ship --stacks stack-a,stack-b --dry-run").
-				OutputContains("Dry-run mode").
-				OutputContains("stack-a").
-				OutputContains("stack-b")
+			for _, roots := range []string{"stack-a,stack-b", " stack-a, stack-b "} {
+				sh.Run("merge ship --stacks '" + roots + "' --dry-run").
+					OutputContains("Dry-run mode").
+					OutputContains("Selected stacks (2)").
+					OutputContains("stack-a").
+					OutputContains("stack-b")
+			}
+			sh.RunExpectError("merge ship --stacks 'stack-a, missing' --dry-run").
+				OutputContains("stack root missing not found")
+			sh.RunExpectError("merge ship --stacks ' ' --dry-run").OutputContains("empty stack root")
 		})
 	})
 

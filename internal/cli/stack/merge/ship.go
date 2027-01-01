@@ -289,6 +289,12 @@ func promptForShipDescription(ctx *app.Context, branches []mergeAction.BranchMer
 func runMultiStackShip(ctx *app.Context, opts shipMultiStackOptions) error {
 	out := ctx.Output
 
+	for i, root := range opts.stacks {
+		opts.stacks[i] = strings.TrimSpace(root)
+		if opts.stacks[i] == "" {
+			return errors.New("empty stack root in --stacks. Name each root or use --stacks= for all eligible stacks")
+		}
+	}
 	selected, err := mergeAction.SelectMultiStacks(ctx.Context, ctx.Engine, out, opts.stacks)
 	if err != nil {
 		return err

@@ -1,1 +1,1 @@
-[{"n":4347,"time":"2027-01-01T16:29:52.499Z","kind":"work-pushed","branch":"review-media","commit":"19e28c270610e634e052852b4234a9e234405469","title":"docs: record terminal demo for PR #2201","by":"jonnii"}]
+[{"n":4348,"time":"2027-01-01T16:29:54.031Z","kind":"noted","changes":{"queue/main":[{"at":["stacks","on","fix/abort-rebase-checkout"],"to":"main"},{"at":["stacks","on","fix/preserve-anchor-commits"],"to":"fix/record-landed-parent"},{"at":["stacks","on","fix/record-landed-parent"],"to":"main"},{"at":["stacks","on","fix/ship-eligible-stacks"],"to":"main"}]}}]

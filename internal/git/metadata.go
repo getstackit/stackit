@@ -123,6 +123,8 @@ type ModifiedBy struct {
 
 // PrInfoPersistence represents PR information for persistence
 type PrInfoPersistence struct {
+	// TrunkAnchor identifies the local parent skipped by a bottom PR.
+	TrunkAnchor  string      `json:"trunkAnchor,omitempty"`
 	SupersededBy string      `json:"supersededBy,omitempty"`
 	PreparedHead string      `json:"preparedHead,omitempty"`
 	Number       *PRNumber   `json:"number,omitempty"`

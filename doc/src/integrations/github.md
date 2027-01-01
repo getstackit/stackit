@@ -68,6 +68,8 @@ This prevents accidentally merging branches that are still being worked on or co
 
 The action verifies that the PR is at the bottom of its stack. A branch is considered ready to merge when its parent is the trunk (e.g. `main`).
 
+For a managed worktree, the bottom branch may have a local anchor as its parent. The check skips that anchor only when Stackit recorded it as based on trunk and the submitted and live PR bases both match `main`. A worktree based on an unmerged branch must still wait for that branch. After upgrading, run `stackit submit --always` to refresh older metadata.
+
 If the PR is not at the bottom of the stack, the check fails with a message naming the parent branch that must merge first.
 
 This ensures stacked PRs are merged in order, maintaining clean git history.

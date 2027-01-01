@@ -116,12 +116,6 @@ func cleanBranches(ctx context.Context, deps Deps, opts *Options, dirtyAnchors d
 		summary.BranchesReparented++
 	}
 
-	// Warn about branches that couldn't be deleted from worktree
-	for _, name := range result.SkippedInWorktree {
-		deps.Out.Warn("Cannot delete %s from worktree. Run sync from the main repository to clean up.",
-			output.CurrentBranch(name))
-	}
-
 	for _, hold := range result.CheckoutHolds {
 		summary.recordHold(hold)
 	}

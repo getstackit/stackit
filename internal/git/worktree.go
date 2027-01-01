@@ -101,7 +101,12 @@ type WorktreeList []Worktree
 // prefer WorktreeList.IsMain, which reads the answer from git instead of
 // trusting the caller's idea of where the repo lives.
 func IsMainWorktree(worktreePath WorktreePath, repoRoot string) bool {
-	equal, known := samePath(worktreePath.String(), repoRoot)
+	return SameWorktreePath(worktreePath, WorktreePath(repoRoot))
+}
+
+// SameWorktreePath compares two checkout directories, resolving symlinks.
+func SameWorktreePath(a, b WorktreePath) bool {
+	equal, known := samePath(a.String(), b.String())
 	return known && equal
 }
 

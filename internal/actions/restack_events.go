@@ -151,6 +151,7 @@ type RestackHeldInfo struct {
 	IgnoredFiles    bool   `json:"-"`
 	DetachWorktree  string `json:"-"`
 	RestoreWorktree string `json:"-"`
+	CleanupFromMain bool   `json:"-"`
 }
 
 // Incomplete reports whether the restack left any branch behind.

@@ -191,6 +191,8 @@ and parent respectively.
 ## Automatic cleanup and sessions
 
 `mise run formal WorktreeCleanup` checks [sync cleanup](../formal/WorktreeCleanup.tla).
+The checkout running sync must survive automatic cleanup. The Git fixture
+also checks that an invocation from the main checkout can finish cleanup.
 A managed checkout can have a draft, ignored files, a starting process,
 a child that outlives its launcher, or an unreadable session record.
 Automatic cleanup must retain interrupted sessions even after the child exits.

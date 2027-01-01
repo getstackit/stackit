@@ -169,6 +169,12 @@ func renderSyncDryRunText(out output.Output, plan sync.DryRunPlan) {
 		printed = true
 	}
 
+	if len(plan.CheckoutHolds) > 0 {
+		out.Newline()
+		out.Info("Would keep these branches%s", common.WorktreeHints(plan.CheckoutHolds, "st sync", "  "))
+		printed = true
+	}
+
 	if len(plan.SkippedStacks) > 0 {
 		out.Newline()
 		out.Info("Skipped stacks:")
@@ -194,6 +200,9 @@ func renderSyncDryRunText(out output.Output, plan sync.DryRunPlan) {
 	if summary := dryRunSummaryLine(plan); summary != "" {
 		out.Info("Summary: %s", summary)
 	}
+	if plan.PullBranch == "" && len(plan.Clean) == 0 && len(plan.Restack) == 0 && len(plan.CheckoutHolds) > 0 {
+		return
+	}
 	apply := "stackit sync"
 	if plan.RestackRequested {
 		apply += " --restack"
@@ -218,6 +227,9 @@ func dryRunSummaryLine(plan sync.DryRunPlan) string {
 	}
 	if n := len(plan.Restack); n > 0 {
 		parts = append(parts, fmt.Sprintf("restack %d", n))
+	}
+	if n := len(plan.CheckoutHolds); n > 0 {
+		parts = append(parts, fmt.Sprintf("hold %d", n))
 	}
 	if n := len(plan.SkippedStacks); n > 0 {
 		parts = append(parts, fmt.Sprintf("skip %d %s", n, actions.Pluralize("stack", n)))

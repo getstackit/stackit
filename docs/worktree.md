@@ -703,6 +703,10 @@ stackit sync           # Cleans up merged worktrees if autoClean=true
 stackit wt remove my-feature
 ```
 
+Sync leaves the linked checkout it runs from in place, including when its
+branch has already merged. Leave that worktree and run `stackit sync` from
+the main checkout to finish cleanup.
+
 ### Keep branches, remove worktree
 
 ```bash

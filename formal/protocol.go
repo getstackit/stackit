@@ -141,7 +141,8 @@ func (c checker) worktreeCleanup() error {
 		{"skipIgnored", "KeepFiles", "Ignored" + remove, "TestSyncProtectsIgnoredEmptyManagedCheckout"},
 		{"force", "KeepFiles", "Dirty" + remove, "TestAutomaticCleanupWithDraft"},
 		{"noRestore", "Restored", "Inspect -> Prepare -> Remove -> Reject -> Restore", failure + "apply"},
-	}, failure+"prepare", failure+"inspect", "TestWorktreeSessionCleanup", "TestSyncProtectsIgnoredLinkedCheckout")
+		{"removeCurrent", "KeepCurrent", "Inspect -> Prepare -> Remove", "TestSyncPreservesCurrentMergedWorktree/unmanaged"},
+	}, failure+"prepare", failure+"inspect", "TestWorktreeSessionCleanup", "TestSyncProtectsIgnoredLinkedCheckout", "TestSyncPreservesCurrentMergedWorktree/managed")
 }
 
 func (c checker) worktreeAbort() error {

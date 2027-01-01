@@ -36,11 +36,10 @@ type CleanBranchesResult struct {
 	BranchesWithNewParents []string
 	// Reparented lists the parent changes applied because a parent was deleted,
 	// for callers that report how the stack's shape changed.
-	Reparented        []ReparentedBranch
-	SkippedInWorktree []string          // branches that couldn't be deleted from worktree
-	SkippedUnpushed   []string          // branches skipped due to unpushed local changes
-	BlockedDeletions  []string          // planned deletions blocked by a checkout, including its ancestors
-	CheckoutHolds     []RestackHeldInfo // checkouts that directly vetoed a deletion
+	Reparented       []ReparentedBranch
+	SkippedUnpushed  []string          // branches skipped due to unpushed local changes
+	BlockedDeletions []string          // planned deletions blocked by a checkout, including its ancestors
+	CheckoutHolds    []RestackHeldInfo // checkouts that directly vetoed a deletion
 }
 
 // BranchDeletionPlan contains the planned branch deletions before execution
@@ -52,8 +51,6 @@ type BranchDeletionPlan struct {
 	BranchesToDelete map[string]string
 	// BranchesWithNewParents lists branches that will be reparented
 	BranchesWithNewParents []string
-	// SkippedInWorktree lists branches skipped due to being in a worktree
-	SkippedInWorktree []string
 	// UtilityBranches tracks which branches in BranchesToDelete are utility branches
 	// (e.g., consolidated merge branches). These can be auto-confirmed for deletion
 	// when their associated PR is closed/merged.
@@ -64,6 +61,7 @@ type BranchDeletionPlan struct {
 	// internal plan for execution
 	plan           *deletionPlan
 	deleteStatuses engine.DeletionStatuses
+	checkoutHolds  []RestackHeldInfo
 }
 
 // branchDeletionInfo stores information about a branch marked for deletion
@@ -120,7 +118,7 @@ func PlanBranchDeletions(ctx context.Context, deps CleanBranchesDeps, opts Clean
 		opts.CurrentBranch = topology.CurrentBranch()
 	}
 	// Phase 1: Identify candidates for deletion
-	deleteStatuses, skippedInWorktree, utilityBranches, err := identifyBranchesToDelete(ctx, deps, opts)
+	deleteStatuses, checkoutHolds, utilityBranches, err := identifyBranchesToDelete(ctx, deps, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +149,7 @@ func PlanBranchDeletions(ctx context.Context, deps CleanBranchesDeps, opts Clean
 		Topology:               topology,
 		BranchesToDelete:       branchesToDelete,
 		BranchesWithNewParents: branchesWithNewParents,
-		SkippedInWorktree:      skippedInWorktree,
+		checkoutHolds:          checkoutHolds,
 		UtilityBranches:        utilityBranches,
 		UnpushedBranches:       unpushedBranches,
 		plan:                   plan,
@@ -273,16 +271,16 @@ func resolveDeletions(ctx context.Context, deps CleanBranchesDeps, plannedDeleti
 	selection.result.DeletedBranches = deletedBranches
 	selection.result.BranchesWithNewParents = branchesWithNewParents
 	selection.result.Reparented = reparented(reparentMoves)
-	selection.result.SkippedInWorktree = plannedDeletion.SkippedInWorktree
+	selection.result.CheckoutHolds = append(selection.result.CheckoutHolds, plannedDeletion.checkoutHolds...)
 	selection.result.BlockedDeletions = blocked
 	selection.moves = reparentMoves
 	return selection, nil
 }
 
 // identifyBranchesToDelete pre-calculates deletion status for all tracked branches.
-// Returns the branches to delete, any branches that were skipped due to being in a worktree,
+// Returns the branches to delete, branches held by the current checkout,
 // and which branches are utility branches (e.g., consolidated merge branches).
-func identifyBranchesToDelete(ctx context.Context, deps CleanBranchesDeps, opts CleanBranchesOptions) (engine.DeletionStatuses, []string, map[string]bool, error) {
+func identifyBranchesToDelete(ctx context.Context, deps CleanBranchesDeps, opts CleanBranchesOptions) (engine.DeletionStatuses, []RestackHeldInfo, map[string]bool, error) {
 	eng := deps.Engine
 	c := ctx
 
@@ -304,7 +302,9 @@ func identifyBranchesToDelete(ctx context.Context, deps CleanBranchesDeps, opts 
 
 	deleteStatuses := make(engine.DeletionStatuses) // name -> status
 	utilityBranches := make(map[string]bool)        // branches that are utility type
-	var skippedInWorktree []string
+	var holds []RestackHeldInfo
+	root := eng.RepoRoot()
+	inLinkedWorktree := opts.InManagedWorktree || git.GetGitDir(root) != git.GetGitCommonDir(root)
 	remoteStatuses := opts.RemoteStatuses
 	if remoteStatuses == nil {
 		branchesNeedingRemoteStatus := engine.NewBranchesBuilder(len(candidateNames))
@@ -324,9 +324,9 @@ func identifyBranchesToDelete(ctx context.Context, deps CleanBranchesDeps, opts 
 			continue
 		}
 
-		// Skip current branch if in a managed worktree (can't checkout trunk to delete it)
-		if opts.InManagedWorktree && name == opts.CurrentBranch {
-			skippedInWorktree = append(skippedInWorktree, name)
+		// A linked checkout cannot remove itself to free its branch.
+		if inLinkedWorktree && name == opts.CurrentBranch {
+			holds = append(holds, CurrentWorktreeCleanupHold(name, engine.WorktreePath(root)))
 			deps.Log.Info("identifyBranchesToDelete skipped (worktree) branch=%v", name)
 			continue
 		}
@@ -360,9 +360,9 @@ func identifyBranchesToDelete(ctx context.Context, deps CleanBranchesDeps, opts 
 	}
 
 	deps.Log.Info("identifyBranchesToDelete completed durationMs=%d toDeleteCount=%v skippedCount=%v",
-		time.Since(identifyStart).Milliseconds(), len(deleteStatuses), len(skippedInWorktree))
+		time.Since(identifyStart).Milliseconds(), len(deleteStatuses), len(holds))
 
-	return deleteStatuses, skippedInWorktree, utilityBranches, nil
+	return deleteStatuses, holds, utilityBranches, nil
 }
 
 // buildDeletionPlan constructs the deletion hierarchy and records parent updates
@@ -447,6 +447,17 @@ func buildDeletionPlan(ctx context.Context, deps CleanBranchesDeps, topology *en
 // cannot be removed to free the branch.
 var errMainWorktreeCheckout = errors.New("checked out in the main working tree")
 
+var errCurrentWorktreeCheckout = errors.New("checked out in the worktree running sync")
+
+// CurrentWorktreeCleanupHold reports how to clean up a linked checkout or a
+// branch in that checkout without removing the directory running sync.
+func CurrentWorktreeCleanupHold(branch string, path engine.WorktreePath) RestackHeldInfo {
+	return RestackHeldInfo{
+		Branch: branch, Reason: fmt.Sprintf("current worktree at %s", path),
+		CleanupFromMain: true,
+	}
+}
+
 // prepareDeletions selects a children-first batch without modifying Git.
 func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletionPlan, preview *engine.StackSnapshot) (*resolvedDeletion, error) {
 	selection := &resolvedDeletion{}
@@ -479,6 +490,9 @@ func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletio
 			// batch and take every other branch's cleanup down with it.
 			checkoutHolds = append(checkoutHolds, RestackHeldInfo{Branch: name, Reason: "checked out in the main worktree"})
 			out.Warn("Cannot delete %s. Switch branches in the main worktree, then sync again.", output.BranchName(name))
+			return false
+		case errors.Is(inspectErr, errCurrentWorktreeCheckout):
+			checkoutHolds = append(checkoutHolds, CurrentWorktreeCleanupHold(name, path))
 			return false
 		case inspectErr != nil:
 			hold := RestackHeldInfo{Branch: name, Reason: inspectErr.Error()}
@@ -721,13 +735,19 @@ func deletionCheckout(branchName string, worktrees git.WorktreeList, eng engine.
 		return "", errMainWorktreeCheckout
 	}
 
+	// Recheck the physical checkout during selection and just before
+	// removal. A branch may have moved into the current checkout since
+	// sync identified its deletion candidates.
+	if git.SameWorktreePath(worktreePath, engine.WorktreePath(eng.RepoRoot())) {
+		return worktreePath, errCurrentWorktreeCheckout
+	}
 	return worktreePath, nil
 }
 
 func inspectDeletionCheckout(ctx context.Context, name string, worktrees git.WorktreeList, eng engine.Engine, out output.Output) (engine.WorktreePath, error) {
 	path, err := deletionCheckout(name, worktrees, eng, out)
 	if err != nil || path == "" {
-		return "", err
+		return path, err
 	}
 	dirty, err := eng.WorktreeHasUncommittedChanges(ctx, path)
 	if err != nil {

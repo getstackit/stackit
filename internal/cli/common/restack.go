@@ -187,6 +187,7 @@ func FormatRestackCommand(branch string) string {
 func WorktreeHints(holds []actions.RestackHeldInfo, retry, indent string) string {
 	var b strings.Builder
 	seen := make(map[string]bool)
+	retryHere := false
 	for _, hold := range holds {
 		if seen[hold.Reason] {
 			continue
@@ -195,6 +196,8 @@ func WorktreeHints(holds []actions.RestackHeldInfo, retry, indent string) string
 		reason, _, _ := strings.Cut(hold.Reason, " (holds the stack rooted at ")
 		action := "Inspect the worktree and resolve the hold"
 		switch {
+		case hold.CleanupFromMain:
+			action = "Leave this worktree and run 'stackit sync' from the main checkout"
 		case hold.RestoreWorktree != "":
 			action = "Run " + style.ColorCyan("st worktree restore -- "+branchArgument(hold.RestoreWorktree))
 		case hold.IgnoredFiles:
@@ -211,8 +214,9 @@ func WorktreeHints(holds []actions.RestackHeldInfo, retry, indent string) string
 			action = "Move or commit the untracked file there"
 		}
 		fmt.Fprintf(&b, "\n%s%s — %s\n%s%s", indent, hold.Branch, hold.Reason, indent, action)
+		retryHere = retryHere || !hold.CleanupFromMain
 	}
-	if len(holds) > 0 {
+	if retryHere {
 		if retry == "st restack" && len(holds) == 1 {
 			retry += " --branch " + branchArgument(holds[0].Branch)
 		}

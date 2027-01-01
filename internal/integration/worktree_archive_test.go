@@ -119,3 +119,32 @@ func TestArchivedWorktreeRestackGuidance(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "pending", string(data))
 }
+
+func TestWorktreePartialRestore(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir()).Run("wt create partial")
+	path := sh.GetWorktreePath("partial")
+	w := sh.InWorktree(path)
+	w.WriteUnstaged("a", "first").WriteUnstaged("b", "second")
+	before := w.Git("status --porcelain").Output()
+	sh.Run("wt archive partial")
+	// Simulate interruption after one file, then a save before retry.
+	w.WriteUnstaged("a", "first").WriteUnstaged("b", "draft")
+	sh.RunExpectError("wt restore partial").OutputContains("overwrite")
+	sh.Run("wt list --archived").OutputContains("partial")
+	check := func(name, want string) {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(path, name))
+		require.NoError(t, err)
+		require.Equal(t, want, string(data))
+	}
+	check("a", "first")
+	check("b", "draft")
+	require.NoError(t, os.Remove(filepath.Join(path, "b")))
+	sh.Run("wt restore partial")
+	check("a", "first")
+	check("b", "second")
+	require.Equal(t, before, w.Git("status --porcelain").Output())
+	sh.Run("wt list --archived").OutputNotContains("partial")
+}

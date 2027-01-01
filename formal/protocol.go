@@ -203,3 +203,12 @@ func (c checker) handoff() error {
 		{"ignored", keep, "Scan -> Edit(ignored) -> Check", fixture + "ignored"},
 	})
 }
+
+func (c checker) archiveRecovery() error {
+	const partial = "TestWorktreePartialRestore"
+	return c.protocol("ArchiveRecovery", "./internal/integration", []mutation{
+		{"early", "Recoverable", "Finish", partial},
+		{"overwrite", "KeepPeer", "Edit -> Unpack", partial},
+		{"steal", "KeepPeer", "Unpack -> Unlock -> Relock -> Unlock", "TestWorktreeRestoreRetry"},
+	}, "TestWorktreeArchive", "TestWorktreeArchiveGuards")
+}

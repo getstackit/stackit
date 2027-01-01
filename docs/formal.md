@@ -257,3 +257,12 @@ A stale renew or release using the same PID cannot affect a new session.
 Sync rechecks the checked-out branch, ignored files and claim under the
 checkout lock. The lock coordinates Stackit claims. Raw Git and editors
 can still write during or after the final scan.
+
+## Archive recovery
+
+ArchiveRecovery starts with a verified ZIP and one of two matching files on
+disk. This covers interruptions during both retirement and unpack. Retries
+must preserve conflicting edits and replacement locks. The fixtures recreate
+both the partial checkout and the state after Git unlock. The model treats
+validation and each file operation as atomic and excludes concurrent writes
+inside an operation, filesystem damage and power loss.

@@ -1,1 +1,1 @@
-[{"n":4340,"time":"2027-01-01T16:28:43.731Z","kind":"noted","changes":{"live/fast":[{"at":["cleaning","check"],"to":"lint"},{"at":["cleaning","done"],"to":2},{"at":["updated"],"to":"2027-01-01T16:28:43.731659242Z"}]}}]
+[{"n":4341,"time":"2027-01-01T16:28:56.633Z","kind":"work-pushed","branch":"fix/abort-rebase-checkout","commit":"1bfdc692540da5ff00bb91ca5e9643221d6b90e9","title":"fix: finish abort across submodule updates and reattach after autostash","by":"jonnii"}]

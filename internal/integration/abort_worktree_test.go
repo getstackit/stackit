@@ -65,6 +65,49 @@ func TestAbortRestackedWorktree(t *testing.T) {
 	}
 }
 
+func TestAbortAfterContinueInSibling(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{"clean", "edit", "metadata", "commit"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t)
+			sh.WriteFile("first", "base").WriteFile("second", "base").Run("create a -m a")
+			sh.WriteFile("first", "b").Run("create b -m b")
+			sh.WriteFile("second", "c").Run("create c -m c")
+			before, meta := sh.revParse("b"), sh.revParse("refs/stackit/metadata/b")
+			path := t.TempDir()
+			sh.Checkout("a").Git("worktree add " + path + " b")
+			wt := sh.InWorktree(path)
+			sh.WriteFile("first", "a").WriteFile("second", "a").Git("commit --amend --no-edit")
+			sh.RunExpectError("restack --upstack").OutputContains("conflict")
+			sh.WriteFile("first", "resolved").RunExpectError("continue").OutputContains("conflict")
+			require.Equal(t, "resolved", wt.fileContent("first"))
+			require.Empty(t, wt.gitStatus())
+			switch change {
+			case "edit":
+				wt.WriteUnstaged("first", "draft")
+			case "metadata":
+				wt.Git("update-ref -d refs/stackit/metadata/b")
+			case "commit":
+				wt.Git("commit --allow-empty -m later")
+			}
+			if change != "clean" {
+				tip, status := sh.revParse("b"), wt.gitStatus()
+				sh.RunExpectError("abort --force").OutputContains("stackit continue")
+				require.DirExists(t, filepath.Join(sh.Dir(), ".git", "rebase-merge"))
+				require.Equal(t, tip, sh.revParse("b"))
+				require.Equal(t, status, wt.gitStatus())
+				return
+			}
+			sh.Run("abort --force").OnBranch("a")
+			require.Equal(t, before, sh.revParse("b"))
+			require.Equal(t, meta, sh.revParse("refs/stackit/metadata/b"))
+			require.Equal(t, "b", wt.fileContent("first"))
+			require.Empty(t, wt.gitStatus())
+		})
+	}
+}
+
 func TestAbortEarlierWorktreeGroup(t *testing.T) {
 	t.Parallel()
 	sh := NewTestShellInProcess(t)

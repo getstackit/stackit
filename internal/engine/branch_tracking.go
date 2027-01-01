@@ -315,7 +315,8 @@ func (e *engineImpl) setParentPreservingDivergence(ctx context.Context, branch B
 		return fmt.Errorf("divergence point %s is not an ancestor of %s: cannot preserve divergence point", oldDivergencePoint, branch.Name())
 	}
 
-	return e.updateParentRevision(ctx, branch.Name(), oldDivergencePoint)
+	_, err = e.updateParentRevision(ctx, branch.Name(), oldDivergencePoint)
+	return err
 }
 
 // ReparentBranch changes a branch's parent while automatically preserving its
@@ -606,8 +607,9 @@ func (e *engineImpl) validateLinearSiblingSplit(ctx context.Context, parent, bra
 
 // updateParentRevision updates the parent revision in metadata using transaction API
 // with retry logic for concurrent modification resilience.
-func (e *engineImpl) updateParentRevision(ctx context.Context, branchName string, parentRev string) error {
-	return e.WithRetry(ctx, func() error {
+func (e *engineImpl) updateParentRevision(ctx context.Context, branchName string, parentRev string) (git.RefUpdate, error) {
+	var published git.RefUpdate
+	err := e.WithRetry(ctx, func() error {
 		// Read existing metadata (outside lock for performance)
 		tx := e.BeginTx(fmt.Sprintf("update parent revision: %s", branchName))
 		meta, err := tx.ReadMetadata(ctx, branchName).One()
@@ -621,8 +623,15 @@ func (e *engineImpl) updateParentRevision(ctx context.Context, branchName string
 		if err := tx.UpdateMeta(branchName, meta); err != nil {
 			return err
 		}
-		return tx.Commit(ctx)
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		// This transaction writes exactly one branch. Reading the ref back
+		// here could attribute a later writer's change to this operation.
+		published = tx.published[0]
+		return nil
 	})
+	return published, err
 }
 
 // SetScope updates a branch's scope with retry logic for concurrent modification resilience.

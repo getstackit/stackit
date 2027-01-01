@@ -161,6 +161,12 @@ func ContinueAction(ctx context.Context, deps ContinueDeps, opts ContinueOptions
 
 	// Continue with remaining branches to restack
 	if len(continuation.BranchesToRestack) > 0 {
+		if result.RestackMove != nil {
+			if continuation.RestackMoves == nil {
+				continuation.RestackMoves = make(git.RestackMoves)
+			}
+			continuation.RestackMoves[result.BranchName] = *result.RestackMove
+		}
 		branches := engine.BranchesFromNames(eng, continuation.BranchesToRestack)
 		plan, err := deps.Restack.Planner.Plan(ctx, branches, nil)
 		if err != nil {

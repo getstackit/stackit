@@ -57,6 +57,7 @@ type MetadataTx struct {
 	// Transaction metadata
 	message    string
 	committed  bool
+	published  []git.RefUpdate // exact ref pairs from a successful commit
 	rolledBack bool
 }
 
@@ -348,6 +349,7 @@ func (tx *MetadataTx) Commit(ctx context.Context) error {
 	}
 	tx.eng.mu.Unlock()
 
+	tx.published = refUpdates
 	tx.committed = true
 	return nil
 }

@@ -148,3 +148,17 @@ func (c checker) worktreeUndo() error {
 		{"earlyDelete", "Atomic", concurrent, conflict},
 	}, "TestUndoGitDirectory/submodule", sibling+"unchanged", "TestUndoCreateInLinkedCheckout")
 }
+
+func (c checker) worktreeAbort() error {
+	const fixture = "TestAbortRestackedWorktree/"
+	const unwind = " -> Inspect -> Unwind"
+	const safe = "SafeAbort"
+	return c.protocol("WorktreeAbort", "./internal/integration", []mutation{
+		{"earlyAbort", "Retryable", "Peer(commit) -> Inspect", fixture + "commit"},
+		{"ignoreEdit", safe, "Peer(edit)" + unwind, fixture + "edit"},
+		{"blindTip", safe, "Peer(commit)" + unwind, fixture + "commit"},
+		{"blindMetadata", safe, "Peer(metadata)" + unwind, fixture + "metadata"},
+		{"trackedOnly", safe, "Peer(collision)" + unwind, fixture + "collision"},
+		{"refsOnly", "Restored", "Inspect -> Unwind -> Restore", fixture + "clean"},
+	})
+}

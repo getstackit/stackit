@@ -244,15 +244,20 @@ func resolveDeletions(ctx context.Context, deps CleanBranchesDeps, plannedDeleti
 		filteredStatuses[name] = status
 	}
 
-	plan, branchesWithNewParents, reparentMoves := buildDeletionPlan(ctx, deps, preview, filteredStatuses)
+	topology := preview
+	if topology == nil {
+		topology = deps.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+	}
+	plan, branchesWithNewParents, reparentMoves := buildDeletionPlan(ctx, deps, topology, filteredStatuses)
 
 	// Selection consumes the plan. A checkout can veto a deletion and block
 	// its ancestors, so resolve the whole batch before moving any children.
 	candidates := maps.Clone(plan.branches)
-	selection, err := prepareDeletions(ctx, deps, plan, preview)
+	selection, err := prepareDeletions(ctx, deps, plan, topology)
 	if err != nil {
 		return nil, err
 	}
+	protectWorktreeAnchors(ctx, deps, topology, selection, preview == nil)
 	deleted := selection.branches
 	var blocked []string
 	deletedBranches := make(map[string]string, len(deleted))

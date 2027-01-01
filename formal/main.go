@@ -58,8 +58,8 @@ func (c checker) run(test check) ([]byte, error) {
 			return nil, err
 		}
 		config = fmt.Appendf(config, "\nCONSTANT Fault = %q\n", test.fault)
-		if test.violation == witness {
-			config = append(config, "INVARIANT "+witness+"\n"...)
+		if test.fault == noFault && test.violation != "" && test.violation != progressProperty {
+			config = append(config, "INVARIANT "+test.violation+"\n"...)
 		}
 		if err := os.WriteFile(filepath.Join(dir, cfg), config, 0o600); err != nil {
 			return nil, err

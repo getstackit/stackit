@@ -166,8 +166,19 @@ func (c checker) anchorRemoval() error {
 	}, "TestWorktreeRemovalProtectsAnchorCommits/from", "TestWorktreeRemoveAcceptsRecordedUpstreamMarker"); err != nil {
 		return err
 	}
-	_, err := replay.Run("./internal/actions/sync", []string{"TestSyncKeepsPlainGitCommitsOnWorktreeAnchor"})
-	return err
+	if _, err := replay.Run("./internal/actions/sync", []string{"TestSyncKeepsPlainGitCommitsOnWorktreeAnchor"}); err != nil {
+		return err
+	}
+	if _, err := c.run(check{model: "AnchorRemoval", fault: noFault, violation: "NoLandedCleanupYet"}); err != nil {
+		return err
+	}
+	const cleanup = "TestSyncRetiresAnchorAfterRewrittenLanding/"
+	const prepared = "Commit -> Stack -> Land -> PrepareCleanup -> "
+	return c.protocol("AnchorRemoval", "./internal/integration", []mutation{
+		{"trustReport", "VerifiedArchive", "Commit -> Stack -> ReportMerged -> PrepareCleanup -> Archive", cleanup + "unverified"},
+		{"skipArchive", "KeepLandedTip", prepared + "Archive -> RetireStack", cleanup + "squash"},
+		{"ignoreArchiveFailure", "KeepLandedTip", prepared + "LockArchive -> RetireStack", cleanup + "ref_locked"},
+	}, cleanup+"rebase", "TestRemoveAnchorAfterInterruptedSyncCleanup")
 }
 
 func (c checker) worktreeCleanup() error {

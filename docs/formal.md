@@ -232,7 +232,14 @@ The model assumes atomic Git ref updates.
 [Removal fixtures](../internal/actions/worktree/actions_test.go) cover
 detach, force, prune, and each of these ref races, including a fresh
 retry after creating the rescue branch. The [sync fixture](../internal/actions/sync/worktree_cleanup_test.go)
-checks automatic cleanup.
+checks automatic cleanup, including ref publication before the last
+protecting child disappears. [Rewritten landing fixtures](../internal/integration/sync_anchor_cleanup_test.go)
+check squash and rebase landings, stale merged PR state, and an archive ref
+lock. The model requires the exact anchor commit to remain recoverable and
+holds both the checkout and child when the archive write fails. Git checks
+the observed anchor, child, metadata and trunk refs when publishing the
+archive. The model assumes those refs stay stable through subsequent
+checkouts and branch cleanup.
 
 `mise run formal WorktreeCleanup` checks [sync cleanup](../formal/WorktreeCleanup.tla).
 The checkout running sync must survive automatic cleanup. The Git fixture

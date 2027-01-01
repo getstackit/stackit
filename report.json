@@ -1,1 +1,1 @@
-[{"n":4020,"time":"2027-01-01T15:20:41.439Z","kind":"work-pushed","branch":"fix/multi-stack-dependencies","commit":"3459921e04bfe195c153e726d6e12666bdbf50f9","title":"fix: block consolidation of dependent worktree stacks","by":"jonnii"}]
+[{"n":4021,"time":"2027-01-01T15:20:43.259Z","kind":"noted","changes":{"queue/main":[{"at":["stacks","on","fix/multi-stack-dependencies"],"to":"main"},{"at":["stacks","on","fix/submit-live-base"],"to":"main"},{"at":["stacks","on","fix/undo-ignored-collisions"],"to":"main"},{"at":["stacks","on","fix/windows-archive-sync"],"to":"main"}]}}]

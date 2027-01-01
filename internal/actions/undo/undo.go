@@ -10,6 +10,7 @@ import (
 	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/actions/handler"
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/internal/timeutil"
 )
@@ -38,6 +39,7 @@ type Deps struct {
 
 // Action performs the undo operation
 func Action(ctx context.Context, deps Deps, opts Options, h Handler) error {
+	ctx = git.WithoutSubmoduleRecursion(ctx)
 	eng := deps.Engine
 
 	// Use null handler if none provided

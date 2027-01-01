@@ -77,6 +77,14 @@ func gitCommand(args ...string) command {
 
 type commandEnvKey struct{}
 
+type noRecurseKey struct{}
+
+// WithoutSubmoduleRecursion confines recovery to the superproject. Its
+// snapshots include gitlinks, never the nested checkouts or their indexes.
+func WithoutSubmoduleRecursion(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noRecurseKey{}, true)
+}
+
 // WithCommandEnv appends variables to Git processes run with ctx.
 func WithCommandEnv(ctx context.Context, env ...string) context.Context {
 	inherited, _ := ctx.Value(commandEnvKey{}).([]string)
@@ -163,6 +171,9 @@ func (r *runner) exec(ctx context.Context, c command) (string, error) {
 	}
 
 	args := c.args
+	if c.name == gitBinary && ctx.Value(noRecurseKey{}) == true {
+		args = slices.Concat([]string{"-c", "submodule.recurse=false"}, args)
+	}
 	if c.name == gitBinary && c.output == outputCapture {
 		args = slices.Concat(parsedOutputConfig, args)
 	}

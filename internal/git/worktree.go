@@ -481,19 +481,16 @@ func (r *runner) WorktreeHasUncommittedChanges(ctx context.Context, worktreePath
 }
 
 // WorktreeHasEditsBlockingRestore checks for edits a snapshot restore could overwrite.
-// After rebase --abort, a submodule checkout can still be at the other
-// commit. A superproject stash cannot save that difference or untracked
-// files inside a submodule. Let Git apply the repository's ignore settings.
+// Abort and undo run without submodule recursion. Ignore edits inside nested
+// checkouts, but keep staged gitlinks visible even with ignore=all.
 func (r *runner) WorktreeHasEditsBlockingRestore(ctx context.Context, path WorktreePath) (bool, error) {
-	status, err := r.RunRaw(ctx, "-C", path.String(), "status", "--porcelain=v2", "-z", "--untracked-files=no")
+	status, err := r.RunRaw(ctx, "-C", path.String(), "status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty")
 	if err != nil {
 		return false, err
 	}
 	for entry := range strings.SplitSeq(status, "\x00") {
-		// An explicit submodule ignore=none can still show U with -uno.
-		// Accept only unstaged changes with no tracked nested edits (M).
-		if entry == "" || strings.HasPrefix(entry, "1 .M SC.. ") ||
-			strings.HasPrefix(entry, "1 .M SC.U ") || strings.HasPrefix(entry, "1 .M S..U ") {
+		// Git still reports a nested HEAD at a different commit.
+		if entry == "" || strings.HasPrefix(entry, "1 .M SC.. ") {
 			continue
 		}
 		return true, nil

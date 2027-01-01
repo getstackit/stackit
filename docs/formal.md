@@ -307,6 +307,18 @@ inspection as one step and assumes stable checkout locations and registrations.
 It excludes file restoration, Git operations in progress and changes to
 unheld branches outside managed stacks.
 
+[UndoRetry](../formal/UndoRetry.tla) covers a refusal on a dirty checkout
+followed by a stash and a fresh invocation of undo. The retry rechecks
+tracked edits, untracked paths that collide with the saved tree, and
+whether a branch it would remove is now checked out by another worktree.
+An explicit undo can still remove an unheld branch with a newer commit.
+The fixture saves that commit with a tag and checks that the tag survives.
+It restores the snapshot's captured edits while leaving the user's new
+stash intact. The [Git fixtures](../internal/integration/undo_retry_test.go)
+exercise staged and unstaged edits and each of these external changes.
+The model considers one change after stashing and treats each invocation
+as a single step.
+
 [UndoPrefixSwap](../formal/UndoPrefixSwap.tla) covers the extra transaction
 needed when the name to restore is a prefix of a newer ref, or vice versa.
 Undo temporarily saves the conflicting refs before publishing the snapshot.

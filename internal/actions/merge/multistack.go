@@ -44,6 +44,15 @@ func ExecuteMultiStack(ctx context.Context, deps Deps, opts MultiStackOptions) (
 		out.Debug("multistack: %d stacks after filtering", len(stacks))
 	}
 
+	// A --from anchor inherits its source commits even when its source
+	// stack was not selected. A matching remote tip cannot make it safe.
+	topology := eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+	for _, stack := range stacks {
+		if base := topology.WorktreeDependency(stack.RootBranch); base != "" {
+			return nil, fmt.Errorf("worktree %s depends on %s. Land %s first, then restack and submit against %s", stack.RootBranch, base, base, topology.TrunkName())
+		}
+	}
+
 	out.Info("Combining %d stacks...", len(stacks))
 	for _, stack := range stacks {
 		out.Info("  - %s (%d branches)", stack.RootBranch, len(stack.AllBranches))

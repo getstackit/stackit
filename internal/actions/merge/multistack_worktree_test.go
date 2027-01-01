@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
@@ -266,4 +267,27 @@ func splitLines(s string) []string {
 		lines = append(lines, s[start:])
 	}
 	return lines
+}
+
+func TestMultiStackRefusesWorktreeDependency(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewRemoteScenario(t).WithStack(map[string]string{"api": "main", "docs": "main"})
+	s.CreateBranchFromQuiet("web", "api").TrackBranch("web", "main")
+	require.NoError(t, s.Engine.SetBranchType(ctx, s.Engine.GetBranch("web"), git.BranchTypeWorktreeAnchor))
+	require.NoError(t, s.Engine.SetWorktreeBase(ctx, "web", "api"))
+	s.CreateBranchFromQuiet("ui", "web").CommitChange("ui", "ui").TrackBranch("ui", "web").Checkout("main").Rebuild()
+	s.RunGit("push", "origin", "api", "docs", "ui")
+
+	for _, published := range []bool{false, true} {
+		if published {
+			// Even a published anchor that passes the remote-tip check
+			// would bring in api through web's ancestry.
+			s.RunGit("push", "origin", "web")
+		}
+		for _, roots := range [][]string{{"docs", "web"}, nil} {
+			_, err := ExecuteMultiStack(ctx, DepsFrom(s.Context), MultiStackOptions{SelectedStacks: roots})
+			require.ErrorContains(t, err, "web depends on api")
+		}
+	}
 }

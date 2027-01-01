@@ -1,1 +1,1 @@
-[{"n":4432,"time":"2027-01-01T16:39:33.525Z","kind":"check-skipped","branch":"fix/abort-rebase-checkout","commit":"1bfdc692540da5ff00bb91ca5e9643221d6b90e9","title":"fix: finish abort across submodule updates and reattach after autostash","stage":"fast","check":"store","among":2,"landing":"968704785d9ba95f212afdb43035d3f366cc2d9b","run":"cf9526149ce1"}]
+[{"n":4433,"time":"2027-01-01T16:39:37.268Z","kind":"noted","changes":{"queue/main":[{"at":["checking"],"gone":true},{"at":["run"],"gone":true},{"at":["with"],"gone":true}]}}]

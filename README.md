@@ -13,6 +13,7 @@
 - [What is Stacking?](#what-is-stacking)
 - [Features](#features)
 - [Installation](#installation)
+- [Upgrading from v0.32.0](#upgrading-from-v0320)
 - [Getting Started](#getting-started)
 - [Command Reference](#command-reference)
 - [Common Workflows](#common-workflows)
@@ -117,6 +118,20 @@ eval "$(stackit shell zsh)"
 
 ---
 
+## Upgrading from v0.32.0
+
+- **Scripts** using `stackit merge status --json` should drop `local_ci_ok` and
+  include `unknown_count` when totaling stacks. A stack can now include open
+  GitHub PRs without a local branch. See [Automation & CI](#automation--ci).
+- **GitHub Actions** users can pick up the new stack order check with
+  `stackit github install --force`. It waits up to a minute for parent metadata
+  during a native stack drain. Save customizations first, then review and
+  commit the [updated workflow](doc/src/integrations/github.md#update-an-existing-workflow).
+- **Worktree users** should run `undo` and `abort` in the original checkout.
+  Stackit can refuse older snapshots to protect work in other checkouts.
+  See [recovery steps](doc/src/guide/troubleshooting.md#recovering-from-a-failed-operation)
+  if a restore is blocked or a previous detach left an unregistered anchor.
+
 ## Getting Started
 
 [Try the complete local walkthrough](https://getstackit.github.io/stackit/start/) without pushing to GitHub.
@@ -210,7 +225,7 @@ stackit merge next --wait  # Merge bottom PR, then restack
 stackit merge ship     # Consolidate into single PR and merge
 ```
 - `stackit merge` launches a wizard. Use Space to select stacks in merge order, Enter to review, and `b` to go back from stack selection or confirmation. Use `--dry-run` to preview.
-- `stackit merge next --wait` merges the bottom-most unmerged PR using GitHub automerge, then restacks remaining branches
+- `stackit merge next --wait` waits for the bottom PR to merge, then restacks the remaining branches
 - `stackit merge ship` consolidates all branches into a single PR for atomic merging
 
 ### GitHub authentication
@@ -313,6 +328,7 @@ stack-submit --stack         # Creates/updates all PRs in the stack
 | Command | Description |
 |:---|:---|
 | `stackit create [name]` | Create a new branch on top of current (use `-w` to create with worktree, `--onto <branch>` to target a specific parent without checking it out) |
+| `stackit impact [branch]` | List affected branches, PRs and dependent worktrees before making an edit |
 | `stackit modify` | Amend the current commit (like `git commit --amend`; use `--into <branch>` to amend a downstack ancestor without checking it out) |
 | `stackit absorb` | Intelligently amend changes to the correct commits in the stack |
 | `stackit split` | Split commits into branches (by commit, hunk, or file; use `--above` for upstack) |
@@ -331,15 +347,25 @@ stack-submit --stack         # Creates/updates all PRs in the stack
 ### Worktree Management
 | Command | Description |
 |:---|:---|
-| `stackit worktree create <name>` | Create a new worktree (auto-cd with shell integration; use `--no-open` to skip) |
-| `stackit worktree list` | List all managed worktrees |
+| `stackit worktree create <name>` | Start from trunk or use `--from <branch>` for a tracked branch. Use `--no-open` to stay in the current directory |
+| `stackit worktree list` | Show worktrees and sessions. Use `--tree` for dependencies or `--needs-attention` to find work to review |
 | `stackit worktree remove <stack>` | Remove an empty managed worktree and delete its hidden anchor (`--force` discards dirty files only) |
 | `stackit worktree open [stack]` | Search managed worktrees or open one directly (auto-cd with shell integration, or print path for `cd $(...)`) |
 | `stackit worktree attach <branch>` | Move an existing stack into a managed worktree by inserting a hidden anchor above it |
 | `stackit worktree detach <name>` | Remove a managed worktree but keep and reparent its real branches |
 | `stackit worktree prune` | Clean up empty or stale managed worktrees |
-| `stackit worktree run -- <cmd>` | Create a generated anchored worktree and run a command inside it |
+| `stackit worktree run -- <cmd>` | Run a foreground tool in a new worktree and record its session. Add `--scope <scope>` before `--` to group runs |
+| `stackit worktree wait --scope <scope>` | Wait for the sessions in a scope and report outstanding work |
+| `stackit worktree inspect <name>` | Review commits, local edits and interrupted Git operations |
+| `stackit worktree conflicts [name]` | Compare changes across checkouts for overlaps and potential merge conflicts |
+| `stackit worktree handoff <name>` | Read a handoff note or save one with `-F <file>` |
+| `stackit worktree claim <name>` | Register a running process as the session owner with `--pid <pid>` |
+| `stackit worktree archive <name>` | Compress tracked and untracked files in an inactive checkout. Ignored files stay on disk |
+| `stackit worktree restore <name>` | Restore the files of an archived checkout |
 | `stackit worktree repair [name]` | Repair stale or legacy managed worktree registrations |
+
+See [parallel sessions and handoffs](doc/src/worktrees/agents.md) and
+[archiving a checkout](doc/src/worktrees/management.md#park-and-restore-a-checkout).
 
 ### Stack Operations
 | Command | Description |
@@ -348,9 +374,10 @@ stack-submit --stack         # Creates/updates all PRs in the stack
 | `stackit restack` | Rebase branches to ensure proper ancestry (`--branch X --upstack`, `--all-stacks`, `--stacks root1,root2`, `--parallel`; `--verbose` shows full branch names and revision hashes in interactive output; piped output always shows full names) |
 | `stackit get [branch\|PR]` | Sync a stack or specific PR from remote |
 | `stackit foreach` | Run a shell command on each branch (`--upstack`, `--all-stacks`, `--stacks`, `--parallel`) |
-| `stackit submit` | Push branches and create/update GitHub PRs (alias: `ss` for `--stack`) |
+| `stackit submit` | Push branches and create or update GitHub PRs (`ss` includes the whole stack). Use `--merge-when-ready` to request auto-merge for PRs targeting trunk |
 | `stackit sync` | Pull trunk and clean up merged branches. Use `--restack --all-stacks` to restack every stack on this trunk. Use `--verbose` for full branch names and revisions in interactive output. Piped output always shows full names. |
 | `stackit merge` | Interactive merge wizard (use `merge next` or `merge ship` for non-interactive) |
+| `stackit merge status` | Browse GitHub PR readiness and unpublished branches. Press `r` to refresh or use `--all` for the team |
 | `stackit reorder` | Interactively reorder branches in your stack |
 | `stackit move` | Rebase a branch (and its children) onto a new parent |
 | `stackit pluck` | Extract a single branch from a stack (reparents children to grandparent) |
@@ -359,7 +386,7 @@ stack-submit --stack         # Creates/updates all PRs in the stack
 | Command | Description |
 |:---|:---|
 | `stackit agent install` | Setup integration files for Cursor, Claude Code, and Codex |
-| `stackit github install` | Install GitHub Action CI checks for branch locking |
+| `stackit github install` | Install GitHub Actions checks for branch locks and merge order |
 | `stackit precommit install` | Install git pre-commit hook for branch state validation |
 | `stackit precommit uninstall` | Remove the git pre-commit hook |
 | `stackit prepush install` | Install git pre-push hook for branch state validation (also `uninstall`, `verify`) |

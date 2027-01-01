@@ -40,15 +40,58 @@ stackit abort
 
 ## Recovering from a failed operation
 
-Stackit automatically saves state before operations.
+Run recovery commands in the checkout where you started the operation.
+Each worktree has its own snapshots, but restoring branches can affect
+other checkouts.
 
-**Solution**: Undo the last operation:
+**If a restack is still in progress**, use `stackit abort`. Stackit checks
+whether it can restore the affected branches before canceling Git's rebase.
+If a file blocks the restore, save it outside the affected checkout and
+retry `stackit abort`. If another commit landed on the branch, resolve the
+conflict and run `stackit continue` to keep the restack. Review `git diff --cached`
+in any sibling checkout that had edits before committing there.
+
+**If the operation finished**, save your current edits and run `stackit undo`
+to choose a snapshot. Stackit can refuse an older snapshot if another
+checkout changed a branch or its metadata, or if restoring a detached
+worktree's anchor would leave it unregistered. Choose a snapshot taken
+after that change or undo your local edit manually.
+
+## Interrupted worktree attachment
+
+Retry `stackit worktree attach <branch>` with the original `--name` if you
+used one. If Stackit reports missing or changed tracked files, run
+`git status` in the affected checkout. Save your drafts elsewhere before
+restoring any paths. The following command discards staged and unstaged
+changes to the specified file.
 
 ```bash
-stackit undo
+git restore --source=HEAD --staged --worktree -- <path>
 ```
 
-This restores branches and metadata to the state before the last command.
+Retry the attachment from the original checkout. When Stackit resumes an
+attachment, it skips warm starts and post-create hooks. Check your local
+setup before continuing.
+
+## Worktree anchor has no registration
+
+Undoing a detach in v0.32.0 could restore a hidden anchor without its
+registration. Let any active attach or repair finish. From the main
+checkout, use the exact anchor name in the error.
+
+```bash
+git worktree list
+stackit worktree repair <anchor>
+```
+
+Repair without a target skips unregistered anchors. If targeted repair
+finds no checkout, check for a moved or missing directory first. If you
+need a new checkout, choose an unused path and retry the repair.
+
+```bash
+git worktree add <unused-path> <anchor>
+stackit worktree repair <anchor>
+```
 
 ## Stack is out of sync with remote
 
@@ -149,15 +192,10 @@ gh auth login
 
 ## Worktree already exists
 
-If you try to create a worktree that already exists:
-
-**Solution**: Remove the existing worktree first:
-
-```bash
-stackit worktree remove <stack-name>
-```
-
-Or navigate to the existing worktree:
+If [attachment was interrupted](#interrupted-worktree-attachment), retry
+it with the original arguments. For a registered worktree, open the
+existing checkout to inspect it before deciding whether to
+[remove it](../worktrees/management.md#removing-a-worktree).
 
 ```bash
 # With shell integration

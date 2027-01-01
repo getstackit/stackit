@@ -113,7 +113,8 @@ Most stackit commands save a snapshot before making changes:
 stackit undo
 ```
 
-This restores branches and metadata to the state before the last command.
+Run it in the worktree where you made the change. If Stackit refuses to
+restore a snapshot, follow the [recovery steps](../guide/troubleshooting.md#recovering-from-a-failed-operation).
 
 !!! warning
     Commit or stash your current edits first. Choose a saved snapshot carefully. Undo resets your working tree and cannot reverse a remote push.

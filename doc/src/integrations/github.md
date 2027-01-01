@@ -30,13 +30,21 @@ This creates `.github/workflows/stackit.yml` in your repository.
 !!! note
     You'll need to commit and push this file for the checks to take effect.
 
-### Force Overwrite
+### Update an existing workflow
 
-If the workflow file already exists:
+Upgrading the CLI leaves the installed workflow unchanged. If you installed
+it with v0.32.0 or earlier, update it to pick up the new stack order check.
+When GitHub retargets a PR to `main` during a [native stack](github-stacks.md)
+drain, the check now waits up to a minute for Stackit to publish the new parent.
+
+Save any local edits first. `--force` replaces the workflow file.
 
 ```bash
 stackit github install --force
+git diff -- .github/workflows/stackit.yml
 ```
+
+Reapply any customizations you need, then commit and push the reviewed file.
 
 ## How It Works
 

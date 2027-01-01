@@ -21,6 +21,31 @@ This creates:
 - A new anchor branch `my-feature` tracked by stackit
 - A worktree directory at `../<repo-name>-stacks/my-feature/`
 
+## Build on another branch
+
+Suppose the cart UI needs an API that's still under review. Commit the API
+changes on a local branch tracked by Stackit, then start a separate checkout
+for the UI.
+
+```bash
+stackit worktree create frontend --from cart-api
+stackit worktree list --tree
+```
+
+`cart-api` stays in its original checkout. The new worktree starts at its
+committed tip, so staged and unstaged edits stay behind. The first PR
+you create in `frontend` targets `cart-api`. Use `list --tree` to see which
+worktrees depend on each other.
+
+When the API changes, run `stackit restack` in `frontend`. For several
+layers, `stackit restack --all-stacks` updates sources before dependents.
+
+Merge the API first. A single `stackit merge drain` can't cross this
+worktree dependency. After the API lands, run `stackit sync --restack`
+in `frontend`. Check that `stackit submit --stack --dry-run` shows the UI
+targeting trunk, then run `stackit submit --stack` to update the PR.
+Run `stackit sync` from the main checkout to finish cleanup.
+
 ## Opening After Creation
 
 With shell integration you enter the new directory automatically. To stay in the current directory, use

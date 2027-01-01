@@ -153,3 +153,12 @@ func (c checker) worktreeUndo() error {
 		{"earlyDelete", "Atomic", concurrent, conflict},
 	}, sibling+"unchanged", "TestUndoCreateInLinkedCheckout")
 }
+
+func (c checker) worktreeConcurrency() error {
+	const fixture = "TestWorktreeAuthority/"
+	return c.protocol("WorktreeConcurrency", "./internal/integration", []mutation{
+		{"earlyUnlock", "Authority", "Read -> Begin -> Publish", fixture + "modify"},
+		{"lateLock", "Authority", "Begin -> Read -> Publish", fixture + "worktree_attach"},
+		{"twoTransfers", "Exclusive", "Begin -> Compete", fixture + "worktree_repair"},
+	}, fixture+"create", fixture+"worktree_detach")
+}

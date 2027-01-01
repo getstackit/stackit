@@ -47,6 +47,15 @@ type ContinuationState struct {
 	// stackit by whether the rebased branch still sits at
 	// ExpectedBranchRevision.
 	RollbackPending bool `json:"rollbackPending,omitempty"`
+	// AbortRollback records which branch rewrites an abort has authorized.
+	AbortRollback *AbortRollback `json:"abortRollback,omitempty"`
+}
+
+// AbortRollback binds a retry to the branch tips seen when abort began.
+type AbortRollback struct {
+	BranchTips map[string]string `json:"branchTips"`
+	// Head is the checkout's tip when Git finished unwinding.
+	Head string `json:"head,omitempty"`
 }
 
 // GetContinuationState reads the continuation state from disk

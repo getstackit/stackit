@@ -191,6 +191,7 @@ func (c checker) worktreeAbort() error {
 	const safe = "SafeAbort"
 	const restored = "Restored"
 	const autoFixture = "TestAbortAutoStash/safe"
+	const retry = "TestAbortRetryPreservesNewCommit/"
 	const auto = "AutoStash -> BeginCheckoutAbort -> UnwindCheckout -> CheckCheckout"
 	const manual = "ManualUnwind -> "
 	const publish = " -> CheckCheckout -> RestoreCheckout"
@@ -208,13 +209,17 @@ func (c checker) worktreeAbort() error {
 		{"ignoreAutostash", intact, auto + " -> RestoreCheckout", autoFixture},
 		{"loseRetryDraft", intact, auto + " -> StashDraft -> RetryCheckout" + publish, autoFixture},
 		{"forgetPending", "PendingRollback", auto, autoFixture},
+		{"blindRetry", "KeepRetryCommit", auto + " -> CommitDraft(branch) -> RetryCheckout", retry + "main"},
+		{"leaveCommit", "KeepRetryCommit", auto + " -> CommitDraft(detached) -> RetryCheckout", retry + "detached"},
 		{"skipReattach", "Reattached", auto, autoFixture},
 		{"forceReattach", "BlockedStaysDetached", "AutoStash -> BeginCheckoutAbort -> UnwindCheckout -> OccupyBranch -> CheckCheckout", "TestAbortAutoStash/occupied"},
 		{"rejectGitlinkDrift", "PointerDriftAllowed", "DriftGitlink -> BeginCheckoutAbort -> UnwindCheckout -> CheckCheckout", "TestAbortSubmodule/checkout_drift"},
 		{"ignoreStagedGitlink", intact, manual + "EditCheckout(stagedGitlink)" + publish, "TestAbortSubmodule/staged_gitlink"},
 		{"ignoreManualEdits", intact, manual + "EditCheckout(edit)" + publish, "TestAbortProtectsLocalEditsAfterManualRebaseAbort/b"},
 	}, "TestRollbackAfterPrefixRename/feat", "TestRollbackAfterPrefixRename/feat/one",
-		"TestAbortSubmodule/tracked_edit", "TestAbortProtectsLocalEditsAfterManualRebaseAbort/a")
+		"TestAbortSubmodule/tracked_edit", "TestAbortProtectsLocalEditsAfterManualRebaseAbort/a",
+		retry+"stashed", retry+"child", retry+"new_branch", retry+"legacy_pending",
+		"TestAbortPreservesRestoredAutostashOnOriginalBranch")
 }
 
 func (c checker) worktreeUndo() error {

@@ -16,6 +16,21 @@ type snapshotPlan struct {
 	refresh git.RestackMoves
 }
 
+// checkAbortBranchTips checks the old values that the ref transaction itself
+// will use. Replanning a retry must not acquire leases for new commits or refs.
+func (p *snapshotPlan) checkAbortBranchTips(tips map[string]string) error {
+	for _, update := range p.updates {
+		name, ok := strings.CutPrefix(update.RefName, git.BranchRefPrefix)
+		if !ok || update.VerifyOnly {
+			continue
+		}
+		if tip, recorded := tips[update.RefName]; !recorded || tip != update.OldSHA {
+			return fmt.Errorf("cannot restore %s: its tip changed since abort began", name)
+		}
+	}
+	return nil
+}
+
 // snapshotUpdates runs under e.mu. Compare actual refs, not the engine cache.
 // Omitting unchanged refs also keeps a sibling commit made after inspection
 // out of the transaction. Lease each changed ref against that same inspection.

@@ -278,3 +278,11 @@ func (c checker) progress() error {
 	}
 	return nil
 }
+
+func (c checker) undoIgnored() error {
+	const fixture = "TestUndoIgnoredFiles/"
+	return c.protocol("UndoIgnored", "./internal/integration", []mutation{
+		{"overwriteIgnored", "KeepFile", "Inspect -> Checkout", fixture + "checkout"},
+		{"skipSaved", "KeepFile", "Inspect -> Checkout -> Publish -> Reset", fixture + "reset"},
+	}, fixture+"unrelated")
+}

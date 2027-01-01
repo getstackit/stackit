@@ -169,6 +169,13 @@ func (r *runner) CheckoutBranch(ctx context.Context, branchName string) error {
 	return nil
 }
 
+// CheckoutBranchPreservingIgnored guards the live branch tip, which can
+// differ from the snapshot commit checked before an undo or abort.
+func (r *runner) CheckoutBranchPreservingIgnored(ctx context.Context, branchName string) error {
+	_, err := r.Run(ctx, "checkout", "--no-overwrite-ignore", branchName)
+	return err
+}
+
 func (r *runner) CheckoutBranchForce(ctx context.Context, branchName string) error {
 	if _, err := r.Run(ctx, "checkout", "--force", branchName); err != nil {
 		return fmt.Errorf("failed to force-checkout branch %s: %w", branchName, err)

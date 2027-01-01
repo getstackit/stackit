@@ -1,1 +1,1 @@
-[{"n":2799,"time":"2027-01-01T01:03:25.216Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T01:03:25.214686803Z"}]}}]
+[{"n":2800,"time":"2027-01-01T01:03:58.444Z","kind":"check-passed","branch":"verify/wt-handoff","commit":"3171382580d5e232c8e8e60dd515f73c8c5d85c9","title":"fix: recheck automatic worktree cleanup after session handoff","stage":"fast","check":"test-fast","worker":"github","seconds":21,"try":1,"among":5,"landing":"ac916e9b82ef0612bf5fa302ba0c8f38986e01d0","run":"4022bf0bced8"}]

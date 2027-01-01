@@ -86,7 +86,19 @@ func (e *engineImpl) BatchSetLastModifiedBy(ctx context.Context, branchNames []s
 	now := time.Now()
 
 	message := fmt.Sprintf("set last modified by for %d branches", len(branchNames))
-	return e.updateMetadataBatch(ctx, message, branchNames, func(_ string, meta *git.Meta) *git.Meta {
+	topology := e.StackSnapshot(ctx, SortStrategyAlphabetical)
+	return e.updateMetadataBatch(ctx, message, branchNames, func(name string, meta *git.Meta) *git.Meta {
+		// GitHub only sees the submitted branch. Bind the exception to
+		// the exact anchor so reparenting cannot bless an ordinary parent.
+		if pr := meta.GetPrInfo(); pr != nil {
+			pr.TrunkAnchor = ""
+			parent := getStringValue(meta.GetParentBranchName())
+			if anchor, ok := topology.Branch(parent); ok && anchor.IsWorktreeAnchor() &&
+				topology.parent(name) == parent && topology.PRBase(name) == topology.TrunkName() {
+				pr.TrunkAnchor = parent
+			}
+			meta = meta.WithPrInfo(pr)
+		}
 		return meta.WithLastModifiedBy(modifiedBy).WithLastModifiedAt(&now)
 	})
 }

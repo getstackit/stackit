@@ -93,7 +93,14 @@ func TestDrainReusesNativeRestack(t *testing.T) {
 					parent = "anchor"
 				}
 				require.Equal(t, parent, s.Engine.GetBranch("b").ParentOrTrunk())
-				require.Equal(t, parent, remoteMetadataParent(t, s.Scene.Repo, remote, "b"))
+				metadata := remoteBranchMetadata(t, s.Scene.Repo, remote, "b")
+				require.Equal(t, parent, metadata.ParentBranchName)
+				if tt.worktree {
+					require.Equal(t, parent, metadata.PRInfo.TrunkAnchor)
+					require.Equal(t, new("main"), metadata.PRInfo.Base)
+				} else {
+					require.Empty(t, metadata.PRInfo.TrunkAnchor)
+				}
 				require.Equal(t, "main", s.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical).PRBase("b"))
 				require.Equal(t, "b", remoteMetadataParent(t, s.Scene.Repo, remote, "c"))
 			}

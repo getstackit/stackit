@@ -78,11 +78,21 @@ func seedMockPR(cfg *testhelpers.MockGitHubServerConfig, branch, base string, nu
 // reaches the remote.
 func remoteMetadataParent(t *testing.T, repo *testhelpers.GitRepo, remoteDir, branch string) string {
 	t.Helper()
+	return remoteBranchMetadata(t, repo, remoteDir, branch).ParentBranchName
+}
+
+type publishedMetadata struct {
+	ParentBranchName string                `json:"parentBranchName"`
+	PRInfo           git.PrInfoPersistence `json:"prInfo"`
+}
+
+func remoteBranchMetadata(t *testing.T, repo *testhelpers.GitRepo, remoteDir, branch string) publishedMetadata {
+	t.Helper()
 
 	out, err := repo.RunGitCommandAndGetOutput("ls-remote", remoteDir, "refs/stackit/metadata/"+branch)
 	require.NoError(t, err)
 	if strings.TrimSpace(out) == "" {
-		return "" // no metadata ref pushed at all
+		return publishedMetadata{} // no metadata ref pushed at all
 	}
 	sha := strings.Fields(strings.TrimSpace(out))[0]
 
@@ -91,11 +101,9 @@ func remoteMetadataParent(t *testing.T, repo *testhelpers.GitRepo, remoteDir, br
 	blob, err := repo.RunGitCommandAndGetOutput("cat-file", "-p", sha)
 	require.NoError(t, err)
 
-	var meta struct {
-		ParentBranchName string `json:"parentBranchName"`
-	}
+	var meta publishedMetadata
 	require.NoError(t, json.Unmarshal([]byte(blob), &meta))
-	return meta.ParentBranchName
+	return meta
 }
 
 // TestDrainPushesRestackedBranchesToRemote covers the drain stall: after each

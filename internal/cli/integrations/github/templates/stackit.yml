@@ -95,7 +95,12 @@ jobs:
           # Check parent branch.
           # If parent is trunk (main), this PR is at the bottom of the stack and can be merged.
           read_parent() {
-            git show "$REF" | jq -r '.parentBranchName // empty'
+            # A worktree anchor is local. Require both the submitted base
+            # and the event to agree before skipping that exact parent.
+            git show "$REF" | jq -r --arg base "$BASE_BRANCH" '
+              if $base == "main" and .prInfo.base == $base
+                 and .prInfo.trunkAnchor != null and .prInfo.trunkAnchor == .parentBranchName
+              then $base else .parentBranchName // empty end'
           }
           PARENT_BRANCH=$(read_parent)
 

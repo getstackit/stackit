@@ -21,11 +21,11 @@ import (
 // the worktree was created), and WithStack commits on every branch it makes.
 // That difference is the whole bug — a commit-less anchor is an ancestor of
 // trunk, so the landed check treats it as already merged.
-func withWorktreeAnchor(t *testing.T, s *scenario.Scenario, name string) {
+func withWorktreeAnchor(t *testing.T, s *scenario.Scenario) {
 	t.Helper()
-	s.CreateBranchFromQuiet(name, "main").Rebuild()
-	s.TrackBranch(name, "main")
-	require.NoError(t, s.Engine.SetBranchType(t.Context(), s.Engine.GetBranch(name), git.BranchTypeWorktreeAnchor))
+	s.CreateBranchFromQuiet("anchor", "main").Rebuild()
+	s.TrackBranch("anchor", "main")
+	require.NoError(t, s.Engine.SetBranchType(t.Context(), s.Engine.GetBranch("anchor"), git.BranchTypeWorktreeAnchor))
 }
 
 // TestRestackBranchesFastForwardsWorktreeAnchor covers the ordering half of
@@ -37,7 +37,7 @@ func withWorktreeAnchor(t *testing.T, s *scenario.Scenario, name string) {
 func TestRestackBranchesFastForwardsWorktreeAnchor(t *testing.T) {
 	t.Parallel()
 	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
-	withWorktreeAnchor(t, s, "anchor")
+	withWorktreeAnchor(t, s)
 
 	oldSHA, err := s.Engine.GetBranch("anchor").Revision(t.Context())
 	require.NoError(t, err)
@@ -67,7 +67,7 @@ func TestRestackBranchesFastForwardsWorktreeAnchor(t *testing.T) {
 func TestRestackBranchesDoesNotReplayTrunkOntoAnchorChild(t *testing.T) {
 	t.Parallel()
 	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
-	withWorktreeAnchor(t, s, "anchor")
+	withWorktreeAnchor(t, s)
 
 	s.CreateBranchFromQuiet("feature", "anchor").
 		CommitChange("feature", "feat: feature").
@@ -96,7 +96,7 @@ func TestRestackBranchesDoesNotReplayTrunkOntoAnchorChild(t *testing.T) {
 func TestRestackBranchesMissingRecordedRevDoesNotReplayTrunk(t *testing.T) {
 	t.Parallel()
 	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
-	withWorktreeAnchor(t, s, "anchor")
+	withWorktreeAnchor(t, s)
 
 	s.CreateBranchFromQuiet("feature", "anchor").
 		CommitChange("feature", "feat: feature").
@@ -120,4 +120,42 @@ func TestRestackBranchesMissingRecordedRevDoesNotReplayTrunk(t *testing.T) {
 
 	require.Equal(t, 1, s.BranchCommitCount("feature"),
 		"feature must contain only its own commit, not trunk commits replayed from a stale anchor merge-base")
+}
+
+func TestRestackBranchesPreservesAnchorCommitOnEmptyChild(t *testing.T) {
+	t.Parallel()
+	for _, base := range []string{"", "main"} {
+		t.Run("base="+base, func(t *testing.T) {
+			t.Parallel()
+			assertRestackBranchesPreservesAnchorCommit(t, base)
+		})
+	}
+}
+
+func assertRestackBranchesPreservesAnchorCommit(t *testing.T, base string) {
+	t.Helper()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+	withWorktreeAnchor(t, s)
+	ctx := t.Context()
+	if base != "" {
+		require.NoError(t, s.Engine.SetWorktreeBase(ctx, "anchor", base))
+	}
+	s.Checkout("anchor").CommitChange("anchor.txt", "local anchor commit").
+		CreateBranchFromQuiet("child", "anchor").Rebuild().TrackBranch("child", "anchor")
+	anchor, child := s.Engine.GetBranch("anchor"), s.Engine.GetBranch("child")
+	oldChild, err := child.Revision(ctx)
+	require.NoError(t, err)
+
+	result, err := s.Engine.RestackBranches(ctx, engine.BranchesOf(anchor, child), engine.RestackOpts{})
+	require.NoError(t, err)
+	require.Equal(t, engine.RestackDone, result.Results["anchor"].Result)
+	require.Equal(t, engine.RestackUnneeded, result.Results["child"].Result)
+	childRev, err := child.Revision(ctx)
+	require.NoError(t, err)
+	require.Equal(t, oldChild, childRev)
+
+	s.Checkout("main").Commit("advance trunk")
+	_, err = s.Engine.RestackBranches(ctx, engine.BranchesOf(anchor, child), engine.RestackOpts{})
+	require.NoError(t, err)
+	require.Equal(t, 1, s.BranchCommitCount("child"))
 }

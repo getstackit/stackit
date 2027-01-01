@@ -80,16 +80,19 @@ func TestAbortAction(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		// The conflict workflow binds the rollback to the snapshot the halted
-		// command took.
-		bindContinuationToLatestSnapshot(t, s)
-		continuationPath := filepath.Join(s.Scene.Dir, ".git", ".stackit_continue")
-
 		// Move the branch on, so restoring it is observable.
 		s.Checkout("feature").Commit("work the halted command did")
 		movedSHA, err := s.Engine.GetBranch("feature").Revision(t.Context())
 		require.NoError(t, err)
 		require.NotEqual(t, initialSHA, movedSHA)
+
+		// Simulate a retry that recorded the halted command's branch move.
+		bindContinuationToLatestSnapshot(t, s)
+		state, err := config.GetContinuationState(s.Scene.Dir)
+		require.NoError(t, err)
+		state.AbortRollback = &config.AbortRollback{BranchTips: map[string]string{"refs/heads/feature": movedSHA}}
+		require.NoError(t, config.PersistContinuationState(s.Scene.Dir, state))
+		continuationPath := filepath.Join(s.Scene.Dir, ".git", ".stackit_continue")
 
 		// Run abort
 		err = abort.Action(t.Context(), abortDeps(s), abort.Options{Force: true}, nil)

@@ -56,7 +56,11 @@ back earlier steps. Save any new tracked edits with `git stash` before
 retrying `stackit abort`. Even `--force` leaves those edits in place.
 
 If Git reapplies an autostash during abort, Stackit tries to return to
-the original branch before asking you to save those edits. A submodule
+the original branch before asking you to save those edits. Stash them,
+retry `stackit abort`, then reapply the stash. If you commit the edits
+instead, Stackit refuses a retry that would remove your new commit.
+
+A submodule
 checked out at a different commit alone won't block rollback. A staged
 submodule update still counts as a change to the parent repository.
 

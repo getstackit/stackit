@@ -104,12 +104,23 @@ StashDraft ==
     /\ pc = "checkoutRefused" /\ checkout.draft = "worktree"
     /\ checkout' = [checkout EXCEPT !.draft = "stash"]
     /\ UNCHANGED <<pc, change, live, tip, files, attached>>
+\* Instead of stashing, the user may commit the restored edits. Retrying
+\* cannot treat a clean index as consent to rewind that new ref or HEAD.
+CommitDraft(t) ==
+    /\ pc = "checkoutRefused" /\ checkout.source = "auto"
+    /\ checkout.draft = "worktree" /\ ~checkout.blocked
+    /\ checkout' = [checkout EXCEPT !.draft = t]
+    /\ attached' = (t = "branch")
+    /\ UNCHANGED <<pc, change, live, tip, files>>
 ReleaseBranch ==
     /\ pc = "checkoutRefused" /\ checkout.blocked /\ checkout.draft = "stash"
     /\ checkout' = [checkout EXCEPT !.blocked = FALSE]
     /\ UNCHANGED <<pc, change, live, tip, files, attached>>
 RetryCheckout ==
-    /\ pc = "checkoutRefused" /\ checkout.draft = "stash" /\ ~checkout.blocked
+    /\ pc = "checkoutRefused" /\ ~checkout.blocked
+    /\ checkout.draft = "stash"
+       \/ (checkout.draft = "branch" /\ Fault = "blindRetry")
+       \/ (checkout.draft = "detached" /\ Fault = "leaveCommit")
     /\ ~checkout.retried /\ (checkout.source # "auto" \/ checkout.pending)
     /\ pc' = "manualCheckout"
     /\ checkout' = [checkout EXCEPT !.retried = TRUE]
@@ -128,6 +139,7 @@ Next == (\E t \in {"edit", "collision", "commit", "metadata", "refLock"} : Peer(
         \/ AutoStash \/ ManualUnwind \/ DriftGitlink \/ OccupyBranch
         \/ (\E t \in {"edit", "stagedGitlink"} : EditCheckout(t))
         \/ BeginCheckoutAbort \/ UnwindCheckout \/ CheckCheckout
+        \/ (\E t \in {"branch","detached"} : CommitDraft(t))
         \/ StashDraft \/ ReleaseBranch \/ RetryCheckout \/ RestoreCheckout
         \/ (pc \in {"done", "refused", "checkoutDone", "checkoutRefused"} /\ UNCHANGED vars)
 
@@ -137,9 +149,10 @@ Restored == pc = "done" => (attached /\ tip = "original" /\ files = (IF change =
 
 CheckoutIntact ==
     /\ ((pc \in {"checkoutRefused", "checkoutDone"} /\ checkout.source \in {"auto", "edit", "stagedGitlink"})
-        => checkout.draft \in {"worktree", "stash"})
+        => checkout.draft \in {"worktree", "stash", "branch", "detached"})
     /\ (pc = "checkoutRefused" => (tip = "moved" /\ files = "moved"))
 PointerDriftAllowed == checkout.source = "gitlink" => pc # "checkoutRefused"
+KeepRetryCommit == checkout.draft \in {"branch","detached"} => pc = "checkoutRefused"
 Reattached ==
     (pc = "checkoutRefused" /\ checkout.source = "auto" /\ checkout.draft = "worktree"
      /\ ~checkout.blocked) => attached

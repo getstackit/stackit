@@ -269,6 +269,11 @@ unwound the rebase. The [submodule and autostash fixtures](../internal/integrati
 and [manual Git abort fixture](../internal/integration/abort_preserves_work_test.go)
 exercise these paths against Git.
 
+The [retry fixture](../internal/integration/abort_retry_test.go) also commits
+the restored edits before a second abort. `KeepRetryCommit` rejects retries
+that would rewind a new branch tip or abandon a detached commit. Stashing
+instead still allows rollback of the changes made by the original command.
+
 The model treats the post-unwind safety check and reattachment attempt as
 one step. It models a branch becoming occupied after preflight and assumes
 stable checkout locations and refs during restoration. The implementation

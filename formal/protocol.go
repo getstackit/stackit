@@ -83,19 +83,24 @@ func (c checker) metadata() error {
 
 func (c checker) anchorReplay() error {
 	const keep = "KeepLocal"
+	const exact = "ExactReplay"
 	const create = "Commit -> Create -> Plan -> "
 	const localReplay = create + "Move -> Replay"
 	const transition = "TestRestackWorktreeAfterAnchorSwitchesToTrunk"
 	const landed = "TestSyncRestackWorktreeAfterParentLands/"
 	const local = "TestRestackPreservesCommitMadeOnWorktreeAnchor/"
+	const dependent = "TestRestackPreservesLocalCommitOnDependentAnchor/"
+	const from = "CommitOnSource -> Create -> Plan -> Move -> Replay"
 	return c.protocol("AnchorReplay", "./internal/integration", []mutation{
+		{"trustDependent", keep, from, dependent + "restack"},
+		{"loseSource", exact, from, "TestRestackPreservesLocalCommitAfterDependentAnchorSwitchesToTrunk"},
 		{"trustFork", keep, localReplay, local + "restack"},
 		{"moveAlone", keep, "Commit -> Plan -> Move", "TestRestackKeepsAnchorCommitWithoutChild"},
 		{"staleChild", keep, create + "ReplaceChild -> Move", "TestRestackAnchorAfterChildMoves"},
-		{"forgetParent", "ExactReplay", "Reparent -> Replay", landed + "squash-with-edits"},
-		{"forgetSource", "ExactReplay", "LandSource -> Replay", transition},
+		{"forgetParent", exact, "Reparent -> Replay", landed + "squash-with-edits"},
+		{"forgetSource", exact, "LandSource -> Replay", transition},
 		{"reuseSource", keep, "LandSource -> Replay -> " + localReplay, transition},
-	}, local+"sync_--restack", landed+"squash", landed+"rebase", "TestRestackPreservesRecordedAnchorCommitAfterMarkerMoves")
+	}, local+"sync_--restack", dependent+"sync_--restack", landed+"squash", landed+"rebase", "TestRestackPreservesRecordedAnchorCommitAfterMarkerMoves")
 }
 
 func (c checker) worktree() error {

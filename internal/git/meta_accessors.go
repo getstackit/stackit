@@ -2,6 +2,7 @@ package git
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 )
 
@@ -15,6 +16,7 @@ type MetaFields struct {
 	Scope                *string
 	LockReason           LockReason
 	WorktreeBase         string
+	WorktreeBaseHistory  []string
 	BranchType           BranchType
 	LastModifiedBy       *ModifiedBy
 	LastModifiedAt       *time.Time
@@ -38,6 +40,7 @@ func NewMetaFrom(f MetaFields) *Meta {
 		scope:                f.Scope,
 		lockReason:           f.LockReason,
 		worktreeBase:         f.WorktreeBase,
+		worktreeBaseHistory:  slices.Clone(f.WorktreeBaseHistory),
 		branchType:           f.BranchType,
 		lastModifiedBy:       f.LastModifiedBy,
 		lastModifiedAt:       f.LastModifiedAt,
@@ -109,6 +112,21 @@ func (m *Meta) GetWorktreeBase() string {
 		return ""
 	}
 	return m.worktreeBase
+}
+
+// GetWorktreeBaseHistory returns previously consumed worktree source revisions.
+func (m *Meta) GetWorktreeBaseHistory() []string {
+	if m == nil {
+		return nil
+	}
+	return slices.Clone(m.worktreeBaseHistory)
+}
+
+// WithWorktreeBaseHistory stores the revisions still needed for anchored replays.
+func (m *Meta) WithWorktreeBaseHistory(revisions []string) *Meta {
+	cp := m.withCopy()
+	cp.worktreeBaseHistory = slices.Clone(revisions)
+	return &cp
 }
 
 func (m *Meta) WithWorktreeBase(name string) *Meta {
@@ -185,6 +203,7 @@ func (m *Meta) WithParentBranchName(v *string) *Meta {
 	c := m.withCopy()
 	if c.parentBranchName == nil || v == nil || *c.parentBranchName != *v {
 		c.landedParentRevision = ""
+		c.worktreeBaseHistory = nil
 	}
 	c.parentBranchName = v
 	return &c
@@ -283,6 +302,7 @@ type metaJSON struct {
 	Scope                *string            `json:"scope,omitempty"`
 	LockReason           LockReason         `json:"lockReason,omitempty"`
 	WorktreeBase         string             `json:"worktreeBase,omitempty"`
+	WorktreeBaseHistory  []string           `json:"worktreeBaseHistory,omitempty"`
 	BranchType           BranchType         `json:"branchType,omitempty"`
 	LastModifiedBy       *ModifiedBy        `json:"lastModifiedBy,omitempty"`
 	LastModifiedAt       *time.Time         `json:"lastModifiedAt,omitempty"`
@@ -301,6 +321,7 @@ func (m Meta) MarshalJSON() ([]byte, error) {
 		Scope:                m.scope,
 		LockReason:           m.lockReason,
 		WorktreeBase:         m.worktreeBase,
+		WorktreeBaseHistory:  m.worktreeBaseHistory,
 		BranchType:           m.branchType,
 		LastModifiedBy:       m.lastModifiedBy,
 		LastModifiedAt:       m.lastModifiedAt,
@@ -323,6 +344,7 @@ func (m *Meta) UnmarshalJSON(data []byte) error {
 	m.scope = j.Scope
 	m.lockReason = j.LockReason
 	m.worktreeBase = j.WorktreeBase
+	m.worktreeBaseHistory = j.WorktreeBaseHistory
 	m.branchType = j.BranchType
 	m.lastModifiedBy = j.LastModifiedBy
 	m.lastModifiedAt = j.LastModifiedAt

@@ -31,6 +31,12 @@ Commit ==
     /\ pc' = "committed" /\ local' = TRUE /\ anchor' = {"local"}
     /\ child' = {} /\ recorded' = {}
     /\ UNCHANGED <<parentProof, sourceProof>>
+\* A --from marker starts with the upstream's change. The local commit
+\* extends that history before the child records its fork.
+CommitOnSource ==
+    /\ pc = "start" /\ pc' = "committed" /\ local' = TRUE
+    /\ sourceProof' = {"source"} /\ anchor' = sourceProof' \cup {"local"}
+    /\ UNCHANGED <<child, recorded, parentProof>>
 Create ==
     /\ pc = "committed" /\ pc' = "created"
     /\ recorded' = anchor /\ child' = anchor \cup {"own"}
@@ -56,14 +62,17 @@ Move ==
 \* matching proof permits excluding those changes from the replay range.
 Replay ==
     /\ pc = "moved" /\ pc' = "done"
-    /\ LET skip == recorded \subseteq (parentProof \cup sourceProof)
-                    \/ Fault = "trustFork"
-                    \/ (Fault = "reuseSource" /\ sourceProof # {})
-       IN child' = IF skip THEN child \ recorded ELSE child
+    /\ LET mixed == {"local","source"} \subseteq recorded
+           skip == CASE Fault = "trustFork" -> recorded
+                     [] Fault = "trustDependent" /\ mixed -> recorded
+                     [] Fault = "loseSource" /\ mixed -> {}
+                     [] Fault = "reuseSource" /\ ~mixed /\ sourceProof # {} -> recorded
+                     [] OTHER -> recorded \cap (parentProof \cup sourceProof)
+       IN child' = child \ skip
     /\ recorded' = {} /\ parentProof' = {}
     /\ UNCHANGED <<anchor, sourceProof, local>>
 
-Next == Reparent \/ LandSource \/ Commit \/ Create \/ Plan \/ ReplaceChild
+Next == Reparent \/ LandSource \/ Commit \/ CommitOnSource \/ Create \/ Plan \/ ReplaceChild
         \/ Move \/ Replay \/ (pc \in {"held","done"} /\ UNCHANGED vars)
 KeepLocal == local => "local" \in (anchor \cup child)
 ExactReplay == pc = "done" => child = (IF local THEN {"local","own"} ELSE {"own"})

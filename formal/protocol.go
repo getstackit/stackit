@@ -155,8 +155,9 @@ func (c checker) anchorRemoval() error {
 	const fixture = "TestWorktreeAnchorDeletionChecksRefChanges/"
 	if err := c.protocol("AnchorRemoval", "./internal/actions/worktree", []mutation{
 		{"ignoreLocal", keep, "Commit -> Inspect -> Delete", "TestWorktreeRemovalProtectsAnchorCommits/trunk"},
-		{"blindAnchor", keep, race + "ChangeAnchor -> Delete", fixture + "anchor"},
-		{"blindSaved", keep, race + "ChangeSaved -> Delete", fixture + "saved"},
+		{"blindAnchor", keep, race + "CommitAgain -> Delete", fixture + "anchor"},
+		{"blindReset", keep, race + "ResetSaved -> Delete", fixture + "reset"},
+		{"blindMissing", keep, race + "DeleteSaved -> Delete", fixture + "delete"},
 	}, "TestWorktreeRemovalProtectsAnchorCommits/from", "TestWorktreeRemoveAcceptsRecordedUpstreamMarker"); err != nil {
 		return err
 	}

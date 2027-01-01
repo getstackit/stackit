@@ -221,11 +221,14 @@ and parent respectively.
 
 [AnchorRemoval.tla](../formal/AnchorRemoval.tla) checks that retiring a
 worktree marker leaves a local commit reachable from another branch.
-The checker lets either ref change after inspection. Ignoring the local
-commit or omitting either ref check must violate `KeepWork`. The model
-covers one protecting branch and assumes atomic Git ref updates.
+After inspection, plain Git can add another commit on the anchor, reset
+the protecting branch, or delete it. Ignoring the local commit or
+omitting a ref check must violate `KeepWork`. After a refusal, Git can
+create a rescue branch and a fresh inspection can authorize removal.
+The model assumes atomic Git ref updates.
 [Removal fixtures](../internal/actions/worktree/actions_test.go) cover
-detach, force, prune and ref races. The [sync fixture](../internal/actions/sync/worktree_cleanup_test.go)
+detach, force, prune, and each of these ref races, including a fresh
+retry after creating the rescue branch. The [sync fixture](../internal/actions/sync/worktree_cleanup_test.go)
 checks automatic cleanup.
 
 `mise run formal WorktreeCleanup` checks [sync cleanup](../formal/WorktreeCleanup.tla).

@@ -471,7 +471,7 @@ func TestWorktreeRemovalProtectsAnchorCommits(t *testing.T) {
 
 func TestWorktreeAnchorDeletionChecksRefChanges(t *testing.T) {
 	t.Parallel()
-	for _, changed := range []string{"anchor", "saved"} {
+	for _, changed := range []string{"anchor", "reset", "delete"} {
 		t.Run(changed, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -484,10 +484,15 @@ func TestWorktreeAnchorDeletionChecksRefChanges(t *testing.T) {
 			deletion, err := s.Engine.PrepareWorktreeAnchorDeletion(ctx, created.AnchorBranch)
 			require.NoError(t, err)
 
-			if changed == "anchor" {
+			switch changed {
+			case "anchor":
 				s.RunGit("-C", created.Path.String(), "commit", "--allow-empty", "-m", "new plain Git work")
-			} else {
-				s.RunGit("branch", "-f", "saved", "main")
+			case "reset":
+				s.RunGit("-C", created.Path.String(), "switch", "saved")
+				s.RunGit("-C", created.Path.String(), "reset", "--hard", "main")
+				s.RunGit("-C", created.Path.String(), "switch", created.AnchorBranch)
+			case "delete":
+				s.RunGit("branch", "-D", "saved")
 			}
 			tip, err := s.Scene.Repo.GetRevision(created.AnchorBranch)
 			require.NoError(t, err)
@@ -496,6 +501,19 @@ func TestWorktreeAnchorDeletionChecksRefChanges(t *testing.T) {
 			retained, err := s.Scene.Repo.GetRevision(created.AnchorBranch)
 			require.NoError(t, err)
 			require.Equal(t, tip, retained)
+
+			_, err = s.Engine.PrepareWorktreeAnchorDeletion(ctx, created.AnchorBranch)
+			require.ErrorContains(t, err, "has commits that need a branch")
+			s.RunGit("branch", "rescue", tip)
+			require.Error(t, deletion.Delete(ctx))
+			retry, err := s.Engine.PrepareWorktreeAnchorDeletion(ctx, created.AnchorBranch)
+			require.NoError(t, err)
+			require.NoError(t, retry.Delete(ctx))
+			_, err = s.Scene.Repo.GetRevision(created.AnchorBranch)
+			require.Error(t, err)
+			rescued, err := s.Scene.Repo.GetRevision("rescue")
+			require.NoError(t, err)
+			require.Equal(t, tip, rescued)
 		})
 	}
 }

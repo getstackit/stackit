@@ -19,8 +19,17 @@ mise run formal Handoff ArchiveRecovery WorktreeGraph UndoTransfer
 mise run formal Progress
 ```
 
-You need Git, Go and mise. The first run installs a pinned Java runtime
-and caches a checksum-verified TLC jar. Ordinary Go tests need neither.
+You need Git, Go and mise. On Linux x86-64 and ARM64 and on Apple Silicon,
+mise installs [TLX 0.4.1](https://github.com/tlaplus-x/tlx/releases/tag/v0.4.1).
+The runner uses TLX's interpreter in TLC compatibility mode with a single
+worker. This keeps the small models quick to start and the counterexample
+schedules reproducible. A failed check stops the run.
+
+Use `mise run formal:tlc` to compare the same suite against reference TLC,
+or `mise run formal:tlc WorktreeUndo` to focus on one model. This installs
+a pinned Java runtime and caches a checksum-verified TLC jar. Platforms
+without a supported TLX binary use this checker by default. Ordinary Go
+tests need neither checker.
 
 Every safety model must pass with its protections enabled and reach a successful
 outcome. Each named fault must break its expected invariant. The runner
@@ -30,7 +39,7 @@ can reproduce, then requires the individual Go tests to pass.
 ## Dependent worktrees
 
 [Worktree.tla](../formal/Worktree.tla) follows two checkouts based on the same
-source branch. One has an uncommitted file. TLC explores a rename, a rewrite
+source branch. One has an uncommitted file. The checker explores a rename, a rewrite
 that drops the source name, a landing, release of the hold, local and global
 restacks, and cleanup. Each operation is an atomic command in this model.
 It excludes concurrent writes within a command and the contents of a rebase.
@@ -119,7 +128,7 @@ mapping](../formal/protocol.go) rejects unknown interleavings.
 ## Prepared restack
 
 [Restack.tla](../formal/Restack.tla) starts after successful preparation of
-`main → a → b → c`. A linked worktree holds `b`. TLC explores one competing
+`main → a → b → c`. A linked worktree holds `b`. The checker explores one competing
 commit on `c`, one metadata edit on `a`, one file save in `b` and cancellation
 between publishing `b` and refreshing its checkout. The save can overlap an
 incoming change or affect an unrelated file.
@@ -154,7 +163,7 @@ fixture cannot reproduce the order. Keep the failing schedule as a Go test.
 `mise run formal Ownership` checks [two competing registrations](../formal/Ownership.tla)
 after both writers saw free names. They share either an anchor or a canonical
 path. Each successful writer must hold both claims until release. The loser
-can then retry and release its own pair. TLC treats Git's ref transaction as
+can then retry and release its own pair. The model treats Git's ref transaction as
 atomic and assumes stable path resolution. It excludes legacy registrations
 and direct edits to Git refs.
 
@@ -296,8 +305,8 @@ transaction remains outside the guarantee.
 The Progress check reuses the safety models and allows stuttering. Weak
 fairness requires a continuously enabled action to eventually run. In the
 bounded ownership, path repair and crash models this applies to the next
-state-changing step, including retries, releases and saving a draft. TLC
-checks that both writers eventually release, repair stabilizes with no
+state-changing step, including retries, releases and saving a draft. The
+properties require that both writers eventually release, repair stabilizes with no
 orphan, and recovery finishes after at most two modeled interruptions.
 
 Cleanup must finish if it stays eligible. Once the source lands and the

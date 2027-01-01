@@ -25,8 +25,9 @@ before testing the web app. A stale lockfile fails the check without rewriting i
 
 ## Formal verification
 
-`mise check` and Trib both run `mise run formal`. The first run installs a
-pinned Java runtime and caches the TLC jar. See [Checking Stackit with
+`mise check` and Trib both run `mise run formal`. The default checker is
+TLX on supported systems. Run `mise run formal:tlc` for the Java reference
+checker. See [Checking Stackit with
 TLA+](docs/formal.md) for the models and how to run them individually.
 
 ## Terminal recordings

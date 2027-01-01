@@ -66,12 +66,12 @@ func (c checker) run(test check) ([]byte, error) {
 		}
 	}
 
-	cmd := exec.Command(c.java, "-Xmx512m", "-XX:+UseParallelGC", "-cp", c.jar,
-		"tlc2.TLC", "-workers", "1", "-fp", "0", "-seed", "1", "-dumpTrace", "json", "trace.json", test.model)
+	args := append(slices.Clip(c.args), "-workers", "1", "-seed", "1", "-dumpTrace", "json", "trace.json", test.model)
+	cmd := exec.Command(c.binary, args...)
 	cmd.Dir = dir
 	output, err := cmd.CombinedOutput()
 	if cmd.ProcessState == nil {
-		return nil, fmt.Errorf("start TLC: %w", err)
+		return nil, fmt.Errorf("start %s: %w", c.binary, err)
 	}
 	code := cmd.ProcessState.ExitCode()
 	text := string(output)
@@ -82,7 +82,7 @@ func (c checker) run(test check) ([]byte, error) {
 		ok = code == 12 && strings.Contains(text, "Invariant "+test.violation+" is violated.")
 	}
 	if !ok {
-		return nil, fmt.Errorf("unexpected TLC result (exit %d)\n%s", code, text)
+		return nil, fmt.Errorf("unexpected %s result (exit %d)\n%s", c.binary, code, text)
 	}
 	for line := range strings.Lines(text) {
 		if strings.Contains(line, "distinct states found") {
@@ -142,13 +142,24 @@ func (c checker) restack() error {
 }
 
 func main() {
-	c, err := tools()
+	os.Exit(checkAll())
+}
+
+func checkAll() int {
+	reference := len(os.Args) > 1 && os.Args[1] == "--tlc"
+	dir, err := os.MkdirTemp("", "stackit-formal-*")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	c, err := tools(reference, dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		if errors.Is(err, errChecksum) {
-			os.Exit(1)
+			return 1
 		}
-		os.Exit(75) // Trib retries unavailable tools.
+		return 75 // Trib retries unavailable tools.
 	}
 	checks := map[string]func() error{
 		progressProperty:      c.progress,
@@ -170,6 +181,9 @@ func main() {
 		"Ownership":           c.ownership,
 	}
 	names := os.Args[1:]
+	if reference {
+		names = names[1:]
+	}
 	if len(names) == 0 {
 		names = slices.Sorted(maps.Keys(checks))
 	}
@@ -177,11 +191,12 @@ func main() {
 		verify, ok := checks[name]
 		if !ok {
 			fmt.Fprintf(os.Stderr, "unknown model %q, choose from %v\n", name, slices.Sorted(maps.Keys(checks)))
-			os.Exit(2)
+			return 2
 		}
 		if err := verify(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			return 1
 		}
 	}
+	return 0
 }

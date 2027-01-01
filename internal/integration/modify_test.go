@@ -1,6 +1,8 @@
 package integration
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -279,6 +281,33 @@ func TestModifyInto(t *testing.T) {
 // with a snapshot in place, `stackit undo` can roll a completed modify back.
 func TestModifyUndo(t *testing.T) {
 	t.Parallel()
+
+	t.Run("undo after resolving an upstack conflict restores only the original edits", func(t *testing.T) {
+		t.Parallel()
+		sh := NewTestShellInProcess(t)
+		sh.WriteFile("shared", "base").Run("create a -m a")
+		sh.WriteFile("shared", "child").WriteFile("child-only", "child").Run("create b -m b")
+		parent, child := sh.revParse("a"), sh.revParse("b")
+		sh.Checkout("a").WriteUnstaged("shared", "amended").RunExpectError("modify -a").OutputContains("conflict")
+		sh.WriteFile("shared", "resolved").Run("continue").OnBranch("b")
+		require.Empty(t, sh.gitStatus())
+
+		// A failed publication must return to the resolved child, still clean.
+		resolved := sh.revParse("b")
+		lock := filepath.Join(sh.Dir(), ".git", "refs", "heads", "b.lock")
+		require.NoError(t, os.WriteFile(lock, nil, 0o600))
+		sh.RunExpectError("undo --yes").OutputContains("cannot lock ref").OnBranch("b")
+		require.Equal(t, resolved, sh.revParse("b"))
+		require.Empty(t, sh.gitStatus())
+		require.NoError(t, os.Remove(lock))
+
+		sh.UndoLatest().OnBranch("a")
+		require.Equal(t, parent, sh.revParse("a"))
+		require.Equal(t, child, sh.revParse("b"))
+		require.Equal(t, "amended", sh.fileContent("shared"))
+		require.Empty(t, sh.Git("diff --cached --name-only").Output())
+		require.Equal(t, "M shared", sh.gitStatus())
+	})
 
 	t.Run("undo restores the pre-amend commit", func(t *testing.T) {
 		t.Parallel()

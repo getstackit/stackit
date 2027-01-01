@@ -1,1 +1,1 @@
-[{"n":4016,"time":"2027-01-01T15:19:59.407Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T15:19:59.396201622Z"}]}}]
+[{"n":4017,"time":"2027-01-01T15:20:08.978Z","kind":"work-pushed","branch":"fix/windows-archive-sync","commit":"145a15e77160ecaa6662d482869aace2d7c029a5","title":"fix: publish worktree archives without flushing Windows directories","by":"jonnii"}]

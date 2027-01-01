@@ -97,3 +97,13 @@ func (e *engineImpl) PrepareAnchorRestore(ctx context.Context, name string) (fun
 		return e.rebuild(ctx)
 	}, nil
 }
+
+// WorktreeDependency returns the source branch a stack must wait for
+// before its bottom PR can target trunk.
+func (s *StackSnapshot) WorktreeDependency(name string) string {
+	root, ok := s.Branch(s.StackRoot(name))
+	if !ok || !root.IsWorktreeAnchor() || root.WorktreeBase == s.trunk {
+		return ""
+	}
+	return root.WorktreeBase
+}

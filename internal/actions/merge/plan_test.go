@@ -505,3 +505,22 @@ func TestLeafMergeChecks(t *testing.T) { //nolint:tparallel // subtests share on
 		}
 	})
 }
+
+func TestCannotForceMergeIntoWorktreeSource(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+	s.CreateBranch("api").Commit("base").TrackBranch("api", "main")
+	s.CreateBranch("anchor").TrackBranch("anchor", "main")
+	require.NoError(t, s.Engine.SetBranchType(ctx, s.Engine.GetBranch("anchor"), git.BranchTypeWorktreeAnchor))
+	require.NoError(t, s.Engine.SetWorktreeBase(ctx, "anchor", "api"))
+	s.CreateBranch("ui").Commit("child").TrackBranch("ui", "anchor")
+	require.NoError(t, s.Engine.UpsertPrInfo(ctx, s.Engine.GetBranch("ui"), testhelpers.NewTestPrInfo(101)))
+	for _, force := range []bool{false, true} {
+		plan, _, err := merge.CreateMergePlan(ctx, s.Engine, s.Context.Output, nil, merge.CreatePlanOptions{
+			TargetBranch: "ui", Strategy: merge.StrategyBottomUp, Force: force,
+		})
+		require.ErrorContains(t, err, "Land api first")
+		require.Nil(t, plan)
+	}
+}

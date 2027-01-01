@@ -206,8 +206,12 @@ description = "Replay the CLI demos in disposable repositories and verify publis
 run = "python3 doc/vhs/record.py --check"
 
 [tasks.formal]
-description = "Check TLA+ models and replay Git fixtures (optionally name Restack, Reservation, Metadata, Worktree or Checkout)"
+description = "Check TLA+ models with TLX and replay Git fixtures"
 run = "bash formal/check.sh"
+
+[tasks."formal:tlc"]
+description = "Run the same formal checks using the Java TLC reference checker"
+run = "bash formal/check.sh --tlc"
 
 [tasks.check]
 depends = ["check:vhs", "formal", "web:deps"]

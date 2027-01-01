@@ -422,3 +422,39 @@ func TestUndoRefusesUntrackedCollisionsBeforeRestoringRefs(t *testing.T) {
 		})
 	}
 }
+
+// Once Git has unwound the rebase, edits in the checkout are new work,
+// even if the user returned to a branch whose tip abort will restore.
+func TestAbortProtectsLocalEditsAfterManualRebaseAbort(t *testing.T) {
+	t.Parallel()
+	for _, branch := range []string{"a", "b"} {
+		t.Run(branch, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t)
+			sh.WriteFile("draft", "base").WriteFile("shared", "a").Run("create a -m a")
+			sh.WriteFile("shared", "b").Run("create b -m b")
+			if branch == "b" {
+				sh.WriteFile("shared", "c").Run("create c -m c")
+			}
+			sh.Checkout("a").WriteUnstaged("shared", "amended")
+			sh.RunExpectError("modify -a").OutputContains("Conflicted files")
+			if branch == "b" {
+				sh.WriteFile("shared", "resolved").RunExpectError("continue").OutputContains("Conflicted files")
+			}
+			sh.Git("rebase --abort").Checkout(branch)
+			sh.WriteFile("draft", "staged").WriteUnstaged("draft", "unstaged")
+			a, b := sh.revParse("a"), sh.revParse("b")
+			sh.RunExpectError("abort --force").OutputContains("uncommitted changes").OnBranch(branch)
+			state, err := config.GetContinuationState(sh.Dir())
+			require.NoError(t, err)
+			require.False(t, state.RollbackPending)
+			require.Equal(t, a, sh.revParse("a"))
+			require.Equal(t, b, sh.revParse("b"))
+			require.Equal(t, "staged", sh.Git("show :draft").Output())
+			require.Equal(t, "unstaged", sh.fileContent("draft"))
+
+			sh.Git("stash push").Run("abort --force").OnBranch("a")
+			require.Equal(t, "amended", sh.fileContent("shared"))
+		})
+	}
+}

@@ -130,22 +130,29 @@ func PlanDryRun(ctx context.Context, deps Deps, opts Options) (DryRunPlan, error
 		}
 	}
 	names = slices.DeleteFunc(names, func(name string) bool { return dirty[snapshot.StackRoot(name)] })
-	statuses := eng.ReadBranchStatuses(ctx, engine.BranchesFromNames(eng, names))
+	ordered, cycleHolds := actions.OrderRestackSelection(snapshot, engine.BranchesFromNames(eng, names))
+	plan.SkippedStacks = append(plan.SkippedStacks, cycleHolds...)
+	statuses := eng.ReadBranchStatuses(ctx, ordered)
 	roots := map[string]bool{}
 	moving := map[string]bool{snapshot.TrunkName(): plan.PullBranch != ""}
 	for _, name := range cleanup.BranchesWithNewParents {
 		moving[name] = true
 	}
-	for _, name := range names {
+	for _, branch := range ordered {
+		name := branch.Name()
 		b, _ := snapshot.Branch(name)
 		if b.LockReason.IsLocked() && b.LockReason != engine.LockReasonDraining {
 			continue
 		}
-		if !moving[name] && !moving[b.Parent] && statuses.IsUpToDateByName(name) {
+		parent := b.Parent
+		if b.IsWorktreeAnchor() && b.WorktreeBase != "" {
+			parent = b.WorktreeBase
+		}
+		if !moving[name] && !moving[parent] && statuses.IsUpToDateByName(name) {
 			continue
 		}
 		moving[name] = true
-		plan.Restack = append(plan.Restack, DryRunRestackItem{Branch: name, Parent: b.Parent})
+		plan.Restack = append(plan.Restack, DryRunRestackItem{Branch: name, Parent: parent})
 		if root := snapshot.StackRoot(name); root != "" {
 			roots[root] = true
 		}

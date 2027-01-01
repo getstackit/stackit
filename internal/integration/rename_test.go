@@ -91,3 +91,22 @@ func TestRenameForceUndoRestoresPRAssociation(t *testing.T) {
 
 	sh.RunExpectError("rename branch-a-other").OutputContains("associated with PR #123")
 }
+
+func TestUndoPrefixRename(t *testing.T) {
+	t.Parallel()
+	for _, pair := range [][2]string{{"feat", "feat/one"}, {"feat/one", "feat"}} {
+		t.Run(pair[0], func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t)
+			oldName, newName := pair[0], pair[1]
+			sh.Write("a", "content").Run("create " + oldName + " -m original")
+			before := sh.revParse("HEAD")
+			sh.Write("b", "more").Run("create child -m child").Checkout(oldName)
+			sh.Run("rename " + newName).OnBranch(newName)
+			sh.Run("undo -y").OnBranch(oldName)
+			require.Equal(t, before, sh.revParse("HEAD"))
+			sh.ExpectBranchParent(oldName, "main").ExpectBranchParent("child", oldName)
+			require.Empty(t, sh.gitStatus())
+		})
+	}
+}

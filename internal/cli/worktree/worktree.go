@@ -771,7 +771,9 @@ Without an argument, repairs every managed worktree registration that needs
 attention. With a target, repairs only the named worktree or anchor branch.
 
 Legacy registrations that point at a real stack root are converted to hidden
-worktree anchors. Stale registrations with missing directories are removed.`,
+worktree anchors. Stale registrations with missing directories are removed.
+To register an existing linked checkout of an unregistered anchor, specify
+the exact anchor branch from the main checkout.`,
 		SilenceUsage: true,
 		Args:         cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

@@ -206,6 +206,22 @@ The model assumes stable files and session state from inspection through
 removal. [Checkout](../formal/Checkout.tla) separately covers a claim racing
 with cleanup. Explicit removal and writes during Git removal are out of scope.
 
+## Aborting a restack that moved a sibling
+
+`mise run formal WorktreeAbort` checks [conflict rollback](../formal/WorktreeAbort.tla).
+The model starts after the interrupted restack has moved a sibling. It checks
+that refusal keeps the rebase live, that a new commit, metadata change, edit
+or untracked collision prevents cancellation, and that a successful abort
+reattaches HEAD and restores both the ref and checkout. The
+[Git fixtures](../internal/integration/abort_worktree_test.go) also check
+retry after a collision, older continuations, and moves in earlier groups.
+
+The model assumes a stable checkout after inspection. The implementation
+checks again after unwinding Git and uses a two-tree checkout to protect
+edits during refresh. A failed refresh after ref publication still needs
+manual inspection. The model excludes failures during Git writes, prefix
+renames and concurrent worktree moves.
+
 ## Undo alongside a sibling checkout
 
 `mise run formal WorktreeUndo` checks [snapshot restoration](../formal/WorktreeUndo.tla)

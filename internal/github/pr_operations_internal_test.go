@@ -120,6 +120,11 @@ func TestClassifyEnableAutoMergeError(t *testing.T) {
 			wantSentinel: ErrAutoMergeNotEnabled,
 		},
 		{
+			name:         "unstable status",
+			err:          errors.New("GraphQL error: Pull request Pull request is in unstable status"),
+			wantSentinel: ErrPRUnstableStatus,
+		},
+		{
 			name:         "already clean",
 			err:          errors.New("GraphQL error: Pull request is in clean status"),
 			wantSentinel: ErrPRCleanStatus,

@@ -126,3 +126,31 @@ func TestWorktreeTransfer(t *testing.T) {
 		})
 	}
 }
+
+func TestDetachRestoresDependency(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+	s.CreateBranch("api").Commit("base").TrackBranch("api", "main")
+	created, err := worktree.CreateAction(ctx, depsFor(s), worktree.CreateOptions{Name: "web", From: "api"})
+	require.NoError(t, err)
+	anchor := created.AnchorBranch
+	s.CreateBranchFromQuiet("ui", anchor).TrackBranch("ui", anchor)
+	s.Checkout("api").Commit("later")
+	before, ok := s.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical).Branch(anchor)
+	require.True(t, ok)
+	require.Equal(t, "api", before.WorktreeBase)
+	deps := depsFor(s)
+	deps.Engine = transferEngine{Engine: s.Engine, failRelease: true}
+	opts := worktree.DetachOptions{Selector: "web"}
+	require.ErrorIs(t, worktree.DetachAction(ctx, deps, opts), errInterrupted)
+	require.DirExists(t, created.Path.String())
+	graph := s.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+	after, ok := graph.Branch(anchor)
+	require.True(t, ok)
+	require.Equal(t, before.WorktreeBase, after.WorktreeBase)
+	require.Equal(t, before.ParentBranchRevision, after.ParentBranchRevision)
+	require.Equal(t, anchor, graph.StackRoot("ui"))
+	require.NoError(t, worktree.DetachAction(ctx, depsFor(s), opts))
+	require.Equal(t, "api", s.Engine.GetBranch("ui").ParentOrTrunk())
+}

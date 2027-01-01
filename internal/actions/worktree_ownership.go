@@ -113,7 +113,7 @@ func (o WorktreeOwners) Owner(branch engine.Branch) (*engine.WorktreeInfo, error
 		// Attach and legacy repair reparent before publishing the registration.
 		// A hidden anchor in that window does not grant authority to main.
 		if root != "" && o.eng.GetBranch(root).IsWorktreeAnchor() {
-			return nil, fmt.Errorf("worktree anchor %s has no registration", root)
+			return nil, fmt.Errorf("worktree anchor %s has no registration. Wait for any attach or repair to finish. If this persists, run 'stackit worktree repair %s' from the main checkout", root, root)
 		}
 		return nil, nil
 	}

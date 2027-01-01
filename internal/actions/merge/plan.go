@@ -270,29 +270,33 @@ func CollectMergeBranches(ctx context.Context, eng mergePlanEngine, splog output
 		planCurrentBranch = targetBranch.Name()
 	}
 
-	if opts.PrepareOnly {
-		selected := make([]string, 0, len(allBranches))
-		parent := eng.Trunk().Name()
-		for _, name := range allBranches {
-			b := eng.GetBranch(name)
-			if b.ParentOrTrunk() != parent {
-				return nil, fmt.Errorf("disconnected stack at %s", name)
-			}
-			if b.IsWorktreeAnchor() {
-				if name == planCurrentBranch || len(selected) > 0 {
-					return nil, fmt.Errorf("unsupported worktree anchor %s", name)
-				}
-				commits, err := b.CommitIDs(ctx)
-				if err != nil || len(commits) > 0 {
-					return nil, fmt.Errorf("anchor %s has changes or unknown history", name)
-				}
-			} else {
-				selected = append(selected, name)
-			}
-			parent = name
+	// A worktree anchor is a local marker and has no PR. A --from
+	// dependency crosses into a different stack, so this plan cannot
+	// drain it safely even when the caller forces CI or draft checks.
+	selected := make([]string, 0, len(allBranches))
+	parent := eng.Trunk().Name()
+	for _, name := range allBranches {
+		b := eng.GetBranch(name)
+		if base := graph.Snapshot().WorktreeDependency(name); base != "" {
+			return nil, fmt.Errorf("worktree depends on %s. Land %s first, then restack and submit against %s", base, base, eng.Trunk().Name())
 		}
-		allBranches = selected
+		if opts.PrepareOnly && b.ParentOrTrunk() != parent {
+			return nil, fmt.Errorf("disconnected stack at %s", name)
+		}
+		if b.IsWorktreeAnchor() {
+			if name == planCurrentBranch || len(selected) > 0 {
+				return nil, fmt.Errorf("unsupported worktree anchor %s", name)
+			}
+			commits, err := b.CommitIDs(ctx)
+			if err != nil || len(commits) > 0 {
+				return nil, fmt.Errorf("anchor %s has changes or unknown history", name)
+			}
+		} else {
+			selected = append(selected, name)
+		}
+		parent = name
 	}
+	allBranches = selected
 	// 3. Identify upstack branches that need restacking (moved up for batch loading)
 	upstackBranches := []string{}
 	mergedMap := xslices.Set(allBranches)

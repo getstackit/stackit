@@ -1417,7 +1417,7 @@ func TestSubmitMergeWhenReady(t *testing.T) {
 	require.Contains(t, branchResult(result, "api").Warnings[0], "targets base, not main")
 
 	// Refusals with nothing to repair are warnings, and the submit succeeds.
-	for _, refusal := range []error{github.ErrAutoMergeNotEnabled, github.ErrPRCleanStatus, github.ErrAutoMergeUnsupportedForStack} {
+	for _, refusal := range []error{github.ErrAutoMergeNotEnabled, github.ErrPRCleanStatus, github.ErrPRUnstableStatus, github.ErrAutoMergeUnsupportedForStack} {
 		mock.AutoMergeRequests = nil
 		mock.AutoMergeError = fmt.Errorf("wrapped: %w", refusal)
 		result, err = run()

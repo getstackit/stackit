@@ -50,7 +50,7 @@ func DetachAction(ctx context.Context, deps Deps, opts DetachOptions) error {
 	parent := snapshot.AnchorParent
 	if dep := entry.Dependency; dep != nil && len(snapshot.ChildNames) > 0 {
 		if dep.Status == "missing" {
-			return fmt.Errorf("restore missing worktree base %s before detaching", dep.Branch)
+			return errors.New(engine.MissingWorktreeBaseReason(dep.Branch, entry.AnchorBranch))
 		}
 		parent = dep.Branch
 	}

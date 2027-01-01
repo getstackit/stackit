@@ -164,7 +164,7 @@ func (c checker) worktreeUndo() error {
 	const intact = "PeerIntact"
 	const concurrent = "Inspect -> LocalCommit -> Publish"
 	const conflict = "TestUndoRefConflict"
-	return c.protocol("WorktreeUndo", "./internal/engine", []mutation{
+	if err := c.protocol("WorktreeUndo", "./internal/engine", []mutation{
 		{"pathOnly", "LocalAllowed", "Inspect", "TestUndoGitDirectory/separate"},
 		{"skipHolder", intact, "PeerWrite(commit) -> Inspect -> Publish", sibling + "commit"},
 		{"headsOnly", intact, "PeerWrite(metadata) -> Inspect -> Publish", sibling + "metadata"},
@@ -174,7 +174,15 @@ func (c checker) worktreeUndo() error {
 		{"rewriteAll", intact, "Inspect -> PeerWrite(commit) -> Publish", sibling + "late"},
 		{"blindRestore", "KeepLocal", concurrent, conflict},
 		{"earlyDelete", "Atomic", concurrent, conflict},
-	}, "TestUndoGitDirectory/submodule", sibling+"unchanged", "TestUndoCreateInLinkedCheckout")
+	}, "TestUndoGitDirectory/submodule", sibling+"unchanged", "TestUndoCreateInLinkedCheckout"); err != nil {
+		return err
+	}
+	const swap = "TestUndoPrefixSwap/"
+	return c.protocol("UndoPrefixSwap", "./internal/engine", []mutation{
+		{"dropBackup", "KeepNewer", "Park", swap + "name-reused"},
+		{"ignoreClaim", "RespectClaim", "Park -> Claim -> Publish", swap + "claimed"},
+		{"forgetRollback", "RestoreOnFailure", "Park -> Claim -> Publish -> Rollback", swap + "claimed"},
+	}, swap+"success", swap+"changed-tip")
 }
 
 func (c checker) worktreeConcurrency() error {

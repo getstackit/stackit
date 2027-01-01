@@ -75,3 +75,54 @@ func TestAbortRefPreflight(t *testing.T) {
 	require.Equal(t, "conflict\n", sh.fileContent("shared.txt"))
 	require.Equal(t, "M shared.txt", sh.gitStatus())
 }
+
+func TestUndoWithNewerNestedBranches(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"tracked", "untracked"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t)
+			sh.WriteFile("feature", "original\n").Run("create feat -m original")
+			original := sh.revParse("feat")
+			originalMetadata := sh.revParse("refs/stackit/metadata/feat")
+			sh.WriteFile("later", "change\n").Run("modify")
+			snapshot := sh.GetLatestSnapshotID()
+			sh.Run("rename archived").Checkout("main")
+			// A later sync can remove the orphan left under the old name.
+			sh.Git("update-ref -d refs/stackit/metadata/feat")
+			for _, name := range []string{"one", "two"} {
+				sh.Checkout("main").WriteFile(name, "newer\n")
+				if mode == "tracked" {
+					sh.Run("create feat/" + name + " -m " + name)
+				} else {
+					sh.Git("switch -c feat/" + name).Git("commit -m " + name)
+				}
+			}
+
+			sh.Run("undo --snapshot " + snapshot + " --yes").OnBranch("feat")
+			sh.HasBranches("main", "feat")
+			require.Equal(t, original, sh.revParse("feat"))
+			require.Equal(t, originalMetadata, sh.revParse("refs/stackit/metadata/feat"))
+			require.Empty(t, sh.Git("for-each-ref refs/stackit/undo-backup").Output())
+		})
+	}
+}
+
+func TestUndoWithNewerPrefixBranch(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.WriteFile("one", "original\n").Run("create feat/one -m one").Checkout("main")
+	sh.WriteFile("two", "original\n").Run("create feat/two -m two")
+	one, two := sh.revParse("feat/one"), sh.revParse("feat/two")
+	sh.WriteFile("later", "change\n").Run("modify")
+	snapshot := sh.GetLatestSnapshotID()
+	sh.Run("rename archived-two").Checkout("feat/one").Run("rename archived-one").Checkout("main")
+	sh.Git("update-ref -d refs/stackit/metadata/feat/one").Git("update-ref -d refs/stackit/metadata/feat/two")
+	sh.WriteFile("feat", "newer\n").Run("create feat -m newer")
+
+	sh.Run("undo --snapshot " + snapshot + " --yes").OnBranch("feat/two")
+	sh.HasBranches("main", "feat/one", "feat/two")
+	require.Equal(t, one, sh.revParse("feat/one"))
+	require.Equal(t, two, sh.revParse("feat/two"))
+	require.Empty(t, sh.Git("for-each-ref refs/stackit/undo-backup").Output())
+}

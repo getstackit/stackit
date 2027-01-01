@@ -2,7 +2,9 @@ package engine_test
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -327,4 +329,91 @@ func TestUndoMetadataPrefixConflict(t *testing.T) {
 	got, err := s.Scene.Repo.GetRevision(git.MetadataRefName("feat/one"))
 	require.NoError(t, err)
 	require.Equal(t, old, got)
+}
+
+func TestUndoPrefixSwap(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{"success", "changed-tip", "claimed", "name-reused"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+			s.CreateBranch("feat").Commit("original").TrackBranch("feat", "main")
+			original, err := s.Scene.Repo.GetRevision("feat")
+			require.NoError(t, err)
+			require.NoError(t, s.Engine.TakeSnapshot(ctx, snapshotOpts("modify")))
+			id := s.Engine.LastSnapshotID()
+			s.RunGit("branch", "-m", "feat", "feat/one")
+			s.RunGit("update-ref", "-d", git.MetadataRefName("feat"))
+			s.Rebuild().TrackBranch("feat/one", "main").Commit("newer").Checkout("main")
+			newer, err := s.Scene.Repo.GetRevision("feat/one")
+			require.NoError(t, err)
+			newerMeta, err := s.Scene.Repo.GetRevision(git.MetadataRefName("feat/one"))
+			require.NoError(t, err)
+			main, err := s.Scene.Repo.GetRevision("main")
+			require.NoError(t, err)
+
+			writer := &undoWriter{Runner: s.Git}
+			eng, err := engine.NewEngine(ctx, engine.Options{RepoRoot: s.Scene.Dir, Trunk: "main", Git: writer})
+			require.NoError(t, err)
+			parked := false
+			switch change {
+			case "changed-tip":
+				writer.beforeWrite = func() { s.RunGit("update-ref", git.BranchRefName("feat/one"), main) }
+			case "claimed", "name-reused":
+				writer.beforeWrite = func() {
+					writer.beforeWrite = func() {
+						parked = true
+						require.Error(t, s.Git.VerifyRef(ctx, git.BranchRefName("feat/one")))
+						if change == "claimed" {
+							require.NoError(t, s.Engine.RegisterWorktree(ctx, engine.WorktreeRegistration{
+								AnchorBranch: "feat", Path: engine.WorktreePath(t.TempDir()),
+							}))
+						} else {
+							s.RunGit("update-ref", git.BranchRefName("feat"), main)
+						}
+					}
+				}
+			}
+
+			err = eng.RestoreSnapshot(ctx, id)
+			backup, backupErr := s.Git.ListRefs(ctx, "refs/stackit/undo-backup/")
+			require.NoError(t, backupErr)
+			switch change {
+			case "success":
+				require.NoError(t, err)
+				tip, err := s.Scene.Repo.GetRevision("feat")
+				require.NoError(t, err)
+				require.Equal(t, original, tip)
+				require.Error(t, s.Git.VerifyRef(ctx, git.BranchRefName("feat/one")))
+				require.Empty(t, backup)
+			case "changed-tip", "claimed":
+				require.ErrorContains(t, err, "atomic")
+				require.Error(t, s.Git.VerifyRef(ctx, git.BranchRefName("feat")))
+				tip, err := s.Scene.Repo.GetRevision("feat/one")
+				require.NoError(t, err)
+				want := main
+				if change == "claimed" {
+					require.True(t, parked)
+					require.NoError(t, s.Git.VerifyRef(ctx, git.WorktreeRefName("feat")))
+					want = newer
+				}
+				require.Equal(t, want, tip)
+				meta, err := s.Scene.Repo.GetRevision(git.MetadataRefName("feat/one"))
+				require.NoError(t, err)
+				require.Equal(t, newerMeta, meta)
+				require.Empty(t, backup)
+			case "name-reused":
+				require.ErrorContains(t, err, "git for-each-ref refs/stackit/undo-backup/")
+				require.True(t, parked)
+				tip, err := s.Scene.Repo.GetRevision("feat")
+				require.NoError(t, err)
+				require.Equal(t, main, tip)
+				require.Error(t, s.Git.VerifyRef(ctx, git.BranchRefName("feat/one")))
+				require.Len(t, backup, 2)
+				require.Contains(t, slices.Collect(maps.Values(backup)), newer)
+				require.Contains(t, slices.Collect(maps.Values(backup)), newerMeta)
+			}
+		})
+	}
 }

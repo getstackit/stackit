@@ -563,7 +563,7 @@ func (e *engineImpl) RestoreSnapshot(ctx context.Context, snapshotID string) err
 		return fmt.Errorf("failed to load snapshot: %w", err)
 	}
 
-	return e.restoreSnapshot(ctx, snapshot, nil)
+	return e.restoreSnapshot(ctx, snapshot, nil, true)
 }
 
 // PrepareAbort verifies the bound snapshot before unwinding Git. Replan
@@ -579,7 +579,7 @@ func (e *engineImpl) PrepareAbort(ctx context.Context, snapshot *Snapshot, moves
 		return nil, fmt.Errorf("cannot prepare snapshot ref transaction: %w", err)
 	}
 	return func(ctx context.Context) error {
-		return e.restoreSnapshot(ctx, snapshot, moves)
+		return e.restoreSnapshot(ctx, snapshot, moves, false)
 	}, nil
 }
 
@@ -603,7 +603,7 @@ func (e *engineImpl) planRestore(ctx context.Context, snapshot *Snapshot, moves 
 	return e.snapshotUpdates(ctx, snapshot, moves)
 }
 
-func (e *engineImpl) restoreSnapshot(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves) error {
+func (e *engineImpl) restoreSnapshot(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves, allowRefMoves bool) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	plan, err := e.planRestore(ctx, snapshot, moves)
@@ -647,7 +647,11 @@ func (e *engineImpl) restoreSnapshot(ctx context.Context, snapshot *Snapshot, mo
 	}
 
 	reflogMessage := fmt.Sprintf("stackit undo: restored to before '%s'", snapshot.Command)
-	if err := e.git.UpdateRefs(ctx, updates, reflogMessage); err != nil {
+	updateRefs := e.git.UpdateRefs
+	if allowRefMoves {
+		updateRefs = e.updateSnapshotRefs
+	}
+	if err := updateRefs(ctx, updates, reflogMessage); err != nil {
 		failure := fmt.Errorf("failed to restore snapshot atomically: %w", err)
 		if rename {
 			if err := e.git.RenameBranch(context.WithoutCancel(ctx), snapshot.CurrentBranch, from); err != nil {

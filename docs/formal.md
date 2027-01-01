@@ -241,6 +241,14 @@ inspection as one step and assumes stable checkout locations and registrations.
 It excludes file restoration, Git operations in progress and changes to
 unheld branches outside managed stacks.
 
+[UndoPrefixSwap](../formal/UndoPrefixSwap.tla) covers the extra transaction
+needed when the name to restore is a prefix of a newer ref, or vice versa.
+Undo temporarily saves the conflicting refs before publishing the snapshot.
+A competing registration blocks publication. If another writer takes the
+old ref name during undo, the saved refs remain available for recovery.
+The model abstracts Git namespaces to two names and assumes each ref
+transaction applies atomically.
+
 ## Replay of worktree events
 
 The Go runner reads ordered `worktree-event` observations from each required

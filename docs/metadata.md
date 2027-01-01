@@ -13,7 +13,7 @@ Stackit uses **Git refs** as the storage mechanism for all metadata. Metadata is
 
 ## Ref Namespaces
 
-Stackit uses five ref namespaces:
+Stackit uses the following ref namespaces:
 
 | Namespace | Purpose | Synced to Remote |
 |-----------|---------|------------------|
@@ -22,6 +22,11 @@ Stackit uses five ref namespaces:
 | `refs/stackit/stacks/{stack-id}` | Stack-level metadata (title, description) | Yes |
 | `refs/stackit/remote-stacks/{stack-id}` | Fetched remote stack metadata (read-only) | N/A (fetched) |
 | `refs/stackit/undo/{snapshot-id}` | Working-tree captures anchored to an undo snapshot | No |
+| `refs/stackit/undo-backup/{id}/...` | Refs saved while undo replaces conflicting ref names | No |
+
+Undo removes these temporary backup refs after publishing the snapshot or
+putting the original refs back. If another Git operation prevents recovery,
+the error gives a `git for-each-ref` command to locate the saved values.
 
 ## Reading a stack during one operation
 

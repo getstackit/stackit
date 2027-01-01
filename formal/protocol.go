@@ -234,3 +234,15 @@ func (c checker) undoTransfer() error {
 		{"ignoreEdge", authority, "Inspect -> Untrack -> Publish", fixture + "parent"},
 	})
 }
+
+func (c checker) progress() error {
+	for _, model := range []string{"OwnershipProgress", "RepairProgress", "RecoveryProgress", "CleanupProgress", "RestackProgress"} {
+		if _, err := c.run(check{model: model, fault: noFault}); err != nil {
+			return err
+		}
+		if _, err := c.run(check{model: model, fault: "stall", violation: progressProperty}); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -1,7 +1,11 @@
 package integration
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 // Coverage note: the "worktree working dir is updated after a restack driven
@@ -389,4 +393,50 @@ func TestSyncWithMultipleWorktrees(t *testing.T) {
 
 		sh.ExpectBranchParent("branchC-child", "branchC")
 	})
+}
+
+func TestSyncPreservesCurrentMergedWorktree(t *testing.T) {
+	t.Parallel()
+	for _, layout := range []string{"managed", "unmanaged"} {
+		t.Run(layout, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t, WithRemote())
+			sh.SetWorktreeBasePath(t.TempDir())
+			var path string
+			if layout == "managed" {
+				sh.Run("worktree create worker")
+				path = sh.GetWorktreePath("worker")
+				sh.InWorktree(path).WriteFile("feature.txt", "feature").Run("create feature -m feature")
+			} else {
+				path = filepath.Join(t.TempDir(), "worker")
+				sh.WriteFile("feature.txt", "feature").Run("create feature -m feature").Checkout("main")
+				sh.Git("worktree add " + path + " feature")
+			}
+			wt := sh.InWorktree(path)
+			SimulateMerge(sh, "feature")
+			sh.WriteFile("other.txt", "other").Run("create other -m other")
+			SimulateMerge(sh, "other")
+			before := wt.revParse("HEAD")
+
+			wt.Run("sync --dry-run").OutputContains("main checkout")
+			wt.Run("sync --dry-run --json")
+			var preview struct {
+				WouldClean []string `json:"would_clean"`
+				Held       []string `json:"held_branches"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(wt.Output()), &preview))
+			require.Equal(t, []string{"other"}, preview.WouldClean)
+			require.Equal(t, []string{"feature"}, preview.Held)
+			wt.Run("sync").OutputContains("main checkout")
+			require.DirExists(t, path)
+			wt.OnBranch("feature")
+			require.Equal(t, before, wt.revParse("HEAD"))
+			require.FileExists(t, filepath.Join(path, "feature.txt"))
+			sh.HasBranches("main", "feature")
+
+			sh.Run("sync")
+			require.NoDirExists(t, path)
+			sh.HasBranches("main")
+		})
+	}
 }

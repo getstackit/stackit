@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/internal/git"
 	worktreeutil "github.com/getstackit/stackit/internal/worktree"
@@ -15,6 +16,7 @@ import (
 // WorktreeCleanupResult contains the results of worktree cleanup
 type WorktreeCleanupResult struct {
 	RemovedWorktrees []string // Stack roots whose worktrees were removed
+	CheckoutHolds    []actions.RestackHeldInfo
 	Errors           []string // Any errors encountered (non-fatal)
 }
 
@@ -71,10 +73,6 @@ func cleanOrphanedWorktrees(ctx context.Context, deps Deps, dirtyAnchors dirtyAn
 		if dirtyAnchors[wt.AnchorBranch] {
 			continue
 		}
-		if deps.Here.InManagedWorktree && deps.Here.Worktree != nil && wt.AnchorBranch == deps.Here.Worktree.AnchorBranch {
-			deps.Out.Debug("Skipping cleanup for current managed worktree %s", wt.AnchorBranch)
-			continue
-		}
 
 		anchorBranch := deps.Engine.GetBranch(wt.AnchorBranch)
 		anchorExists := deps.Engine.BranchNames().Contains(wt.AnchorBranch)
@@ -84,6 +82,12 @@ func cleanOrphanedWorktrees(ctx context.Context, deps Deps, dirtyAnchors dirtyAn
 		}
 
 		if anchorExists && len(graph.Children(anchorBranch)) > 0 {
+			continue
+		}
+
+		current := deps.Here.InManagedWorktree && deps.Here.Worktree != nil && wt.AnchorBranch == deps.Here.Worktree.AnchorBranch
+		if current || git.SameWorktreePath(wt.Path, engine.WorktreePath(deps.Engine.RepoRoot())) {
+			result.CheckoutHolds = append(result.CheckoutHolds, actions.CurrentWorktreeCleanupHold(wt.AnchorBranch, wt.Path))
 			continue
 		}
 

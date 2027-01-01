@@ -24,6 +24,7 @@ type DryRunPlan struct {
 	Restack           []DryRunRestackItem // branches that would be restacked
 	RestackStacks     []string            // deduped stack roots covering the restack set (JSON only)
 	SkippedStacks     []actions.RestackWorktreeHold
+	CheckoutHolds     []actions.RestackHeldInfo
 	RestackRequested  bool
 	AllStacks         bool
 	NoRestack         bool
@@ -52,6 +53,9 @@ func (p DryRunPlan) Result() DryRunResult {
 		WouldRestack:       []string{},
 		WouldRestackStacks: p.RestackStacks,
 		TrunkStateUnknown:  p.TrunkStateUnknown,
+	}
+	for _, hold := range p.CheckoutHolds {
+		result.HeldBranches = append(result.HeldBranches, hold.Branch)
 	}
 	for _, hold := range p.SkippedStacks {
 		result.SkippedStacks = append(result.SkippedStacks, hold.StackRoot)
@@ -107,6 +111,7 @@ func PlanDryRun(ctx context.Context, deps Deps, opts Options) (DryRunPlan, error
 	if err != nil {
 		return DryRunPlan{}, err
 	}
+	plan.CheckoutHolds = cleanup.CheckoutHolds
 	for _, name := range slices.Sorted(maps.Keys(cleanup.DeletedBranches)) {
 		plan.Clean = append(plan.Clean, DryRunCleanItem{Branch: name, Reason: cleanup.DeletedBranches[name]})
 	}

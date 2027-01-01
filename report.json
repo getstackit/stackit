@@ -1,1 +1,1 @@
-[{"n":3934,"time":"2027-01-01T15:03:59.386Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T15:03:59.386455858Z"}]}}]
+[{"n":3935,"time":"2027-01-01T15:04:01.582Z","kind":"work-pushed","branch":"fix/abort-local-edits","commit":"792724496c0bae4a9f5375e2e48bbe6247ccfcb2","title":"fix: protect local edits when abort restores a snapshot","by":"jonnii"}]

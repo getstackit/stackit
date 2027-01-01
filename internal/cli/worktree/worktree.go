@@ -251,7 +251,7 @@ Use --no-open to skip the automatic directory change.`,
 				if err != nil {
 					return nil, err
 				}
-				deps := DepsFrom(ctx)
+				deps := DepsFrom(ctx).WithPostCreateHooks()
 				result, err := worktree.CreateAction(ctx.Context, deps, worktree.CreateOptions{
 					From:   from,
 					Name:   args[0],
@@ -692,7 +692,7 @@ Use --no-open to skip the automatic directory change.`,
 		Args:         cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return common.RunWithPostAction(cmd, func(ctx *app.Context) (func(), error) {
-				deps := DepsFrom(ctx)
+				deps := DepsFrom(ctx).WithPostCreateHooks()
 				result, err := worktree.AttachAction(ctx.Context, deps, worktree.AttachOptions{
 					Branch: args[0],
 					Name:   name,

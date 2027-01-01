@@ -1,4 +1,4 @@
-// Package session tracks the foreground command launched by worktree run.
+// Package session tracks worktree setup and foreground commands.
 package session
 
 import (
@@ -82,6 +82,18 @@ func (w *Writer) Started(child *os.Process) error {
 	return w.track(Running, child.Pid)
 }
 
+// ReserveSetup protects a checkout during setup. Release removes its temporary
+// session record once setup has finished.
+func ReserveSetup(path git.WorktreePath, tool string) (release func() error, err error) {
+	w, err := Begin(path, tool)
+	if err != nil {
+		return nil, err
+	}
+	return func() error {
+		return w.update(func() error { return os.Remove(w.path) })
+	}, nil
+}
+
 func (w *Writer) track(state State, pid int) error {
 	w.record.State = state
 	w.record.PID = pid
@@ -110,6 +122,10 @@ func (w *Writer) Finish(result *os.ProcessState) error {
 }
 
 func (w *Writer) save() error {
+	return w.update(w.write)
+}
+
+func (w *Writer) update(fn func() error) error {
 	return WithLock(filepath.Dir(w.path), func() error {
 		data, err := os.ReadFile(w.path)
 		if err == nil {
@@ -120,7 +136,7 @@ func (w *Writer) save() error {
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		return w.write()
+		return fn()
 	})
 }
 

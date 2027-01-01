@@ -83,7 +83,7 @@ Examples:
 
 				handler := NewCreateUI(ctx, onto)
 
-				worktreeDeps := wtcli.DepsFrom(ctx)
+				worktreeDeps := wtcli.DepsFrom(ctx).WithPostCreateHooks()
 				result, err := create.Action(ctx.Context, create.Deps{
 					Engine:       ctx.Engine,
 					MutationDeps: actiondeps.Mutation(ctx),

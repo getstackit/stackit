@@ -1,1 +1,1 @@
-[{"n":3912,"time":"2027-01-01T14:49:15.341Z","kind":"pull-closed","branch":"docs/release-guides","title":"docs: explain merge readiness, dependent worktrees and upgrading from v0.32.0","id":"2184","url":"https://github.com/getstackit/stackit/pull/2184","changes":{"queue/main":[{"at":["pulls","open"],"gone":true}]}}]
+[{"n":3913,"time":"2027-01-01T14:49:59.387Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T14:49:59.38666413Z"}]}}]

@@ -73,7 +73,7 @@ func (e *engineImpl) missingBaseHolds(ctx context.Context, metadata MetaMap, rev
 			topology = e.StackSnapshot(ctx, SortStrategyAlphabetical)
 			holds = make(map[string]string)
 		}
-		reason := fmt.Sprintf("missing worktree base %s for %s, restore the local branch before restacking", base, anchor)
+		reason := MissingWorktreeBaseReason(base, anchor)
 		for _, name := range topology.Subtree(anchor) {
 			holds[name] = reason
 		}

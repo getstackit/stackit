@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/getstackit/stackit/internal/git"
 )
@@ -106,4 +107,11 @@ func (s *StackSnapshot) WorktreeDependency(name string) string {
 		return ""
 	}
 	return root.WorktreeBase
+}
+
+// MissingWorktreeBaseReason offers the last consumed tip as a fallback.
+// The missing source may have had newer commits, so prefer its actual tip.
+func MissingWorktreeBaseReason(base, anchor string) string {
+	quote := func(name string) string { return "'" + strings.ReplaceAll(name, "'", "'\\''") + "'" }
+	return fmt.Sprintf("missing worktree base %s for %s. Restore its latest tip or recreate the last consumed version with git branch -- %s %s", base, anchor, quote(base), quote(anchor))
 }

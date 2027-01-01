@@ -293,3 +293,37 @@ func TestUndoPrefixRenameConcurrentRegistration(t *testing.T) {
 		})
 	}
 }
+
+// The existing prefix makes an absence check redundant only as long as Git
+// still holds that prefix. Replacing it after inspection must reject undo.
+func TestUndoMetadataPrefixConflict(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+	s.WithInitialCommit().CreateBranch("feat").Commit("base").TrackBranch("feat", "main")
+	s.CreateBranch("child").Commit("child").TrackBranch("child", "feat")
+	require.NoError(t, s.Engine.RenameBranch(ctx, s.Engine.GetBranch("feat"), s.Engine.GetBranch("feat/one")))
+	require.NoError(t, s.Engine.TakeSnapshot(ctx, snapshotOpts("modify")))
+	id := s.Engine.LastSnapshotID()
+	s.Commit("new tip")
+	before, err := s.Scene.Repo.GetRevision("child")
+	require.NoError(t, err)
+
+	writer := &undoWriter{Runner: s.Git}
+	eng, err := engine.NewEngine(ctx, engine.Options{RepoRoot: s.Scene.Dir, Trunk: "main", Git: writer})
+	require.NoError(t, err)
+	old, err := s.Scene.Repo.GetRevision(git.MetadataRefName("feat"))
+	require.NoError(t, err)
+	writer.beforeWrite = func() {
+		s.RunGit("update-ref", "-d", git.MetadataRefName("feat"))
+		s.RunGit("update-ref", git.MetadataRefName("feat/one"), old)
+	}
+	require.ErrorContains(t, eng.RestoreSnapshot(ctx, id), "atomic")
+	require.Nil(t, writer.beforeWrite, "the conflicting writer must have run")
+	after, err := s.Scene.Repo.GetRevision("child")
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	got, err := s.Scene.Repo.GetRevision(git.MetadataRefName("feat/one"))
+	require.NoError(t, err)
+	require.Equal(t, old, got)
+}

@@ -18,6 +18,7 @@ Allowed == CASE change = "none" -> TRUE
              [] change = "commit" -> Fault = "blindTip"
              [] change = "metadata" -> Fault = "blindMetadata"
              [] change = "collision" -> Fault = "trackedOnly"
+             [] change = "refLock" -> Fault = "skipPrepare"
              [] OTHER -> Fault = "ignoreEdit"
 Inspect ==
     /\ pc = "conflict"
@@ -33,7 +34,7 @@ Restore ==
     /\ files' = IF Fault = "refsOnly" THEN files ELSE "original"
     /\ UNCHANGED <<change, live>>
 
-Next == (\E t \in {"edit", "collision", "commit", "metadata"} : Peer(t))
+Next == (\E t \in {"edit", "collision", "commit", "metadata", "refLock"} : Peer(t))
         \/ Inspect \/ Unwind \/ Restore
         \/ (pc \in {"done","refused"} /\ UNCHANGED vars)
 Retryable == pc = "refused" => live

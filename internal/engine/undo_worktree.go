@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -76,6 +77,7 @@ func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot, mo
 	if err := e.checkSnapshotOwners(ctx, touched, leases, verified, refresh, current, snapshot.MetadataSHAs); err != nil {
 		return nil, err
 	}
+	leaseRefExclusions(leases, git.MetadataRefPrefix, current)
 	// Changed metadata already has a lease. Git rejects two operations
 	// on the same ref in one transaction.
 	for _, update := range updates {
@@ -181,7 +183,45 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 			}
 		}
 	}
+	registrations := make(map[string]string, len(owners))
+	for branch, owner := range owners {
+		if owner.RegistrationSHA != "" {
+			registrations[branch] = owner.RegistrationSHA
+		}
+	}
+	leaseRefExclusions(leases, git.WorktreeRefPrefix, registrations)
 	return nil
+}
+
+// Git cannot lock a missing ref whose prefix or descendant already exists.
+// Verify the existing ref instead. Holding its lock also keeps the missing
+// name unavailable, including when a rename left metadata at the old name.
+func leaseRefExclusions(leases map[string]string, prefix string, existing map[string]string) {
+	names := slices.Sorted(maps.Keys(existing))
+	for ref, sha := range leases {
+		name, ok := strings.CutPrefix(ref, prefix)
+		if !ok || sha != "" {
+			continue
+		}
+		if blocker := conflictingRef(name, existing, names); blocker != "" {
+			delete(leases, ref)
+			leases[prefix+blocker] = existing[blocker]
+		}
+	}
+}
+
+func conflictingRef(name string, existing map[string]string, names []string) string {
+	for i := strings.LastIndexByte(name, '/'); i >= 0; i = strings.LastIndexByte(name[:i], '/') {
+		if existing[name[:i]] != "" {
+			return name[:i]
+		}
+	}
+	subdir := name + "/"
+	i, _ := slices.BinarySearch(names, subdir)
+	if i < len(names) && strings.HasPrefix(names[i], subdir) {
+		return names[i]
+	}
+	return ""
 }
 
 // prefixRename recognizes only the inverse of a recorded rename. Git's files

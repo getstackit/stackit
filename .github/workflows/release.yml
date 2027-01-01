@@ -69,7 +69,7 @@ jobs:
           # is missing, so that the server still builds on a fresh clone. That
           # makes a silently no-op'd web build (pnpm --filter exits 0 when the
           # filter matches nothing) look like success here. Assert the export
-          # the same way the goreleaser configs do.
+          # the same way .goreleaser.yml does.
           test -f apps/web/out/index.html
           ./scripts/sync-web-static.sh
           go build -v -o bin/stackit-server ./apps/server

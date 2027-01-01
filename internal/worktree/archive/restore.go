@@ -106,14 +106,11 @@ func (c checkout) unpack(f *zip.File) error {
 	}
 	defer func() { _ = c.root.Remove(name) }()
 	_, err = io.Copy(dst, io.LimitReader(src, maxFileSize+1))
-	if err = errors.Join(err, dst.Chmod(f.Mode().Perm()), dst.Sync(), dst.Close()); err != nil {
-		return err
+	if err = errors.Join(err, dst.Chmod(f.Mode().Perm()), dst.Sync()); err == nil {
+		err = c.match(name, f)
 	}
-	if err = c.match(name, f); err != nil {
-		return err
+	if err == nil {
+		err = c.publishFile(dst, name, f.Name)
 	}
-	if err = c.root.Link(name, f.Name); err != nil {
-		return err
-	}
-	return syncDir(filepath.Join(c.root.Name(), dir))
+	return errors.Join(err, dst.Close())
 }

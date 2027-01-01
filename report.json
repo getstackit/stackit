@@ -1,1 +1,1 @@
-[{"n":5177,"time":"2027-01-01T23:27:33.989Z","kind":"noted","changes":{"promote/done/published":[{"at":["past",0,"started"],"to":true},{"at":["past",0,"why"],"to":"waiting for the release of v0.33.0"}]}}]
+[{"n":5178,"time":"2027-01-01T23:27:30.715Z","kind":"promotion-changed","commit":"24711e88a26dff7a02daf12f95428fdce9172838","by":"jonnii","actor":"jonnii","stage":"published","why":"waiting for the release of v0.33.0","id":"90d8f74b6836de0a87ec69763512b9777c6ec218","state":"deploying"}]

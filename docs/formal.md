@@ -286,7 +286,18 @@ the restored edits before a second abort. `KeepRetryCommit` rejects retries
 that would rewind a new branch tip or abandon a detached commit. Stashing
 instead still allows rollback of the changes made by the original command.
 
-The model treats the post-unwind safety check and reattachment attempt as
+`mise run formal AbortRetry` checks [changes between abort attempts](../formal/AbortRetry.tla).
+Git can finish unwinding a rebase before Stackit records HEAD. The
+[Git fixtures](../internal/integration/abort_checkpoint_test.go) interrupt
+that handoff, commit while detached, or change another branch after
+stashing the restored edits. A retry must preserve a popped stash, a
+detached commit, and the user's new, reset or deleted branch tip. Once
+the user saves any new commit, repairs the branch and stashes edits,
+abort can reverse the earlier restack and clear its continuation.
+The model covers one earlier move and one conflicting child. External
+changes occur between invocations, with no concurrent writes during restore.
+
+`WorktreeAbort` treats the post-unwind safety check and reattachment attempt as
 one step. It models a branch becoming occupied after preflight and assumes
 stable checkout locations and refs during restoration. The implementation
 uses a two-tree checkout to protect edits during refresh. A failed refresh
@@ -405,8 +416,10 @@ state-changing step, including retries, releases and saving a draft. The
 properties require that both writers eventually release, repair stabilizes with no
 orphan, and recovery finishes after at most two modeled interruptions.
 
-Cleanup must finish if it stays eligible. Once the source lands and the
-dirty checkout clears, fair global restacks and cleanup must eventually
+Abort must finish if its checkout and branch tips stay safe and the
+user keeps retrying. Cleanup must finish if it stays eligible.
+Once the source lands and the dirty checkout clears, fair global
+restacks and cleanup must eventually
 retire the source. These are conditional guarantees. No time bound is
 assumed and a permanent hold can block progress indefinitely. Each model
 also drops fairness at a specific step and must yield a temporal violation.

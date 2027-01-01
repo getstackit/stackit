@@ -332,7 +332,7 @@ func (c checker) undoTransfer() error {
 }
 
 func (c checker) progress() error {
-	for _, model := range []string{"OwnershipProgress", "RepairProgress", "RecoveryProgress", "CleanupProgress", "RestackProgress"} {
+	for _, model := range []string{"OwnershipProgress", "RepairProgress", "RecoveryProgress", "CleanupProgress", "RestackProgress", "AbortRetryProgress"} {
 		if _, err := c.run(check{model: model, fault: noFault}); err != nil {
 			return err
 		}

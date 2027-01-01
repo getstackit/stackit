@@ -11,16 +11,16 @@ import (
 	"github.com/getstackit/stackit/internal/config"
 )
 
-// Fail after the real Git operation succeeds, before Stackit records HEAD.
-func interruptAfterGitAbort(t *testing.T) {
+// Intervene after the real Git operation succeeds, before Stackit records HEAD.
+func afterGitAbort(t *testing.T, action string) {
 	t.Helper()
 	git, err := exec.LookPath("git")
 	require.NoError(t, err)
 	dir := t.TempDir()
-	const wrapper = `#!/bin/sh
+	wrapper := `#!/bin/sh
 "$STACKIT_TEST_REAL_GIT" "$@" || exit "$?"
 case "$*" in
-  *"rebase --abort") exit 1 ;;
+  *"rebase --abort") ` + action + ` ;;
 esac
 `
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "git"), []byte(wrapper), 0o700))
@@ -46,7 +46,7 @@ func TestAbortCheckpoint(t *testing.T) {
 
 			const abort = "abort --force"
 			if action == "interrupt" || action == "detached" {
-				interruptAfterGitAbort(t)
+				afterGitAbort(t, "exit 1")
 				sh.RunExpectError(abort).OutputContains("failed to abort rebase")
 				state, err := config.GetContinuationState(sh.Dir())
 				require.NoError(t, err)
@@ -81,7 +81,7 @@ func TestAbortCheckpoint(t *testing.T) {
 					sh.Git("tag keep HEAD").Checkout("main")
 				}
 			case "delete":
-				sh.Git("branch -D child").RunExpectError(abort).OutputContains("changed since abort began")
+				sh.Git("branch -D child").RunExpectError(abort).OutputContains("branch child was deleted").OutputContains(child)
 				sh.HasBranches("a", "main").Git("branch child " + child)
 			case "reset":
 				sh.Git("branch -f child main").RunExpectError(abort).OutputContains("changed since abort began")

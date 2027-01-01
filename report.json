@@ -1,1 +1,1 @@
-[{"n":4484,"time":"2027-01-01T16:42:45.543Z","kind":"noted","changes":{"queue/main":[{"at":["interrupted","on","264a1db6299a0f74faa42f14a54713e2"],"to":"linux/amd64"},{"at":["interrupted","passed","264a1db6299a0f74faa42f14a54713e2"],"to":22000000000}]}}]
+[{"n":4485,"time":"2027-01-01T16:42:57.37Z","kind":"work-pushed","branch":"ci/release-only-images","commit":"c586880891a3869e40e3b1b492185db1c1367aea","title":"ci: publish server images only on releases","by":"jonnii"}]

@@ -242,6 +242,12 @@ func nearestSurvivingParent(start string, parentOf ParentMap, toDelete map[strin
 }
 
 func (e *engineImpl) DeleteBranches(ctx context.Context, branches Branches) ([]string, error) {
+	return e.DeleteBranchesWithChecks(ctx, branches, nil)
+}
+
+// DeleteBranchesWithChecks verifies the refs used to prove a landing in the
+// same transaction that removes the selected branches.
+func (e *engineImpl) DeleteBranchesWithChecks(ctx context.Context, branches Branches, expected map[string]string) ([]string, error) {
 	if len(branches) == 0 {
 		return nil, nil
 	}
@@ -322,7 +328,22 @@ func (e *engineImpl) DeleteBranches(ctx context.Context, branches Branches) ([]s
 			git.LocalMetadataRefName(name),
 		)
 	}
-	if err := e.git.DeleteRefs(ctx, refsToDelete...); err != nil {
+	var deleteErr error
+	if len(expected) == 0 {
+		deleteErr = e.git.DeleteRefs(ctx, refsToDelete...)
+	} else {
+		updates := make([]git.RefUpdate, 0, len(refsToDelete)+len(expected))
+		remaining := maps.Clone(expected)
+		for _, ref := range refsToDelete {
+			updates = append(updates, git.RefUpdate{RefName: ref, OldSHA: remaining[ref], IsDelete: true})
+			delete(remaining, ref)
+		}
+		for ref, sha := range remaining {
+			updates = append(updates, git.RefUpdate{RefName: ref, OldSHA: sha, VerifyOnly: true})
+		}
+		deleteErr = e.git.DeleteRefsWithChecks(ctx, updates)
+	}
+	if err := deleteErr; err != nil {
 		return nil, fmt.Errorf("failed to delete branch refs: %w", err)
 	}
 

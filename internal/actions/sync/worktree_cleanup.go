@@ -104,6 +104,11 @@ func cleanOrphanedWorktrees(ctx context.Context, deps Deps, dirtyAnchors dirtyAn
 		if anchorExists {
 			var err error
 			deletion, err = deps.Engine.PrepareWorktreeAnchorDeletion(ctx, wt.AnchorBranch)
+			if _, keep := errors.AsType[*engine.UnprotectedWorktreeAnchorError](err); keep {
+				// An empty anchor with local commits is a workspace for pending
+				// work. Leave it available until those commits are protected.
+				continue
+			}
 			if err != nil {
 				result.Errors = append(result.Errors, err.Error())
 				continue

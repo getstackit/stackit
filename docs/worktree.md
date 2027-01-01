@@ -104,6 +104,12 @@ landed. Sync keeps an unverified anchor and the branch that still protects
 it. If a previous sync already removed the branch, create a rescue branch
 at the anchor commit reported in the warning, then retry.
 
+If you make another commit on the anchor after creating a child, sync can
+verify and clean up the landed child independently. It keeps the managed
+worktree and its local anchor commits. If the child is checked out there,
+sync from the main checkout switches that worktree back to its anchor. Run
+`stackit create <branch>` inside the kept worktree to continue your work.
+
 ### Warm-started files are not backed up
 
 Automatic sync cleanup keeps a linked checkout or empty managed worktree

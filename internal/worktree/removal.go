@@ -110,6 +110,28 @@ func RemoveAutomaticCheckout(ctx context.Context, eng interface {
 	})
 }
 
+// ReattachAutomaticCheckout frees a branch without removing its managed
+// checkout. Git refuses to overwrite local edits and ignored files.
+func ReattachAutomaticCheckout(ctx context.Context, path engine.WorktreePath, expectedBranch, target string) error {
+	return session.WithCheckoutLock(path, func() error {
+		if reason := session.Read(path).CleanupBlocker(); reason != "" {
+			return fmt.Errorf("worktree %s: %s", path, reason)
+		}
+		runner := git.NewRunnerWithPath(path.String(), nil)
+		branch, err := runner.GetCurrentBranch(ctx)
+		if err != nil {
+			return err
+		}
+		if branch != expectedBranch {
+			return fmt.Errorf("checkout of %s changed during cleanup at %s", expectedBranch, path)
+		}
+		if err := runner.CheckoutBranchPreservingIgnored(ctx, target); err != nil {
+			return fmt.Errorf("switch worktree %s to %s: %w", path, target, err)
+		}
+		return nil
+	})
+}
+
 func removeAfterScan(ctx context.Context, eng WorktreeRemover, path engine.WorktreePath, validate func() error) error {
 	return session.WithCheckoutLock(path, func() error {
 		if validate != nil {

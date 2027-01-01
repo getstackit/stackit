@@ -188,6 +188,7 @@ func PreviewBranchDeletions(ctx context.Context, deps CleanBranchesDeps, plan *B
 type linkedCheckout struct {
 	branch string
 	path   engine.WorktreePath
+	keepOn string
 }
 
 type resolvedDeletion struct {
@@ -195,6 +196,8 @@ type resolvedDeletion struct {
 	branches  []string
 	moves     []plannedReparentMove
 	checkouts []linkedCheckout
+	retained  []engine.WorktreeInfo
+	verify    map[string]string
 }
 
 // execute frees only the checkouts approved during selection. If Git refuses
@@ -207,7 +210,7 @@ func (b *resolvedDeletion) execute(ctx context.Context, deps CleanBranchesDeps, 
 			return
 		}
 		for _, wt := range freed {
-			if restoreErr := deps.Engine.AddWorktree(context.WithoutCancel(ctx), wt.path, wt.branch, git.WorktreeAttached); restoreErr != nil {
+			if restoreErr := wt.restore(context.WithoutCancel(ctx), deps); restoreErr != nil {
 				err = errors.Join(err, fmt.Errorf("restore checkout of %s at %s: %w", wt.branch, wt.path, restoreErr))
 			}
 		}
@@ -221,7 +224,14 @@ func (b *resolvedDeletion) execute(ctx context.Context, deps CleanBranchesDeps, 
 	if err := apply(ctx); err != nil {
 		return fmt.Errorf("failed to set parent updates: %w", err)
 	}
-	return executeDeletions(ctx, deps, b.branches)
+	if err := executeDeletions(ctx, deps, b.branches, b.verify); err != nil {
+		return err
+	}
+	for _, wt := range b.retained {
+		deps.Out.Info("Keeping worktree %s with local commits on %s. Run 'stackit create <branch>' in %s to continue this work.",
+			wt.DisplayName(), wt.AnchorBranch, wt.Path)
+	}
+	return nil
 }
 
 func resolveDeletions(ctx context.Context, deps CleanBranchesDeps, plannedDeletion *BranchDeletionPlan, branchesToDelete map[string]bool, preview *engine.StackSnapshot) (*resolvedDeletion, error) {
@@ -523,7 +533,7 @@ func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletio
 			return false
 		}
 		if path != "" {
-			selection.checkouts = append(selection.checkouts, linkedCheckout{name, path})
+			selection.checkouts = append(selection.checkouts, linkedCheckout{branch: name, path: path})
 		}
 		return true
 	}, func(name string) string {
@@ -543,7 +553,7 @@ func prepareDeletions(ctx context.Context, deps CleanBranchesDeps, plan *deletio
 }
 
 // executeDeletions deletes the selected branches in one engine batch.
-func executeDeletions(ctx context.Context, deps CleanBranchesDeps, branchNames []string) error {
+func executeDeletions(ctx context.Context, deps CleanBranchesDeps, branchNames []string, verify map[string]string) error {
 	if len(branchNames) == 0 {
 		return nil
 	}
@@ -556,7 +566,12 @@ func executeDeletions(ctx context.Context, deps CleanBranchesDeps, branchNames [
 	}
 
 	engineStart := time.Now()
-	_, engineErr := eng.DeleteBranches(ctx, branches.Build())
+	var engineErr error
+	if len(verify) == 0 {
+		_, engineErr = eng.DeleteBranches(ctx, branches.Build())
+	} else {
+		_, engineErr = eng.DeleteBranchesWithChecks(ctx, branches.Build(), verify)
+	}
 	deps.Log.Info("engine delete branches completed durationMs=%d branchCount=%d ok=%v",
 		time.Since(engineStart).Milliseconds(), len(branchNames), engineErr == nil)
 	if engineErr != nil {
@@ -782,9 +797,19 @@ func (wt linkedCheckout) remove(ctx context.Context, deps CleanBranchesDeps) err
 	if path != wt.path {
 		return fmt.Errorf("checkout of %s changed during cleanup", wt.branch)
 	}
+	if wt.keepOn != "" {
+		return worktreeutil.ReattachAutomaticCheckout(ctx, path, wt.branch, wt.keepOn)
+	}
 	if err := worktreeutil.RemoveAutomaticCheckout(ctx, deps.Engine, path, wt.branch, ""); err != nil {
 		return fmt.Errorf("remove worktree at %s for branch %s: %w", path, wt.branch, err)
 	}
 	deps.Out.Info("Removed worktree at %s for branch %s", path, wt.branch)
 	return nil
+}
+
+func (wt linkedCheckout) restore(ctx context.Context, deps CleanBranchesDeps) error {
+	if wt.keepOn != "" {
+		return worktreeutil.ReattachAutomaticCheckout(ctx, wt.path, wt.keepOn, wt.branch)
+	}
+	return deps.Engine.AddWorktree(ctx, wt.path, wt.branch, git.WorktreeAttached)
 }

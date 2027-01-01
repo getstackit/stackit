@@ -188,7 +188,11 @@ func WorktreeAnchorRecoveryRef(name, tip string) string {
 
 func (e *engineImpl) findWorktreeAnchorProtection(ctx context.Context, name, tip string) (git.RefUpdate, error) {
 	ref := WorktreeAnchorRecoveryRef(name, tip)
-	if rev, err := e.git.ReadRevisions(ctx, ref).Get(ref); err == nil && rev == tip {
+	recovery, err := e.git.ListRefs(ctx, ref)
+	if err != nil {
+		return git.RefUpdate{}, err
+	}
+	if recovery[ref] == tip {
 		return git.RefUpdate{RefName: ref, OldSHA: tip, VerifyOnly: true}, nil
 	}
 	refs, err := e.git.BranchesContaining(ctx, tip)
@@ -204,8 +208,19 @@ func (e *engineImpl) findWorktreeAnchorProtection(ctx context.Context, name, tip
 	return git.RefUpdate{}, worktreeAnchorNeedsBranch(name, tip)
 }
 
+// UnprotectedWorktreeAnchorError means the anchor holds commits that would lose
+// their last durable ref if the anchor were deleted.
+type UnprotectedWorktreeAnchorError struct {
+	name string
+	tip  string
+}
+
+func (e *UnprotectedWorktreeAnchorError) Error() string {
+	return fmt.Sprintf("worktree anchor %s has commits that need a branch to preserve them; run 'git branch <name> %s' first", e.name, e.tip)
+}
+
 func worktreeAnchorNeedsBranch(name, tip string) error {
-	return fmt.Errorf("worktree anchor %s has commits that need a branch to preserve them; run 'git branch <name> %s' first", name, tip)
+	return &UnprotectedWorktreeAnchorError{name: name, tip: tip}
 }
 
 // WorktreeDependency returns the source branch a stack must wait for

@@ -61,9 +61,13 @@ Retry ==
     /\ UNCHANGED <<anchor, saved, rescue, expected, guard, rejectedDelete, child, proof, archive, checkout>>
 
 Stack ==
-    /\ pc = "idle" /\ anchor = "local" /\ ~child
+    /\ pc = "idle" /\ ~child
     /\ child' = TRUE /\ pc' = "stacked"
     /\ UNCHANGED <<anchor, saved, rescue, expected, guard, rejectedDelete, proof, archive, checkout>>
+
+CommitOnAnchor ==
+    /\ pc = "stacked" /\ anchor # "new" /\ anchor' = "new"
+    /\ UNCHANGED <<pc, saved, rescue, expected, guard, rejectedDelete, child, proof, archive, checkout>>
 
 ReportMerged ==
     /\ pc = "stacked" /\ proof = "none" /\ proof' = "reported"
@@ -75,8 +79,12 @@ Land ==
     /\ UNCHANGED <<pc, anchor, saved, rescue, expected, guard, rejectedDelete, child, archive, checkout>>
 
 PrepareCleanup ==
-    /\ pc = "stacked" /\ proof # "none"
-    /\ pc' = IF proof = "verified" \/ Fault = "trustReport" THEN "archive" ELSE "stacked"
+    /\ pc = "stacked" /\ proof # "none" /\ anchor # "inherited"
+    /\ pc' = IF anchor = "new"
+             THEN IF proof = "verified" \/ Fault = "trustIndependentReport"
+                  THEN IF Fault = "holdIndependent" THEN "heldIndependent" ELSE "independentReady"
+                  ELSE "stacked"
+             ELSE IF proof = "verified" \/ Fault = "trustReport" THEN "archive" ELSE "stacked"
     /\ expected' = anchor
     /\ UNCHANGED <<anchor, saved, rescue, guard, rejectedDelete, child, proof, archive, checkout>>
 
@@ -95,13 +103,30 @@ RetireStack ==
     /\ pc' = "retired" /\ child' = FALSE /\ checkout' = FALSE
     /\ UNCHANGED <<anchor, saved, rescue, expected, guard, rejectedDelete, proof, archive>>
 
+LockIndependentChild ==
+    /\ pc = "independentReady"
+    /\ pc' = IF Fault = "ignoreChildLock" THEN "independentClean" ELSE "stacked"
+    /\ UNCHANGED <<anchor, saved, rescue, expected, guard, rejectedDelete, child, proof, archive, checkout>>
+
+CleanIndependentChild ==
+    /\ pc = "independentReady"
+    /\ pc' = "independentClean" /\ child' = FALSE
+    /\ anchor' = IF Fault = "loseIndependentAnchor" THEN "none" ELSE anchor
+    /\ checkout' = (Fault # "loseIndependentAnchor")
+    /\ UNCHANGED <<saved, rescue, expected, guard, rejectedDelete, proof, archive>>
+
 Next == Commit \/ Save \/ Inspect \/ CommitAgain \/ ResetSaved \/ DeleteSaved
-        \/ Delete \/ Rescue \/ Retry \/ Stack \/ ReportMerged \/ Land \/ PrepareCleanup
-        \/ Archive \/ LockArchive \/ RetireStack
-        \/ (pc \in {"removed", "retired"} /\ UNCHANGED vars)
+        \/ Delete \/ Rescue \/ Retry \/ Stack \/ CommitOnAnchor \/ ReportMerged \/ Land \/ PrepareCleanup
+        \/ Archive \/ LockArchive \/ RetireStack \/ LockIndependentChild \/ CleanIndependentChild
+        \/ (pc \in {"removed", "retired", "independentClean", "heldIndependent"} /\ UNCHANGED vars)
 KeepWork == pc = "removed" => (anchor = "inherited" \/ Protection # "none")
 VerifiedArchive == archive # "none" => proof = "verified"
 KeepLandedTip == pc = "retired" => (~checkout /\ ~child /\ archive = anchor)
+KeepIndependentTip == pc = "independentClean" => (checkout /\ anchor = expected /\ archive = "none")
+VerifiedIndependent == pc = "independentClean" => proof = "verified"
+DeleteIndependentChild == pc = "independentClean" => ~child
+NoIndependentHold == pc # "heldIndependent"
+NoIndependentCleanupYet == pc # "independentClean"
 NoLandedCleanupYet == pc # "retired"
 NoSuccessYet == ~(pc = "removed" /\ rejectedDelete /\ Contains(rescue, anchor))
 ==========================================================================

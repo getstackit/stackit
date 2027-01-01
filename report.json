@@ -1,1 +1,1 @@
-[{"n":4343,"time":"2027-01-01T16:29:01.266Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T16:29:01.265336858Z"}]}}]
+[{"n":4344,"time":"2027-01-01T16:29:11.139Z","kind":"work-pushed","branch":"fix/ship-eligible-stacks","commit":"5e4453ea98536679df120f8b4a9a700cf088a1da","title":"fix: use the same eligible stacks for ship previews and execution","by":"jonnii"}]

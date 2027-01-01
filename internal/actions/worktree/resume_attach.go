@@ -62,7 +62,17 @@ func resumeAttach(ctx context.Context, deps Deps, cfg RepoConfig, opts AttachOpt
 		}
 		found = true
 	}
-	if !found {
+	if found {
+		// Git can record the branch and linked path before finishing the
+		// checkout. Check the index and files before publishing ownership.
+		dirty, err := eng.WorktreeHasTrackedChanges(ctx, canonical)
+		if err != nil {
+			return nil, fmt.Errorf("cannot resume attachment at %s: %w", path, err)
+		}
+		if dirty {
+			return nil, fmt.Errorf("cannot resume attachment at %s: the checkout has missing or changed tracked files. Run 'git status' there, save your changes, then restore the tracked files and retry the attachment", path)
+		}
+	} else {
 		if _, err := os.Lstat(path.String()); !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("cannot resume attachment at %s: expected a missing directory", path)
 		}

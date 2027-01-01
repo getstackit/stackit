@@ -225,6 +225,12 @@ stackit worktree attach feature
 - `--name <name>`: Custom worktree name (defaults to stack root name)
 - `--no-open`: Don't auto-cd to the new worktree
 
+If an attachment is interrupted, retry with the original branch and worktree
+name. If the checkout has missing or changed tracked files, run `git status` in
+that checkout and save any drafts you want to keep. Restore the affected files
+from `HEAD` with `git restore --source=HEAD --staged --worktree -- <path>`, then
+retry the attachment.
+
 **When to use:**
 - You started work in the main repo but want to isolate it
 - You want to work on a different stack without stashing/switching

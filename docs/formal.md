@@ -282,8 +282,10 @@ remaining parent, checkout and registration. [Git fixtures](../internal/actions/
 unwind without running rollback after reparenting, checkout creation,
 checkout removal, unparenting or anchor deletion. A new engine retries
 attach or detach, then runs repair twice. They verify the original commit
-and any new draft. The model assumes a single child, atomic Git operations
-and explicit retry. It excludes host power loss and partially written files.
+and any new draft. A Git checkout can also be interrupted after registration
+of its path but before populating files. Stackit requires the user to finish
+that checkout before claiming it. The model assumes a single child, atomic
+ref updates and explicit retry. It excludes host power loss.
 
 ## Session handoff during cleanup
 

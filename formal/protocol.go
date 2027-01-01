@@ -206,7 +206,8 @@ func (c checker) worktreeCrash() error {
 		{"replace", "KeepDraft", attach + retry, fixture + "checkout"},
 		{"skipParent", "Reachable", detach + retry + " -> Delete", fixture + "remove"},
 		{"skipRepair", "Finished", detach + " -> Unparent -> Delete" + retry, fixture + "delete"},
-	}, fixture+"unparent")
+		{"acceptIncomplete", "Populated", "Parent -> InterruptAdd -> Restart -> Register", "TestResumeAttachRequiresPopulatedCheckout/no-checkout"},
+	}, fixture+"unparent", "TestResumeAttachRequiresPopulatedCheckout/missing-file")
 }
 
 func (c checker) handoff() error {

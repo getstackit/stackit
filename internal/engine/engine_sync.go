@@ -73,7 +73,7 @@ func (e *engineImpl) missingBaseHolds(ctx context.Context, metadata MetaMap, rev
 			topology = e.StackSnapshot(ctx, SortStrategyAlphabetical)
 			holds = make(map[string]string)
 		}
-		reason := fmt.Sprintf("missing worktree base %s for %s, restore the local branch before restacking", base, anchor)
+		reason := MissingWorktreeBaseReason(base, anchor)
 		for _, name := range topology.Subtree(anchor) {
 			holds[name] = reason
 		}
@@ -205,6 +205,7 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, pre
 
 		if err != nil || result.Result == RestackConflict {
 			batch := RestackBatchResult{
+				Moves:             checkouts.Moves(),
 				ConflictBranch:    branchName,
 				RebasedBranchBase: result.RebasedBranchBase,
 				RemainingBranches: branches[i+1:].Names(),
@@ -223,7 +224,7 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, pre
 		}
 	}
 
-	batch := RestackBatchResult{Results: results, RemainingBranches: remaining}
+	batch := RestackBatchResult{Results: results, RemainingBranches: remaining, Moves: checkouts.Moves()}
 	if needsRebuild {
 		if err := e.rebuild(applyCtx); err != nil {
 			return batch, fmt.Errorf("failed to rebuild after batch restack: %w", err)

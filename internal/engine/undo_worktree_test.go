@@ -206,3 +206,90 @@ func TestUndoOwnershipConflict(t *testing.T) {
 		})
 	}
 }
+
+func TestUndoGitDirectory(t *testing.T) {
+	t.Parallel()
+	for _, layout := range []string{"separate", "submodule"} {
+		t.Run(layout, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+			root := filepath.Join(s.Scene.Dir, "nested")
+			if layout == "submodule" {
+				s.RunGit("-c", "protocol.file.allow=always", "submodule", "add", s.Scene.Dir, "nested")
+			} else {
+				s.RunGit("clone", "--separate-git-dir", filepath.Join(t.TempDir(), "admin"), s.Scene.Dir, root)
+			}
+			r := git.NewRunnerWithPath(root, nil)
+			eng, err := engine.NewEngine(ctx, engine.Options{RepoRoot: root, Trunk: "main", Git: r})
+			require.NoError(t, err)
+			require.NoError(t, eng.TakeSnapshot(ctx, snapshotOpts("modify")))
+			before, err := r.Run(ctx, "rev-parse", "HEAD")
+			require.NoError(t, err)
+			s.RunGit("-C", root, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-m", "edit")
+			require.NoError(t, eng.RestoreSnapshot(ctx, eng.LastSnapshotID()))
+			after, err := r.Run(ctx, "rev-parse", "HEAD")
+			require.NoError(t, err)
+			require.Equal(t, before, after)
+		})
+	}
+}
+
+func TestUndoPrefixRenameConcurrentCommit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+	s.CreateBranch("feat").Commit("original").TrackBranch("feat", "main")
+	opts := snapshotOpts("rename")
+	opts.Args = []string{"feat/one"}
+	require.NoError(t, s.Engine.TakeSnapshot(ctx, opts))
+	id := s.Engine.LastSnapshotID()
+	s.RunGit("branch", "-m", "feat/one")
+	var latest string
+	writer := &undoWriter{Runner: s.Git, beforeWrite: func() {
+		s.RunGit("commit", "--allow-empty", "-m", "later")
+		var err error
+		latest, err = s.Scene.Repo.GetRevision("HEAD")
+		require.NoError(t, err)
+	}}
+	eng, err := engine.NewEngine(ctx, engine.Options{RepoRoot: s.Scene.Dir, Trunk: "main", Git: writer})
+	require.NoError(t, err)
+	require.ErrorContains(t, eng.RestoreSnapshot(ctx, id), "atomic")
+	require.NotEmpty(t, latest)
+	name, err := s.Git.GetCurrentBranch(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "feat/one", name)
+	tip, err := s.Scene.Repo.GetRevision(name)
+	require.NoError(t, err)
+	require.Equal(t, latest, tip)
+}
+
+func TestUndoPrefixRenameConcurrentRegistration(t *testing.T) {
+	t.Parallel()
+	for _, claim := range []string{"feat", "feat/one"} {
+		t.Run(claim, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+			s.CreateBranch("feat").Commit("original").TrackBranch("feat", "main")
+			opts := snapshotOpts("rename")
+			opts.Args = []string{"feat/one"}
+			require.NoError(t, s.Engine.TakeSnapshot(ctx, opts))
+			id := s.Engine.LastSnapshotID()
+			s.RunGit("branch", "-m", "feat/one")
+			writer := &undoWriter{Runner: s.Git, beforeWrite: func() {
+				require.NoError(t, s.Engine.RegisterWorktree(ctx, engine.WorktreeRegistration{
+					AnchorBranch: claim, Path: engine.WorktreePath(t.TempDir()),
+				}))
+			}}
+			eng, err := engine.NewEngine(ctx, engine.Options{RepoRoot: s.Scene.Dir, Trunk: "main", Git: writer})
+			require.NoError(t, err)
+			require.ErrorContains(t, eng.RestoreSnapshot(ctx, id), "atomic")
+			require.Nil(t, writer.beforeWrite)
+			name, err := s.Git.GetCurrentBranch(ctx)
+			require.NoError(t, err)
+			require.Equal(t, "feat/one", name)
+			require.NoError(t, s.Git.VerifyRef(ctx, git.WorktreeRefName(claim)))
+		})
+	}
+}

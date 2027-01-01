@@ -215,6 +215,17 @@ func TestOrchestrateMerge(t *testing.T) {
 		require.False(t, api.waitForPRMergeCalled)
 	})
 
+	t.Run("unstable auto-merge refusal never triggers direct merge", func(t *testing.T) {
+		t.Parallel()
+		api := &mockPRMergeAPI{
+			mergeableState:     &github.PRMergeableState{State: "OPEN", Mergeable: true, MergeStateText: "BLOCKED"},
+			enableAutoMergeErr: github.ErrPRUnstableStatus,
+		}
+		_, err := orchestrateMerge(t.Context(), &recordingProgress{}, nil, api, baseOpts, prNodeID)
+		require.ErrorIs(t, err, github.ErrPRUnstableStatus)
+		require.False(t, api.mergePRCalled)
+	})
+
 	t.Run("automerge clean status race condition merges directly", func(t *testing.T) {
 		t.Parallel()
 		api := &mockPRMergeAPI{

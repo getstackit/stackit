@@ -38,6 +38,8 @@ type ContinuationState struct {
 	// means the halted command recorded no rollback point, and abort must
 	// restore nothing rather than guess.
 	SnapshotID string `json:"snapshotId,omitempty"`
+	// RestackMoves binds any sibling rollback to the exact changes made by this command.
+	RestackMoves git.RestackMoves `json:"restackMoves,omitempty"`
 	// RollbackPending marks that abort has started unwinding this conflict, so
 	// a retry (for example after an untracked-file collision stopped the
 	// restore) still owns abort once Git's rebase is gone. Without it, abort

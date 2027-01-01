@@ -228,3 +228,12 @@ need exclusive access. A conflicting command fails immediately so nested
 hooks cannot deadlock. [Fixtures](../internal/integration/worktree_authority_test.go)
 pause at the command callback and retry after release. This model excludes
 raw Git, direct engine calls, sync and changes outside those reservations.
+
+## Repair after interruption
+
+`mise run formal PathRepair` checks [reverse claim cleanup](../formal/PathRepair.tla)
+after a legacy removal lost its forward ref. A restart discards the scan.
+[Two Git clients](../internal/engine/worktree_repair_race_test.go) publish a
+pair between scans or reclaim a path just before deletion. Repair must read
+the reverse index first and condition deletion on the observed blob.
+The model assumes distinct registration blobs and atomic paired creates.

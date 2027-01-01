@@ -66,28 +66,30 @@ func (e *engineImpl) PruneWorktrees(ctx context.Context) error {
 // PruneOrphanedWorktreePathRefs removes reverse worktree path claims with no
 // matching forward registration, left behind by interrupted legacy cleanup.
 func (e *engineImpl) PruneOrphanedWorktreePathRefs(ctx context.Context) (int, error) {
-	forward, err := e.git.ListRefs(ctx, git.WorktreeRefPrefix)
-	if err != nil {
-		return 0, fmt.Errorf("list worktree registrations: %w", err)
-	}
+	// Read candidates first. A registration published between the two
+	// reads must never appear here without its matching forward ref.
 	pathRefs, err := e.git.ListRefs(ctx, git.WorktreePathRefPrefix)
 	if err != nil {
 		return 0, fmt.Errorf("list worktree path registrations: %w", err)
+	}
+	forward, err := e.git.ListRefs(ctx, git.WorktreeRefPrefix)
+	if err != nil {
+		return 0, fmt.Errorf("list worktree registrations: %w", err)
 	}
 	forwardSHAs := make(map[string]bool, len(forward))
 	for _, sha := range forward {
 		forwardSHAs[sha] = true
 	}
-	orphaned := make([]string, 0)
+	var orphaned []git.RefUpdate
 	for ref, sha := range pathRefs {
 		if !forwardSHAs[sha] {
-			orphaned = append(orphaned, ref)
+			orphaned = append(orphaned, git.RefUpdate{RefName: ref, OldSHA: sha, IsDelete: true})
 		}
 	}
 	if len(orphaned) == 0 {
 		return 0, nil
 	}
-	if err := e.git.DeleteRefs(ctx, orphaned...); err != nil {
+	if err := e.git.UpdateRefs(ctx, orphaned, "stackit repair: release orphaned worktree paths"); err != nil {
 		return 0, fmt.Errorf("delete orphaned worktree path registrations: %w", err)
 	}
 	return len(orphaned), nil

@@ -44,7 +44,7 @@ func AttachAction(ctx context.Context, deps Deps, opts AttachOptions) (*Worktree
 		originalParent = parent.Name()
 	}
 	if eng.IsWorktreeAnchor(stackRoot) {
-		return nil, fmt.Errorf("branch %s is already a worktree anchor", output.BranchName(stackRootName))
+		return resumeAttach(ctx, deps, cfg, opts, stackRoot)
 	}
 	if existingWt, err := eng.GetWorktreeForStack(ctx, stackRootName); err != nil {
 		return nil, fmt.Errorf("failed to check existing worktree: %w", err)

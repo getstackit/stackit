@@ -170,3 +170,16 @@ func (c checker) pathRepair() error {
 		{"blindSweep", "KeepRegistration", "Scan -> Check -> Replace -> Sweep", fixture + "replace"},
 	}, fixture+"restart")
 }
+
+func (c checker) worktreeCrash() error {
+	const fixture = "TestWorktreeCrash/"
+	const attach = "Parent -> Add"
+	const detach = attach + " -> Register -> Remove"
+	const retry = " -> Crash -> Restart"
+	return c.protocol("WorktreeCrash", "./internal/actions/worktree", []mutation{
+		{"strand", "Finished", "Parent" + retry, fixture + "parent"},
+		{"replace", "KeepDraft", attach + retry, fixture + "checkout"},
+		{"skipParent", "Reachable", detach + retry + " -> Delete", fixture + "remove"},
+		{"skipRepair", "Finished", detach + " -> Unparent -> Delete" + retry, fixture + "delete"},
+	}, fixture+"unparent")
+}

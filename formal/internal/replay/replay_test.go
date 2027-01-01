@@ -83,3 +83,15 @@ func TestObservations(t *testing.T) {
 	_, err = Observations([]byte(row+pass), []string{blobs + "/renamed"})
 	require.ErrorContains(t, err, "renamed")
 }
+
+func TestWorktreeEventOrder(t *testing.T) {
+	t.Parallel()
+	rows, err := Observations([]byte(`{"Test":"a","Action":"output","Output":"file.go:3: worktree-event first\n"}
+{"Test":"b","Action":"output","Output":"worktree-event other"}
+{"Test":"a","Action":"output","Output":"worktree-event second"}
+{"Test":"a","Action":"pass"}
+{"Test":"b","Action":"pass"}`), []string{"a", "b"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"first", "second"}, rows["a"].Events)
+	require.Equal(t, []string{"other"}, rows["b"].Events)
+}

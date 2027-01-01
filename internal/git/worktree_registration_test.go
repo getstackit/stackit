@@ -23,8 +23,8 @@ func TestCompetingWorktreeRegistrations(t *testing.T) {
 			ctx := t.Context()
 			r := git.NewRunnerWithPath(scene.Repo.Dir, nil)
 			base := t.TempDir()
-			red := &git.WorktreeMeta{AnchorBranch: "red", Path: git.WorktreePath(filepath.Join(base, "red"))}
-			blue := &git.WorktreeMeta{AnchorBranch: "red", Path: git.WorktreePath(filepath.Join(base, "blue"))}
+			red := &git.WorktreeMeta{Name: "red", AnchorBranch: "red", Path: git.WorktreePath(filepath.Join(base, "red"))}
+			blue := &git.WorktreeMeta{Name: "blue", AnchorBranch: "red", Path: git.WorktreePath(filepath.Join(base, "blue"))}
 			if shared == "path" {
 				alias := filepath.Join(t.TempDir(), "alias")
 				require.NoError(t, os.Symlink(base, alias))
@@ -49,18 +49,22 @@ func TestCompetingWorktreeRegistrations(t *testing.T) {
 				require.True(t, strings.HasPrefix(fields[0], git.WorktreePathRefPrefix))
 				require.Equal(t, git.WorktreeRefName(meta.AnchorBranch), fields[2])
 				require.Equal(t, fields[1], fields[3])
+				t.Logf("worktree-event publish-%s", got.Name)
 			}
 			release := func(meta *git.WorktreeMeta) {
 				t.Helper()
 				require.NoError(t, r.DeleteWorktreeMeta(ctx, meta.AnchorBranch))
 				require.Empty(t, refs())
+				t.Logf("worktree-event release-%s", meta.Name)
 			}
 
 			publish(red)
 			before := refs()
 			require.Error(t, r.WriteWorktreeMeta(ctx, blue.AnchorBranch, blue))
 			require.Equal(t, before, refs())
+			t.Logf("worktree-event reject-%s", blue.Name)
 			release(red)
+			t.Logf("worktree-event retry-%s", blue.Name)
 			publish(blue)
 			release(blue)
 		})

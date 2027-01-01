@@ -125,13 +125,14 @@ func Fixture(data []byte) (string, error) {
 // Trace is one observed worktree schedule. Missing observations must be
 // distinguishable from a reported false value.
 type Trace struct {
+	Scenario string   `json:"scenario,omitempty"`
 	Events   []string `json:"events"`
-	Conflict *bool    `json:"conflict"`
-	Draft    *bool    `json:"draft"`
-	Held     *bool    `json:"held"`
-	Failed   *bool    `json:"failed"`
-	B        *bool    `json:"b"`
-	C        *bool    `json:"c"`
+	Conflict *bool    `json:"conflict,omitempty"`
+	Draft    *bool    `json:"draft,omitempty"`
+	Held     *bool    `json:"held,omitempty"`
+	Failed   *bool    `json:"failed,omitempty"`
+	B        *bool    `json:"b,omitempty"`
+	C        *bool    `json:"c,omitempty"`
 }
 
 // Observations reads go test -json. A successful exit alone doesn't prove
@@ -154,6 +155,11 @@ func Observations(data []byte, required []string) (map[string]Trace, error) {
 			passed[event.Test] = true
 		}
 		if !strings.HasPrefix(event.Test, save+"/") {
+			if _, value, ok := strings.Cut(event.Output, "worktree-event "); ok {
+				t := traces[event.Test]
+				t.Events = append(t.Events, strings.TrimSpace(value))
+				traces[event.Test] = t
+			}
 			continue
 		}
 		saves[event.Test] = true
@@ -185,7 +191,7 @@ func Observations(data []byte, required []string) (map[string]Trace, error) {
 }
 
 // Run exercises the selected fixture families and requires the exact
-// subtests matched by TLC. Only the restack fixtures emit worktree traces.
+// subtests matched by TLC.
 func Run(pkg string, cases []string) (map[string]Trace, error) {
 	slices.Sort(cases)
 	cases = slices.Compact(cases)

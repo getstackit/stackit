@@ -33,8 +33,14 @@ func (c checker) protocol(model, pkg string, mutations []mutation, extra ...stri
 		}
 		cases = append(cases, m.fixture)
 	}
-	_, err := replay.Run(pkg, cases)
-	return err
+	rows, err := replay.Run(pkg, cases)
+	if err != nil {
+		return err
+	}
+	if model == "Ownership" {
+		return c.replayWorktrees(model+"Replay", rows, []string{"TestCompetingWorktreeRegistrations/anchor", "TestCompetingWorktreeRegistrations/path"})
+	}
+	return nil
 }
 
 func (c checker) reservation() error {

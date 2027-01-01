@@ -212,3 +212,15 @@ func (c checker) archiveRecovery() error {
 		{"steal", "KeepPeer", "Unpack -> Unlock -> Relock -> Unlock", "TestWorktreeRestoreRetry"},
 	}, "TestWorktreeArchive", "TestWorktreeArchiveGuards")
 }
+
+func (c checker) worktreeGraph() error {
+	const chain = "TestWorktreeDependencyChain/"
+	const parents = "Parents"
+	const web = "Rename -> DetachWeb"
+	return c.protocol("WorktreeGraph", "./internal/integration", []mutation{
+		{"recursive", parents, "Rename", chain + "web"},
+		{"cascade", parents, web, chain + "web"},
+		{"flatten", parents, web + " -> DetachDocs", chain + "web"},
+		{"moveChild", parents, "Rename -> DetachDocs -> DetachWeb", chain + "docs"},
+	}, "TestMissingWorktreeBaseHoldsOnlyDependentStack", "TestDependentWorktreeHoldsActiveSession")
+}

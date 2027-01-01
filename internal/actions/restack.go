@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/internal/term"
 )
@@ -23,6 +25,7 @@ type RestackDeps struct {
 	Log       output.Logger
 	RepoRoot  string
 	Snapshots Snapshots
+	moves     git.RestackMoves // sequential groups share one rollback point
 	// Interactive and Quiet mirror the global flags; together with the
 	// terminal they decide whether RestackAction may prompt to enable rerere.
 	Interactive bool
@@ -66,6 +69,7 @@ type RestackPlan struct {
 // describes which of its branches actually need rebasing. enginePlan is nil
 // for empty groups (which never reach the action's main loop).
 type restackPlannedGroup struct {
+	level          int // selected --from sources run in earlier levels
 	rootBranch     string
 	sortedBranches engine.Branches
 	enginePlan     *engine.RestackPlan
@@ -159,7 +163,49 @@ func PlanRestack(ctx context.Context, deps RestackDeps, opts RestackOptions) (*R
 			enginePlan:     enginePlan,
 		})
 	}
+	if err := orderRestackGroups(graph.Snapshot(), plan.groups); err != nil {
+		return nil, err
+	}
 	return plan, nil
+}
+
+// Ownership stacks are independent for edits but --from adds a dependency
+// for replay. Order only selected groups, leaving unrelated work parallel.
+func orderRestackGroups(snapshot *engine.StackSnapshot, groups []restackPlannedGroup) error {
+	byRoot := make(map[string]*restackPlannedGroup, len(groups))
+	for i := range groups {
+		byRoot[groups[i].rootBranch] = &groups[i]
+	}
+	done := make(map[string]bool)
+	var visit func(*restackPlannedGroup) error
+	visit = func(g *restackPlannedGroup) error {
+		if done[g.rootBranch] {
+			return nil
+		}
+		if g.level < 0 {
+			return fmt.Errorf("worktree dependency cycle through %s", g.rootBranch)
+		}
+		g.level = -1
+		level := 0
+		if base := snapshot.WorktreeDependency(g.rootBranch); base != "" {
+			if source := byRoot[snapshot.StackRoot(base)]; source != nil {
+				if err := visit(source); err != nil {
+					return err
+				}
+				level = source.level + 1
+			}
+		}
+		g.level = level
+		done[g.rootBranch] = true
+		return nil
+	}
+	for i := range groups {
+		if err := visit(&groups[i]); err != nil {
+			return err
+		}
+	}
+	slices.SortStableFunc(groups, func(a, b restackPlannedGroup) int { return cmp.Compare(a.level, b.level) })
+	return nil
 }
 
 // RestackAction performs the restack operation using a pre-computed plan.

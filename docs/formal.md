@@ -218,3 +218,13 @@ the same registration actions as Ownership while matching observed writes,
 rejections and releases. A missing observation, impossible transition,
 truncated execution or extra operation after completion fails verification.
 The runner also tests rejection of deliberately corrupted traces.
+
+## Concurrent CLI commands
+
+`mise run formal WorktreeConcurrency` checks [publication authority](../formal/WorktreeConcurrency.tla).
+The CLI reserves ownership before loading the engine. Content commands can
+run together on flock platforms. Attach, detach, repair, prune and remove
+need exclusive access. A conflicting command fails immediately so nested
+hooks cannot deadlock. [Fixtures](../internal/integration/worktree_authority_test.go)
+pause at the command callback and retry after release. This model excludes
+raw Git, direct engine calls, sync and changes outside those reservations.

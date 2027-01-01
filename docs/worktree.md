@@ -667,3 +667,19 @@ stackit wt detach my-feature
 # Worktree gone, branches still in main repo
 stackit checkout my-feature  # Continue in main repo
 ```
+
+### Concurrent ownership changes
+
+Content commands such as `create` and `modify` reserve ownership before
+reading the stack graph. On systems with flock these reservations are
+shared across checkouts. `worktree attach`, `detach`, `repair`, `remove`
+and `prune` need exclusive access across the repository. A conflicting
+command fails immediately. Retry it after the active command exits.
+This also applies to nested commands in hooks. Raw Git commands and
+programs calling the Go engine directly do not participate.
+
+The file `stackit-ownership.lock` in Git's common directory stays in place.
+Closing the descriptor releases the reservation. On platforms without
+flock, the fallback uses an exclusive `stackit-ownership.lock.d` directory
+for all reservations. After an abrupt exit, confirm that no command is
+active before clearing a stale directory.

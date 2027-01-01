@@ -39,6 +39,13 @@ func Run(cmd *cobra.Command, fn func(ctx *app.Context) error) error {
 
 // RunWithOptions is like Run but allows commands to tune context construction.
 func RunWithOptions(cmd *cobra.Command, opts app.GlobalOptions, fn func(ctx *app.Context) error) error {
+	release, err := guardOwnership(commandPath(cmd), opts.Cwd)
+	if err != nil {
+		return err
+	}
+	if release != nil {
+		defer release()
+	}
 	ctx, err := app.GetContextWithWriter(cmd.Context(), opts, cmd.OutOrStdout())
 	if err != nil {
 		return err

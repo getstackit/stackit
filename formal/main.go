@@ -148,15 +148,16 @@ func main() {
 		os.Exit(75) // Trib retries unavailable tools.
 	}
 	checks := map[string]func() error{
-		"WorktreeUndo":      c.worktreeUndo,
-		"WorktreeCleanup":   c.worktreeCleanup,
-		"WorktreeLifecycle": c.worktreeLifecycle,
-		restackModel:        c.restack,
-		"Reservation":       c.reservation,
-		"Metadata":          c.metadata,
-		"Worktree":          c.worktree,
-		"Checkout":          c.checkout,
-		"Ownership":         c.ownership,
+		"WorktreeConcurrency": c.worktreeConcurrency,
+		"WorktreeUndo":        c.worktreeUndo,
+		"WorktreeCleanup":     c.worktreeCleanup,
+		"WorktreeLifecycle":   c.worktreeLifecycle,
+		restackModel:          c.restack,
+		"Reservation":         c.reservation,
+		"Metadata":            c.metadata,
+		"Worktree":            c.worktree,
+		"Checkout":            c.checkout,
+		"Ownership":           c.ownership,
 	}
 	names := os.Args[1:]
 	if len(names) == 0 {

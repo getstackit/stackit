@@ -1,1 +1,1 @@
-[{"n":3169,"time":"2027-01-01T02:09:49.973Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T02:09:49.972119906Z"}]}}]
+[{"n":3170,"time":"2027-01-01T02:10:00.525Z","kind":"pull-closed","branch":"perf/formal-startup","title":"perf: run formal checks with TLX and keep TLC as a reference","id":"2180","url":"https://github.com/getstackit/stackit/pull/2180","changes":{"queue/main":[{"at":["pulls","open","perf/formal-startup"],"gone":true},{"at":["stacks","on","perf/formal-startup"],"gone":true}]}}]

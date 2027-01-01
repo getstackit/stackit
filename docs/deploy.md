@@ -16,17 +16,15 @@ access, run in [read-only mode](#read-only-public-mode).
 
 ## Image
 
-Published to [GitHub Container Registry](https://github.com/getstackit/stackit/pkgs/container/stackit-server)
-as `ghcr.io/getstackit/stackit-server`.
+When Trib promotes a commit to the `published` stage, it creates a Git tag
+(`vX.Y.Z`). The release workflow publishes `ghcr.io/getstackit/stackit-server`
+to [GitHub Container Registry](https://github.com/getstackit/stackit/pkgs/container/stackit-server)
+for both `linux/amd64` and `linux/arm64`.
 
 | Tag | Source |
 |-----|--------|
-| `vX.Y.Z` | Cut from a release tag |
+| `X.Y.Z` | Specific release, without the Git tag's leading `v` |
 | `latest` | Most recent release |
-| `main` | Latest push to the `main` branch |
-| `<short-sha>` | Specific commit on `main` |
-
-All tags are multi-arch (`linux/amd64`, `linux/arm64`).
 
 ## Configuration
 
@@ -443,8 +441,8 @@ repos through the web app — see [Repository onboarding](#repository-onboarding
 
 ## Railway
 
-1. **Service** — deploy from image `ghcr.io/getstackit/stackit-server:main`
-   (or pin to `:latest` / `:vX.Y.Z`).
+1. **Service** — deploy from image `ghcr.io/getstackit/stackit-server:latest`
+   or pin a release with `:X.Y.Z`.
 2. **Volume** — mount at `/data`. Use at least a few GB; clones land here. Set
    `STACKIT_REPOS_ROOT=/data/repos`.
 3. **Postgres** — add a Railway Postgres plugin and point `STACKIT_DATABASE_URL`
@@ -461,28 +459,11 @@ repos through the web app — see [Repository onboarding](#repository-onboarding
    at runtime through the web app — see
    [Repository onboarding](#repository-onboarding).)
 
-## Pushing a snapshot without a release
-
-For ad-hoc dogfooding (e.g. validating a feature branch on Railway before
-merging) you can push a multi-arch image straight from your laptop without
-cutting a release tag:
-
-```bash
-gh auth refresh -s write:packages,read:packages    # one-time
-mise run server:publish:dev                        # pushes :dev (+arch tags)
-TAG=preview mise run server:publish:dev            # pushes :preview
-```
-
-The script wraps `goreleaser release --snapshot`, then re-tags and pushes
-the per-arch images and a manifest under `$TAG` (default `dev`). Skip the
-~90 s rebuild with `SKIP_BUILD=1` when you only want to re-push.
-
 ## Updating
 
-- Pin to `:vX.Y.Z` for reproducible deploys; bump tag and redeploy.
-- Use `:main` for continuous deploys off the trunk — Railway can be
-  configured to redeploy whenever the GHCR tag is updated.
-- Use `:<short-sha>` to roll back to a known-good commit.
+Pushes to `main` no longer publish images. If your deployment uses `:main`
+or a short commit SHA, switch to `:latest` to follow releases or pin a
+specific version. To roll back, redeploy the previous version's image.
 
 ## Known limitations
 

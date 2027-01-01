@@ -248,6 +248,34 @@ func TestRestackWorktreeDependenciesInOnePass(t *testing.T) {
 	}
 }
 
+func TestRestackWorktreeAfterAnchorSwitchesToTrunk(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t, WithRemote())
+	sh.SetWorktreeBasePath(t.TempDir())
+	sh.WriteFile("api", "source work\n").Run("create api -m api")
+	sh.Run("wt create web --from api")
+	anchor := findWorktreeAnchor(t, sh)
+	web := sh.InWorktree(sh.GetWorktreePath("web"))
+	web.WriteFile("ui", "frontend\n").Run("create ui -m ui")
+
+	sh.Checkout("main").Git("merge --squash api").Git("commit -m 'Squash API'").
+		WriteFile("api", "later trunk edit\n").Git("add api").Git("commit -m 'Edit API on trunk'").
+		Git("push origin main").SetPrState("api", "MERGED")
+	// Advance only the marker first, leaving ui on the pre-squash source.
+	web.Run("restack --branch " + anchor + " --only")
+	require.Equal(t, sh.revParse("main"), sh.revParse(anchor))
+	web.Run("restack --only").OutputNotContains("conflict")
+	sh.CommitCount("main", "ui", 1)
+
+	// A later Git commit on the same anchor still belongs to the new child.
+	web.Git("checkout "+anchor).Commit("local", "Commit directly on the anchor")
+	web.WriteFile("new-ui", "more frontend\n").Run("create new-ui -m 'New UI'")
+	AdvanceMain(sh, "unrelated")
+	web.Run("restack").OutputNotContains("incomplete")
+	sh.CommitCount("main", "new-ui", 2)
+	require.Equal(t, sh.revParse("main"), sh.revParse(anchor))
+}
+
 func TestRepairAfterLegacyDetachUndo(t *testing.T) {
 	t.Parallel()
 	sh := NewTestShellInProcess(t)

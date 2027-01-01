@@ -10,6 +10,7 @@ import (
 type MetaFields struct {
 	ParentBranchName     *string
 	ParentBranchRevision *string
+	LandedParentRevision string
 	PrInfo               *PrInfoPersistence
 	Scope                *string
 	LockReason           LockReason
@@ -32,6 +33,7 @@ func NewMetaFrom(f MetaFields) *Meta {
 	return &Meta{
 		parentBranchName:     f.ParentBranchName,
 		parentBranchRevision: f.ParentBranchRevision,
+		landedParentRevision: f.LandedParentRevision,
 		prInfo:               f.PrInfo,
 		scope:                f.Scope,
 		lockReason:           f.LockReason,
@@ -64,6 +66,15 @@ func (m *Meta) GetParentBranchRevision() *string {
 		return nil
 	}
 	return m.parentBranchRevision
+}
+
+// GetLandedParentRevision is the replay boundary preserved after a parent landed.
+// On a worktree anchor, it records the last consumed tip of a landed source.
+func (m *Meta) GetLandedParentRevision() string {
+	if m == nil {
+		return ""
+	}
+	return m.landedParentRevision
 }
 
 // GetPrInfo returns a shallow copy of the PR info.
@@ -172,6 +183,9 @@ func (m *Meta) withCopy() Meta {
 // WithParentBranchName returns a new Meta with the parent branch name set.
 func (m *Meta) WithParentBranchName(v *string) *Meta {
 	c := m.withCopy()
+	if c.parentBranchName == nil || v == nil || *c.parentBranchName != *v {
+		c.landedParentRevision = ""
+	}
 	c.parentBranchName = v
 	return &c
 }
@@ -179,7 +193,17 @@ func (m *Meta) WithParentBranchName(v *string) *Meta {
 // WithParentBranchRevision returns a new Meta with the parent branch revision set.
 func (m *Meta) WithParentBranchRevision(v *string) *Meta {
 	c := m.withCopy()
+	if c.branchType != BranchTypeWorktreeAnchor && (v == nil || c.landedParentRevision != *v) {
+		c.landedParentRevision = ""
+	}
 	c.parentBranchRevision = v
+	return &c
+}
+
+// WithLandedParentRevision marks the current boundary as a landed parent's tip.
+func (m *Meta) WithLandedParentRevision(v string) *Meta {
+	c := m.withCopy()
+	c.landedParentRevision = v
 	return &c
 }
 
@@ -254,6 +278,7 @@ func (m *Meta) WithStackID(v *string) *Meta {
 type metaJSON struct {
 	ParentBranchName     *string            `json:"parentBranchName,omitempty"`
 	ParentBranchRevision *string            `json:"parentBranchRevision,omitempty"`
+	LandedParentRevision string             `json:"landedParentRevision,omitempty"`
 	PrInfo               *PrInfoPersistence `json:"prInfo,omitempty"`
 	Scope                *string            `json:"scope,omitempty"`
 	LockReason           LockReason         `json:"lockReason,omitempty"`
@@ -271,6 +296,7 @@ func (m Meta) MarshalJSON() ([]byte, error) {
 	return json.Marshal(metaJSON{
 		ParentBranchName:     m.parentBranchName,
 		ParentBranchRevision: m.parentBranchRevision,
+		LandedParentRevision: m.landedParentRevision,
 		PrInfo:               m.prInfo,
 		Scope:                m.scope,
 		LockReason:           m.lockReason,
@@ -292,6 +318,7 @@ func (m *Meta) UnmarshalJSON(data []byte) error {
 	}
 	m.parentBranchName = j.ParentBranchName
 	m.parentBranchRevision = j.ParentBranchRevision
+	m.landedParentRevision = j.LandedParentRevision
 	m.prInfo = j.PrInfo
 	m.scope = j.Scope
 	m.lockReason = j.LockReason

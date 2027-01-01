@@ -171,6 +171,7 @@ type RestackUpdate struct {
 	PreviousMetadataSHA string
 	Metadata            *Meta
 	Reflog              string
+	Guard               RefUpdate // optional verification of a ref retaining the old tip
 }
 
 // Commit derives the reset target from the inspection. Callers cannot supply
@@ -227,6 +228,9 @@ func (c RestackCheckouts) Commit(ctx context.Context, store *MetadataStore, upda
 	refs := []RefUpdate{
 		{RefName: BranchRefName(name), NewSHA: move.NewRevision, OldSHA: move.ExpectedOld},
 		{RefName: MetadataRefName(name), NewSHA: sha, OldSHA: oldMeta, MustNotExist: oldMeta == ""},
+	}
+	if update.Guard.VerifyOnly {
+		refs = append(refs, update.Guard)
 	}
 	if err := c.runner.UpdateRefs(ctx, refs, update.Reflog); err != nil {
 		store.InvalidateMetadata(name)

@@ -567,13 +567,10 @@ func TestRestackBranchesWithValidatedPlanAppliesFrozenBranch(t *testing.T) {
 
 func TestRestackBranchesWithValidatedPlanAppliesAnchorBranch(t *testing.T) {
 	t.Parallel()
-	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).
-		WithStack(map[string]string{
-			"anchor": "main",
-		})
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+	withWorktreeAnchor(t, s)
 
 	anchor := s.Engine.GetBranch("anchor")
-	require.NoError(t, s.Engine.SetBranchType(t.Context(), anchor, git.BranchTypeWorktreeAnchor))
 	oldSHA, err := anchor.Revision(t.Context())
 	require.NoError(t, err)
 

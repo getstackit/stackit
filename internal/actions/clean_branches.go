@@ -88,6 +88,7 @@ type plannedReparentMove struct {
 	oldParentName      string
 	newParentName      string
 	preserveDivergence bool
+	landed             bool
 }
 
 func newDeletionPlan() *deletionPlan {
@@ -385,6 +386,7 @@ func buildDeletionPlan(ctx context.Context, deps CleanBranchesDeps, topology *en
 	// DFS visits parents first. Carry the nearest surviving parent past
 	// deleted nodes once, even when many children share the same path.
 	replacements := make(map[string]string, len(deleteStatuses))
+	landedReplacements := make(map[string]bool, len(deleteStatuses))
 
 	// Adopt branches stranded by ghost ancestors. If the user manually ran
 	// `git branch -D` on a parent, its metadata is still on disk but the git
@@ -415,6 +417,8 @@ func buildDeletionPlan(ctx context.Context, deps CleanBranchesDeps, topology *en
 		}
 		if shouldDelete {
 			replacements[branchName] = survivor
+			landed := status.Kind == engine.DeletionReasonMergedPR || status.Kind == engine.DeletionReasonMergedIntoTrunk
+			landedReplacements[branchName] = landed && (!replacing || landedReplacements[parent])
 			blockers := children.Set()
 			plan.add(branchName, status, blockers)
 			out.Debug("Marked %s for deletion. Reason: %s. Blockers: %v", branchName, status.Reason, blockers)
@@ -425,6 +429,7 @@ func buildDeletionPlan(ctx context.Context, deps CleanBranchesDeps, topology *en
 			reparentMoves = append(reparentMoves, plannedReparentMove{
 				branchName: branchName, oldParentName: parent, newParentName: survivor,
 				preserveDivergence: shouldPreserveDivergenceOnReparent(plan, parent),
+				landed:             landedReplacements[parent],
 			})
 		}
 	}
@@ -685,6 +690,7 @@ func parentUpdates(moves []plannedReparentMove) []engine.BranchParentUpdate {
 			Branch:    move.branchName,
 			NewParent: move.newParentName,
 			Mode:      mode,
+			Landed:    move.landed,
 		}
 	}
 	return updates

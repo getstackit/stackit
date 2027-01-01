@@ -38,6 +38,7 @@ const (
 type Meta struct {
 	parentBranchName     *string
 	parentBranchRevision *string
+	landedParentRevision string // obsolete parent boundary verified when reparenting
 	prInfo               *PrInfoPersistence
 	scope                *string
 	lockReason           LockReason

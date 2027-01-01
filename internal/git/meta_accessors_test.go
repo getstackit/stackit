@@ -24,6 +24,24 @@ func TestNewMeta(t *testing.T) {
 	require.Equal(t, git.LockReasonNone, m.GetLockReason())
 }
 
+func TestLandedParentRevision(t *testing.T) {
+	t.Parallel()
+	parent := "anchor"
+	landed := "landed"
+	meta := git.NewMetaFrom(git.MetaFields{
+		ParentBranchName: &parent, ParentBranchRevision: &landed, LandedParentRevision: landed,
+	})
+	contents, err := json.Marshal(meta)
+	require.NoError(t, err)
+	var restored git.Meta
+	require.NoError(t, json.Unmarshal(contents, &restored))
+	require.Equal(t, landed, restored.GetLandedParentRevision())
+	require.Equal(t, landed, restored.WithParentBranchRevision(&landed).WithParentBranchName(&parent).GetLandedParentRevision())
+	other := "other"
+	require.Empty(t, restored.WithParentBranchName(&other).GetLandedParentRevision())
+	require.Empty(t, restored.WithParentBranchRevision(&other).GetLandedParentRevision())
+}
+
 func TestNewMetaFrom(t *testing.T) {
 	t.Parallel()
 

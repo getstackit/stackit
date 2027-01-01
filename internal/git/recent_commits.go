@@ -14,6 +14,7 @@ const trailerValueSeparator = "\x1e"
 
 var (
 	prNumberSuffixRe = regexp.MustCompile(`\(#(\d+)\)\s*$`)
+	tribStackRe      = regexp.MustCompile(`^Land #(\d+) \((\d+) pull requests?\)$`)
 	mergeSubjectRe   = regexp.MustCompile(`^Merge pull request #(\d+) from `)
 	stackitTrailerRe = regexp.MustCompile(`^Stackit-[\w-]+:\s`)
 )
@@ -127,6 +128,9 @@ func buildRecentCommit(sha, author string, date time.Time, message string) Recen
 	result.PRNumber = parsePRNumberFromSubject(result.Subject)
 	if result.PRNumber == 0 {
 		result.PRNumber = parseMergePRNumber(subject)
+	}
+	if result.StackSize == 0 && stackitTrailerValues(message, "Trib-Landed") != "" {
+		result.applyTribPulls(stackitTrailerValues(message, "Trib-Pull"))
 	}
 	result.Kind = deriveRecentCommitKind(result)
 	return result
@@ -257,4 +261,35 @@ func deriveRecentCommitKind(commit RecentCommit) RecentCommitKind {
 		return RecentCommitKindStackMerge
 	}
 	return RecentCommitKindRegular
+}
+
+// Trib writes a trailer per PR on the first-parent landing commit.
+// A combined landing includes the consolidation PR as well as its members.
+func (c *RecentCommit) applyTribPulls(raw string) {
+	var pulls []PRNumber
+	for value := range strings.SplitSeq(raw, trailerValueSeparator) {
+		number, _, _ := strings.Cut(value, " ")
+		n, err := strconv.Atoi(number)
+		if err == nil && n > 0 && !slices.Contains(pulls, PRNumber(n)) {
+			pulls = append(pulls, PRNumber(n))
+		}
+	}
+	if len(pulls) == 1 {
+		c.PRNumber = pulls[0]
+		return
+	}
+	match := tribStackRe.FindStringSubmatch(c.Subject)
+	if match == nil {
+		return
+	}
+	rollup, err := strconv.Atoi(match[1])
+	if err != nil || rollup <= 0 {
+		return
+	}
+	size, err := strconv.Atoi(match[2])
+	members := slices.DeleteFunc(pulls, func(n PRNumber) bool { return n == PRNumber(rollup) })
+	if err != nil || size <= 0 || len(members) != size {
+		return
+	}
+	c.PRNumber, c.StackSize, c.StackPRNumbers = PRNumber(rollup), size, members
 }

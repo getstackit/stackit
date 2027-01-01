@@ -102,6 +102,16 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 		}
 	}
 
+	// A manual Git abort leaves only the continuation. Refuse new edits
+	// before marking rollback pending, so the usual stale-state checks
+	// still apply if the user later moves on to a different commit.
+	gitActive := rebaseInProgress || mergeInProgress
+	if snapshot != nil && !gitActive {
+		if err := actions.CheckRestoreWorktree(ctx, eng, deps.RepoRoot, "abort"); err != nil {
+			return err
+		}
+	}
+
 	// Mark the rollback as begun before unwinding Git's operation, so a retry
 	// after a failed restore is still recognized as this abort.
 	if hasContinuation && !continuation.RollbackPending {
@@ -126,6 +136,11 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 	}
 
 	ctx = context.WithoutCancel(ctx)
+	if snapshot != nil && gitActive {
+		if err := actions.CheckRestoreWorktree(ctx, eng, deps.RepoRoot, "abort"); err != nil {
+			return err
+		}
+	}
 
 	// Keep the rollback binding until restoration succeeds. In particular,
 	// an untracked-file collision can be resolved and the abort retried even

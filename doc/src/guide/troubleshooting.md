@@ -51,6 +51,10 @@ retry `stackit abort`. If another commit landed on the branch, resolve the
 conflict and run `stackit continue` to keep the restack. Review `git diff --cached`
 in any sibling checkout that had edits before committing there.
 
+If you already ran `git rebase --abort`, Stackit may still need to roll
+back earlier steps. Save any new tracked edits with `git stash` before
+retrying `stackit abort`. Even `--force` leaves those edits in place.
+
 **If the operation finished**, save your current edits and run `stackit undo`
 to choose a snapshot. Stackit can refuse an older snapshot if another
 checkout changed a branch or its metadata, or if restoring a detached

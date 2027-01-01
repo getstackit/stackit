@@ -25,7 +25,6 @@ type Engine interface {
 	actions.RecoveryEngine
 	actions.TopologyEngine
 	Snapshots() ([]engine.SnapshotInfo, error)
-	WorktreeHasTrackedChanges(ctx context.Context, worktreePath engine.WorktreePath) (bool, error)
 }
 
 // Deps are the collaborators undo needs.
@@ -153,26 +152,8 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) error {
 		h.OnStep("Aborted in-progress merge", handler.StatusCompleted)
 	}
 
-	// Undo hard-resets the working tree onto the restored refs and then applies
-	// whatever the snapshot captured. Both steps assume the tree holds nothing
-	// of the user's: the reset destroys tracked edits outright, and the stash
-	// apply would otherwise merge the capture into them.
-	//
-	// Checked here, after the aborts above rather than before them: a
-	// conflicted rebase leaves resolution edits in the tree, and refusing on
-	// those would make undo unusable for the one thing people reach for it
-	// during. `git rebase --abort` puts the tree back the way the rebase found
-	// it — clean, since rebase refuses to start otherwise — so by this point
-	// tracked changes really are the user's own.
-	//
-	// RestoreSnapshot separately checks untracked files against the target
-	// tree before changing refs. Unrelated untracked files can stay in place.
-	dirty, dirtyErr := eng.WorktreeHasTrackedChanges(ctx, engine.WorktreePath(deps.RepoRoot))
-	switch {
-	case dirtyErr != nil:
-		return fmt.Errorf("failed to check for uncommitted changes: %w", dirtyErr)
-	case dirty:
-		return errors.New("you have uncommitted changes; undo would overwrite them.\nCommit them, or run 'git stash' and 'git stash pop' around the undo")
+	if err := actions.CheckRestoreWorktree(ctx, eng, deps.RepoRoot, "undo"); err != nil {
+		return err
 	}
 
 	// Perform the restoration

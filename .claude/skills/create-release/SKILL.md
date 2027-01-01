@@ -106,6 +106,15 @@ them adjacently so the stack reads as one feature.
 
 ### Step 5: Pick Highlights (Model Judgment)
 
+Check for migration guidance in the README for the baseline being released.
+When `LAST_TAG` is `v0.32.0`, put this item first in Highlights so script
+authors see the compatibility change before upgrading.
+
+> **Update scripts that read `stackit merge status --json`.** Remove references
+> to `local_ci_ok` and include `unknown_count` in stack totals. Results can include
+> GitHub PRs with no local branch. Check `entries[].local` before using local Git
+> commands, or look up the PR by number.
+
 Pick **2–5 Highlights**. A highlight is something a user will notice or care about — a new flag, a workflow improvement, a major refactor with visible impact. Skip cosmetic refactors and dependency bumps. Each highlight gets a 1–3 sentence bullet explaining *what* changed and *why it matters to the user*.
 
 ### Step 6: Confirm the Next Version

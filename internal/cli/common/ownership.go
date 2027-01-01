@@ -15,7 +15,7 @@ import (
 func guardOwnership(command, cwd string) (func(), error) {
 	var exclusive bool
 	switch command {
-	case "worktree-attach", "worktree-detach", "worktree-repair", "worktree-prune", "worktree-remove":
+	case "undo", "abort", "worktree-attach", "worktree-detach", "worktree-repair", "worktree-prune", "worktree-remove":
 		exclusive = true
 	case "create", "modify", "absorb", "fold", "squash", "split", "move", "reorder", "pluck", "delete", "track", "untrack", "pop", "rename", "worktree-create":
 	default:

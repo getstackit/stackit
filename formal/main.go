@@ -148,6 +148,7 @@ func main() {
 		os.Exit(75) // Trib retries unavailable tools.
 	}
 	checks := map[string]func() error{
+		"UndoTransfer":        c.undoTransfer,
 		"WorktreeGraph":       c.worktreeGraph,
 		"ArchiveRecovery":     c.archiveRecovery,
 		"Handoff":             c.handoff,

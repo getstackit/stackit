@@ -298,8 +298,9 @@ func (e *engineImpl) OwningWorktree(ctx context.Context, branch Branch) (*Worktr
 // WorktreeOwnership is the managed worktree registered for one stack root, or
 // the reason that registration cannot be trusted.
 type WorktreeOwnership struct {
-	Worktree *WorktreeInfo
-	Err      error
+	RegistrationSHA string
+	Worktree        *WorktreeInfo
+	Err             error
 }
 
 // WorktreeOwnershipByStackRoot is the batched form of OwningWorktree. An
@@ -320,7 +321,7 @@ func (e *engineImpl) WorktreeOwnershipByStackRoot(ctx context.Context) (map[stri
 			result[stackRoot] = WorktreeOwnership{Err: fmt.Errorf("invalid worktree registration for stack %s: metadata anchor is %s", stackRoot, registration.Meta.AnchorBranch)}
 		default:
 			meta := registration.Meta
-			result[stackRoot] = WorktreeOwnership{Worktree: &WorktreeInfo{
+			result[stackRoot] = WorktreeOwnership{RegistrationSHA: registration.SHA, Worktree: &WorktreeInfo{
 				Name:         meta.Name,
 				Path:         meta.Path,
 				AnchorBranch: meta.AnchorBranch,

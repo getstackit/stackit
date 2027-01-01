@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/getstackit/stackit/internal/actions/sync"
+	"github.com/getstackit/stackit/internal/actions/worktree"
 	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
@@ -94,4 +95,30 @@ func TestSyncCleansOrphanedWorktrees(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, canonicalWorktreePath, canonicalRegisteredPath)
 	})
+}
+
+func TestSyncKeepsPlainGitCommitsOnWorktreeAnchor(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewRemoteScenario(t)
+	ctx := t.Context()
+	anchor, err := worktree.CreateAction(ctx, worktree.Deps{
+		Engine:   s.Engine,
+		Out:      s.Context.Output,
+		Log:      s.Context.Logger,
+		RepoRoot: s.Context.RepoRoot,
+		Config:   s.Context.Config,
+	}, worktree.CreateOptions{Name: "pending"})
+	require.NoError(t, err)
+	s.RunGit("-C", anchor.Path.String(), "commit", "--allow-empty", "-m", "local work")
+	tip, err := s.Scene.Repo.GetRevision(anchor.AnchorBranch)
+	require.NoError(t, err)
+
+	require.NoError(t, sync.Action(ctx, sync.DepsFrom(s.Context), sync.Options{}, &sync.NullHandler{}))
+	w, err := s.Engine.GetWorktreeForStack(ctx, anchor.AnchorBranch)
+	require.NoError(t, err)
+	require.NotNil(t, w)
+	require.DirExists(t, anchor.Path.String())
+	got, err := s.Scene.Repo.GetRevision(anchor.AnchorBranch)
+	require.NoError(t, err)
+	require.Equal(t, tip, got)
 }

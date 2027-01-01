@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -78,25 +79,93 @@ func (s *StackSnapshot) CheckWorktreeBaseRemoval(branch string) error {
 	return nil
 }
 
-// PrepareAnchorRestore saves the exact refs DeleteBranch removes. In particular,
-// --from may have advanced or disappeared, so recreating an anchor from the
-// source's current tip would lose its recorded divergence point.
-func (e *engineImpl) PrepareAnchorRestore(ctx context.Context, name string) (func(context.Context) error, error) {
+// WorktreeAnchorDeletion holds the exact refs checked before worktree removal.
+type WorktreeAnchorDeletion struct {
+	Delete  func(context.Context) error
+	Restore func(context.Context) error
+}
+
+// PrepareWorktreeAnchorDeletion protects commits made directly on a hidden
+// anchor. A recorded upstream tip is an inherited marker, even after the
+// upstream is rewritten. Otherwise a surviving branch must contain the tip.
+func (e *engineImpl) PrepareWorktreeAnchorDeletion(ctx context.Context, name string) (*WorktreeAnchorDeletion, error) {
+	if name == e.trunk {
+		return nil, errors.New("cannot delete trunk branch")
+	}
 	head := git.BranchRefName(name)
-	refs := e.git.ReadRevisions(ctx, head, git.MetadataRefName(name), git.LocalMetadataRefName(name))
-	if _, err := refs.Get(head); err != nil {
+	tip, err := e.git.ReadRevisions(ctx, head).Get(head)
+	if err != nil {
 		return nil, err
 	}
-	var updates []git.RefUpdate
-	for ref, sha := range refs.Values() {
-		updates = append(updates, git.RefUpdate{RefName: ref, NewSHA: sha, MustNotExist: true})
+	shared, err := e.metadata.ReadMetadata(ctx, name).Record(name)
+	if err != nil {
+		return nil, err
 	}
-	return func(ctx context.Context) error {
-		if err := e.git.UpdateRefs(ctx, updates, "stackit: restore worktree anchor"); err != nil {
-			return fmt.Errorf("failed to restore worktree anchor %s: %w", name, err)
+	if shared.Value.GetBranchType() != git.BranchTypeWorktreeAnchor {
+		return nil, fmt.Errorf("branch %s is not a worktree anchor", name)
+	}
+	local, err := e.metadata.ReadLocalMetadata(ctx, name).Record(name)
+	if err != nil {
+		return nil, err
+	}
+
+	refs := map[string]string{
+		head:                           tip,
+		git.MetadataRefName(name):      shared.SHA,
+		git.LocalMetadataRefName(name): local.SHA,
+	}
+	var deletions, restore []git.RefUpdate
+	for ref, sha := range refs {
+		if sha == "" {
+			deletions = append(deletions, git.RefUpdate{RefName: ref, VerifyOnly: true})
+			continue
 		}
-		return e.rebuild(ctx)
+		deletions = append(deletions, git.RefUpdate{RefName: ref, OldSHA: sha, IsDelete: true})
+		restore = append(restore, git.RefUpdate{RefName: ref, NewSHA: sha, MustNotExist: true})
+	}
+	if recorded := shared.Value.GetParentBranchRevision(); recorded == nil || *recorded != tip {
+		protection, err := e.findWorktreeAnchorProtection(ctx, name, tip)
+		if err != nil {
+			return nil, err
+		}
+		deletions = append(deletions, protection)
+	}
+
+	return &WorktreeAnchorDeletion{
+		Delete: func(ctx context.Context) error {
+			graph := e.StackSnapshot(ctx, SortStrategyAlphabetical)
+			if len(graph.Children(name)) > 0 {
+				return fmt.Errorf("worktree anchor %s still has stacked branches", name)
+			}
+			if err := graph.CheckWorktreeBaseRemoval(name); err != nil {
+				return err
+			}
+			if err := e.git.DeleteRefsWithChecks(ctx, deletions); err != nil {
+				return fmt.Errorf("failed to delete anchor branch %s: %w", name, err)
+			}
+			return e.rebuild(ctx)
+		},
+		Restore: func(ctx context.Context) error {
+			if err := e.git.UpdateRefs(ctx, restore, "stackit: restore worktree anchor"); err != nil {
+				return fmt.Errorf("failed to restore worktree anchor %s: %w", name, err)
+			}
+			return e.rebuild(ctx)
+		},
 	}, nil
+}
+
+func (e *engineImpl) findWorktreeAnchorProtection(ctx context.Context, name, tip string) (git.RefUpdate, error) {
+	refs, err := e.git.BranchesContaining(ctx, tip)
+	if err != nil {
+		return git.RefUpdate{}, err
+	}
+	for _, ref := range refs {
+		branch := strings.TrimPrefix(ref.RefName, git.BranchRefPrefix)
+		if branch != name && !e.IsWorktreeAnchor(e.GetBranch(branch)) {
+			return ref, nil
+		}
+	}
+	return git.RefUpdate{}, fmt.Errorf("worktree anchor %s has commits that need a branch to preserve them; run 'git branch <name> %s' first", name, tip)
 }
 
 // WorktreeDependency returns the source branch a stack must wait for

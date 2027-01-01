@@ -406,9 +406,15 @@ stackit worktree prune --dry-run  # Preview what would be removed
 **Skips worktrees that:**
 - Have a starting, running, interrupted or unverifiable session
 - Have stacked branches
+- Hold a Git commit on the anchor that no other local branch preserves
 - Have uncommitted changes
 - Are currently checked out
 - Need repair before Stackit can safely reason about them
+
+If you committed directly on the anchor, create a branch at that commit
+before removing the worktree. Run `git branch saved-work HEAD` in the
+worktree while the anchor is checked out. Even `remove --force` and
+`detach --force` protect commits that exist only on the anchor.
 
 ### `worktree repair` - Fix stale or legacy registrations
 

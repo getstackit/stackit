@@ -173,6 +173,7 @@ func checkAll() int {
 		"WorktreeConcurrency": c.worktreeConcurrency,
 		"WorktreeUndo":        c.worktreeUndo,
 		"WorktreeCleanup":     c.worktreeCleanup,
+		"AnchorRemoval":       c.anchorRemoval,
 		"WorktreeLifecycle":   c.worktreeLifecycle,
 		restackModel:          c.restack,
 		"AnchorReplay":        c.anchorReplay,

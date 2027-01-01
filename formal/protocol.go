@@ -110,6 +110,7 @@ func (c checker) worktreeLifecycle() error {
 		{"anchorOnly", "RightPath", repair + " -> Publish", transfer + "repair"},
 		{"leakCheckout", recovered, "Reparent -> Checkout" + rollback, transfer + "attach"},
 		{"lostLegacy", recovered, repair + rollback, transfer + "repair"},
+		{"lostBase", recovered, "RemoveCheckout -> Unparent" + rollback, "TestDetachRestoresDependency"},
 		{"lostChild", recovered, "RemoveCheckout -> Unparent" + rollback, transfer + "detach"},
 	})
 }

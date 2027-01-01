@@ -48,8 +48,7 @@ type worktreeSnapshot struct {
 	CheckoutBranch string
 	AnchorExists   bool
 	AnchorParent   string
-	AnchorScope    string
-	AnchorRev      string
+	restoreAnchor  func(context.Context) error
 	ChildNames     []string
 }
 
@@ -75,12 +74,13 @@ const (
 )
 
 func (m *worktreeMutation) rollback(ctx context.Context, deps Deps, cause error, childMode ChildRestoreMode) error {
+	ctx = context.WithoutCancel(ctx)
 	return rollbackWorktree(cause,
 		func() error {
 			if !m.anchorDeleted {
 				return nil
 			}
-			return restoreAnchorBranch(ctx, deps.Engine, m.snapshot)
+			return m.snapshot.restoreAnchor(ctx)
 		},
 		func() error {
 			if childMode != RestoreChildren || !m.reparented || len(m.snapshot.ChildNames) == 0 {
@@ -148,17 +148,17 @@ func snapshotWorktree(ctx context.Context, deps Deps, entry *Entry) (*worktreeSn
 	}
 
 	snapshot.AnchorExists = true
-	snapshot.AnchorScope = deps.Engine.GetScope(anchorBranch).String()
+
 	if parent := anchorBranch.Parent(); parent != nil {
 		snapshot.AnchorParent = parent.Name()
 	} else {
 		snapshot.AnchorParent = deps.Engine.Trunk().Name()
 	}
-	anchorRev, err := anchorBranch.Revision(ctx)
+	restore, err := deps.Engine.PrepareAnchorRestore(ctx, entry.AnchorBranch)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get revision for %s: %w", entry.AnchorBranch, err)
 	}
-	snapshot.AnchorRev = anchorRev
+	snapshot.restoreAnchor = restore
 
 	graph := deps.Engine.Graph(ctx, engine.SortStrategyAlphabetical)
 	snapshot.ChildNames = append(snapshot.ChildNames, graph.Children(anchorBranch)...)
@@ -174,32 +174,6 @@ func restoreWorktreePath(ctx context.Context, eng engine.Engine, snapshot *workt
 		return nil
 	}
 	return eng.AddWorktree(ctx, snapshot.Info.Path, snapshot.CheckoutBranch, git.WorktreeAttached)
-}
-
-func restoreAnchorBranch(ctx context.Context, eng engine.Engine, snapshot *worktreeSnapshot) error {
-	if !snapshot.AnchorExists || snapshot.AnchorRev == "" {
-		return nil
-	}
-	anchorName := snapshot.Info.AnchorBranch
-	if eng.BranchNames().Contains(anchorName) {
-		return nil
-	}
-	if err := eng.CreateBranch(ctx, anchorName, snapshot.AnchorRev); err != nil {
-		return fmt.Errorf("failed to recreate anchor branch %s: %w", anchorName, err)
-	}
-	anchorBranch := eng.GetBranch(anchorName)
-	if err := eng.SetParent(ctx, anchorBranch, eng.GetBranch(snapshot.AnchorParent), engine.DivergenceRecompute); err != nil {
-		return fmt.Errorf("failed to restore anchor parent for %s: %w", anchorName, err)
-	}
-	if err := eng.SetBranchType(ctx, anchorBranch, git.BranchTypeWorktreeAnchor); err != nil {
-		return fmt.Errorf("failed to restore anchor branch type for %s: %w", anchorName, err)
-	}
-	if snapshot.AnchorScope != "" {
-		if err := eng.SetScope(ctx, anchorBranch, engine.NewScope(snapshot.AnchorScope)); err != nil {
-			return fmt.Errorf("failed to restore anchor scope for %s: %w", anchorName, err)
-		}
-	}
-	return nil
 }
 
 func rollbackWorktree(cause error, restorations ...func() error) error {

@@ -76,3 +76,24 @@ func (s *StackSnapshot) CheckWorktreeBaseRemoval(branch string) error {
 	}
 	return nil
 }
+
+// PrepareAnchorRestore saves the exact refs DeleteBranch removes. In particular,
+// --from may have advanced or disappeared, so recreating an anchor from the
+// source's current tip would lose its recorded divergence point.
+func (e *engineImpl) PrepareAnchorRestore(ctx context.Context, name string) (func(context.Context) error, error) {
+	head := git.BranchRefName(name)
+	refs := e.git.ReadRevisions(ctx, head, git.MetadataRefName(name), git.LocalMetadataRefName(name))
+	if _, err := refs.Get(head); err != nil {
+		return nil, err
+	}
+	var updates []git.RefUpdate
+	for ref, sha := range refs.Values() {
+		updates = append(updates, git.RefUpdate{RefName: ref, NewSHA: sha, MustNotExist: true})
+	}
+	return func(ctx context.Context) error {
+		if err := e.git.UpdateRefs(ctx, updates, "stackit: restore worktree anchor"); err != nil {
+			return fmt.Errorf("failed to restore worktree anchor %s: %w", name, err)
+		}
+		return e.rebuild(ctx)
+	}, nil
+}

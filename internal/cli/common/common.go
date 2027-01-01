@@ -3,6 +3,7 @@ package common
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/spf13/cobra"
 
@@ -51,8 +52,14 @@ func RunWithPostAction(cmd *cobra.Command, fn func(ctx *app.Context) (func(), er
 }
 
 func runWithPostAction(cmd *cobra.Command, opts app.GlobalOptions, fn func(ctx *app.Context) (func(), error)) error {
+	var onWait func()
+	if asJSON, _ := cmd.Flags().GetBool("json"); !opts.Quiet && !asJSON {
+		onWait = sync.OnceFunc(func() {
+			cmd.PrintErrln("Waiting for another Stackit command to release the worktree ownership lock...")
+		})
+	}
 	lock := func() (func(), error) {
-		return guardOwnership(cmd.Context(), commandPath(cmd), opts.Cwd)
+		return guardOwnership(cmd.Context(), commandPath(cmd), opts.Cwd, onWait)
 	}
 	release, err := lock()
 	if err != nil {

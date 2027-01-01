@@ -721,8 +721,10 @@ Content commands such as `create` and `modify` reserve ownership before
 reading the stack graph. On systems with file locks these reservations are
 shared across checkouts. `worktree attach`, `detach`, `repair`, `remove`
 and `prune` need exclusive access across the repository. Commands that need
-a reservation wait up to one minute for it. If the wait expires, retry
-after the active command finishes. A nested command inside a Git hook
+a reservation wait up to one minute for it. After one second, Stackit
+prints a single notice to stderr unless you use `--quiet` or `--json`.
+If the wait expires, retry after the active command finishes.
+A nested command inside a Git hook
 reports a conflict immediately so its parent can finish. Raw Git commands
 and programs calling the Go engine directly do not participate.
 

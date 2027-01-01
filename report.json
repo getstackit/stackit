@@ -1,1 +1,1 @@
-[{"n":3804,"time":"2027-01-01T11:14:48.811Z","kind":"work-pushed","branch":"claude/great-noether-nqh8hz","commit":"2ba6970ba052a42e31173b8f4dca7525b24a3eb6","title":"fix: finish rollbacks when an operation is canceled","by":"Claude"}]
+[{"n":3805,"time":"2027-01-01T11:15:20.529Z","kind":"work-pushed","branch":"claude/great-noether-nqh8hz","commit":"eb8d4f1fe86158a7eec512ae04a6f982e09d9556","title":"fix: finish rollbacks when an operation is canceled","by":"Claude"}]

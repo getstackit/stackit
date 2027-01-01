@@ -1,1 +1,1 @@
-[{"n":3739,"time":"2027-01-01T03:59:13.87Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T03:59:13.866493773Z"}]}}]
+[{"n":3740,"time":"2027-01-01T03:59:45.795Z","kind":"branches-deleted","commits":["bff6bd257757777c580b5539ada79bedf8128b36"],"branches":["fix/docs-formal-link"],"automatic":true}]

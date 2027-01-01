@@ -144,6 +144,21 @@ func (c checker) worktreeLifecycle() error {
 	})
 }
 
+func (c checker) anchorRemoval() error {
+	const keep = "KeepWork"
+	const race = "Commit -> Save -> Inspect -> "
+	const fixture = "TestWorktreeAnchorDeletionChecksRefChanges/"
+	if err := c.protocol("AnchorRemoval", "./internal/actions/worktree", []mutation{
+		{"ignoreLocal", keep, "Commit -> Inspect -> Delete", "TestWorktreeRemovalProtectsAnchorCommits/trunk"},
+		{"blindAnchor", keep, race + "ChangeAnchor -> Delete", fixture + "anchor"},
+		{"blindSaved", keep, race + "ChangeSaved -> Delete", fixture + "saved"},
+	}, "TestWorktreeRemovalProtectsAnchorCommits/from", "TestWorktreeRemoveAcceptsRecordedUpstreamMarker"); err != nil {
+		return err
+	}
+	_, err := replay.Run("./internal/actions/sync", []string{"TestSyncKeepsPlainGitCommitsOnWorktreeAnchor"})
+	return err
+}
+
 func (c checker) worktreeCleanup() error {
 	const session = "KeepSession"
 	const remove = " -> Inspect -> Remove"

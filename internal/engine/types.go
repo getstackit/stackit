@@ -452,7 +452,7 @@ type ContinueRebaseResult struct {
 	// clear it. Empty when nothing was held.
 	UnresetWorktree WorktreePath
 	UnresetReason   string
-	// RestackMove records a sibling refreshed by continue for a later abort.
+	// RestackMove records a sibling ref moved by continue for a later abort.
 	RestackMove *git.RestackMove
 }
 

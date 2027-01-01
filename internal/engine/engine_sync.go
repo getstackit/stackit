@@ -270,6 +270,12 @@ func (e *engineImpl) ContinueRebase(ctx context.Context, spec ContinueRebaseSpec
 	//
 	// Resolved before the ref moves; see branchWorktreeResetTarget for why.
 	reset := e.branchWorktreeResetTarget(ctx, branchName)
+	var held *git.HeldCheckout
+	if reset.HeldPath != "" && rebasedBranchBase != "" {
+		// A failed inspection must not lose the resolution. Without proof
+		// of what was left in place, abort will continue to refuse.
+		held, _ = git.InspectHeldCheckout(ctx, reset.HeldPath, branchName, expectedBranchRevision)
+	}
 
 	// Once the ref moves, cancellation must not strand its checkout.
 	if err := ctx.Err(); err != nil {
@@ -290,15 +296,15 @@ func (e *engineImpl) ContinueRebase(ctx context.Context, spec ContinueRebaseSpec
 	}
 
 	// Update metadata
-	var refreshed *git.RestackMove
+	var published *git.RestackMove
 	if rebasedBranchBase != "" {
 		meta, err := e.updateParentRevision(ctx, branchName, rebasedBranchBase)
 		if err != nil {
 			return ContinueRebaseResult{BranchName: branchName}, fmt.Errorf("failed to update metadata: %w", err)
 		}
-		if reset.ResetPath != "" {
-			refreshed = &git.RestackMove{
-				Before: move.ExpectedOld, After: move.NewRevision, Path: reset.ResetPath,
+		if reset.ResetPath != "" || held != nil {
+			published = &git.RestackMove{
+				Before: move.ExpectedOld, After: move.NewRevision, Path: reset.ResetPath, Held: held,
 				MetadataBefore: meta.OldSHA, MetadataAfter: meta.NewSHA,
 			}
 		}
@@ -315,7 +321,7 @@ func (e *engineImpl) ContinueRebase(ctx context.Context, spec ContinueRebaseSpec
 		RerereResolvedCount: result.RerereResolvedCount,
 		UnresetWorktree:     reset.HeldPath,
 		UnresetReason:       reset.HeldReason,
-		RestackMove:         refreshed,
+		RestackMove:         published,
 	}, nil
 }
 

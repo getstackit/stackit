@@ -212,7 +212,9 @@ with cleanup. Explicit removal and writes during Git removal are out of scope.
 The model starts after the interrupted restack has moved a sibling. It checks
 that refusal keeps the rebase live, that a new commit, metadata change, edit,
 untracked collision or ref lock prevents cancellation, and that a successful abort
-reattaches HEAD and restores both the ref and checkout. The
+reattaches HEAD and restores both the ref and checkout. When continue
+moved only the ref, abort preserves the existing draft and refuses if
+the user has since changed the index or tracked files. The
 [Git fixtures](../internal/integration/abort_worktree_test.go) also check
 retry after a collision, older continuations, and moves in earlier groups.
 The [prefix rename fixtures](../internal/integration/undo_prefix_test.go) check

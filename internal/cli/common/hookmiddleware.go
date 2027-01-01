@@ -42,7 +42,7 @@ func CommandPhase(cmd *cobra.Command, phase PhasePrefix) string {
 	return string(phase) + "-" + path
 }
 
-// RunCommandHooks fires the configured hooks for the given lifecycle phase.
+// runCommandHooks fires the configured hooks for the given lifecycle phase.
 //
 // Zero-cost when absent: the only work performed when no hook is configured
 // for this command + phase is a slice-length check against the in-memory
@@ -51,7 +51,7 @@ func CommandPhase(cmd *cobra.Command, phase PhasePrefix) string {
 // Returns the hook's error verbatim for pre-hooks (so the caller can abort
 // the command). For post-hooks, errors are surfaced as warnings on
 // ctx.Output and nil is returned.
-func RunCommandHooks(ctx *app.Context, cmd *cobra.Command, phase PhasePrefix) error {
+func runCommandHooks(ctx *app.Context, cmd *cobra.Command, phase PhasePrefix, beforeRun func()) error {
 	if !ctx.Verify {
 		return nil
 	}
@@ -87,12 +87,16 @@ func RunCommandHooks(ctx *app.Context, cmd *cobra.Command, phase PhasePrefix) er
 		return nil
 	}
 
-	return hooks.Run(ctx, approved, hooks.RunOptions{
+	opts := hooks.RunOptions{
 		Dir:      ctx.RepoRoot,
 		Env:      hookEnv(ctx, cmd, phaseKey),
 		Blocking: phase == PhasePre,
 		Output:   ctx.Output,
-	})
+	}
+	if beforeRun != nil {
+		beforeRun()
+	}
+	return hooks.Run(ctx, approved, opts)
 }
 
 func projectConfigFrom(ctx *app.Context) *config.ProjectConfig {

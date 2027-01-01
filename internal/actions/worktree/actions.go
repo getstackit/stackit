@@ -327,6 +327,7 @@ func resolveRepoConfig(cfg RepoConfig, loaded config.Configurer) (RepoConfig, er
 // WorktreeResult describes a created or attached managed worktree.
 type WorktreeResult struct {
 	Session      *session.Writer // Only set for worktree run
+	Resumed      bool            // True when attach recovered a previous attempt
 	Name         string          // The name of the worktree
 	AnchorBranch string          // The name of the anchor branch
 	Path         WorktreePath    // The path to the worktree
@@ -409,7 +410,10 @@ func CreateAction(ctx context.Context, deps Deps, opts CreateOptions) (*Worktree
 	}
 
 	out.Success("Created worktree %s", output.BranchName(opts.Name))
-	reportCreatedWorktree(ctx, deps, created, opts.Scope)
+	reportCreatedWorktree(out, created, opts.Scope)
+	if err := RunPostCreateHooks(ctx, deps, created.Path); err != nil {
+		out.Warn("Post-create hooks failed: %v", err)
+	}
 
 	return created, nil
 }
@@ -426,16 +430,13 @@ type anchoredWorktreeOptions struct {
 	Config         RepoConfig
 }
 
-func reportCreatedWorktree(ctx context.Context, deps Deps, created *WorktreeResult, scope string) {
-	deps.Out.Info("  Anchor branch: %s", output.BranchName(created.AnchorBranch))
-	deps.Out.Info("  Path: %s", output.Dim(created.Path.String()))
+func reportCreatedWorktree(out output.Output, created *WorktreeResult, scope string) {
+	out.Info("  Anchor branch: %s", output.BranchName(created.AnchorBranch))
+	out.Info("  Path: %s", output.Dim(created.Path.String()))
 	if scope != "" {
-		deps.Out.Info("  Scope: %s", output.Dim(scope))
+		out.Info("  Scope: %s", output.Dim(scope))
 	}
-	deps.Out.Newline()
-	if err := RunPostCreateHooks(ctx, deps, created.Path); err != nil {
-		deps.Out.Warn("Post-create hooks failed: %v", err)
-	}
+	out.Newline()
 }
 
 type worktreeTarget struct {

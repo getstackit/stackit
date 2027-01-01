@@ -57,6 +57,11 @@ practical cost on uninstrumented commands is one slice-length check.
 - **Post-hook non-zero exit:** the command's result is unaffected; the
   failure is surfaced as a warning on stdout.
 
+Worktree attach and detach run lifecycle hooks outside the ownership
+reservation, so those hooks can call commands such as `stackit create`.
+After pre-hooks finish, Stackit acquires its reservation again and reloads
+the repository state before applying the worktree change.
+
 ### Hook timeout
 
 Each hook is killed after 60 seconds (`hooks.DefaultTimeout`). This is not

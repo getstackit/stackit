@@ -75,5 +75,5 @@ func resumeAttach(ctx context.Context, deps Deps, cfg RepoConfig, opts AttachOpt
 		return nil, err
 	}
 	deps.Out.Success("Recovered attachment of %s at %s", root, path)
-	return &WorktreeResult{AnchorBranch: anchor.Name(), Path: path, Name: name}, nil
+	return &WorktreeResult{AnchorBranch: anchor.Name(), Path: path, Name: name, Resumed: true}, nil
 }

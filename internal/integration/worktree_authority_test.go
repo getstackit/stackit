@@ -1,6 +1,9 @@
 package integration
 
 import (
+	"context"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/getstackit/stackit/internal/app"
+	"github.com/getstackit/stackit/internal/cli"
 	"github.com/getstackit/stackit/internal/cli/common"
+	"github.com/getstackit/stackit/testhelpers"
 )
 
 // Pause the outer command inside the real CLI context lifetime. A second
@@ -43,15 +48,50 @@ func TestWorktreeAuthority(t *testing.T) {
 					other.RunExpectError("modify -m stale").OutputContains("cannot reserve worktree ownership")
 					other.RunExpectError("create stale").OutputContains("cannot reserve worktree ownership")
 				}
-				other.RunExpectError("wt detach worker --force").OutputContains("cannot reserve worktree ownership")
-				other.RunExpectError("wt attach topic").OutputContains("cannot reserve worktree ownership")
-				other.RunExpectError("wt repair").OutputContains("cannot reserve worktree ownership")
+				expectWorktreeBusy(t, other.Dir(), "detach", "worker", "--force")
+				expectWorktreeBusy(t, other.Dir(), "attach", "topic")
+				expectWorktreeBusy(t, other.Dir(), "repair")
 				return nil
 			})
 			require.NoError(t, err)
 			peer.OnBranch("topic").Run("modify -m fresh")
 			sh.Run("wt detach worker")
 			sh.ExpectBranchParent("topic", "main")
+		})
+	}
+}
+
+// The owner remains paused while a conflicting command waits for its deadline.
+func expectWorktreeBusy(t *testing.T, cwd string, args ...string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	root := cli.NewRootCmd("test", "test", "test")
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	root.SetArgs(append([]string{"--no-interactive", "--cwd", cwd, "wt"}, args...))
+	require.ErrorIs(t, root.ExecuteContext(ctx), context.DeadlineExceeded)
+}
+
+func TestConcurrentWorktreeRemoval(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir())
+	binary := testhelpers.GetSharedBinaryPath()
+	require.NoError(t, testhelpers.GetBinaryError())
+	for i := range 8 {
+		sh.Run(fmt.Sprintf("wt create parallel-%d", i))
+	}
+	for i := range 8 {
+		name := fmt.Sprintf("parallel-%d", i)
+		path := sh.GetWorktreePath(name)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.CommandContext(t.Context(), binary, "--no-interactive", "wt", "remove", name)
+			cmd.Dir = sh.Dir()
+			out, err := cmd.CombinedOutput()
+			require.NoError(t, err, "%s", out)
+			require.NoDirExists(t, path)
 		})
 	}
 }
@@ -94,7 +134,7 @@ func TestCommandLockCrash(t *testing.T) {
 		_, err := os.Stat(ready)
 		return err == nil
 	}, 10*time.Second, 10*time.Millisecond)
-	sh.RunExpectError("wt repair").OutputContains("cannot reserve worktree ownership")
+	expectWorktreeBusy(t, sh.Dir(), "repair")
 	require.NoError(t, os.Remove(ready))
 	var exit *exec.ExitError
 	require.ErrorAs(t, child.Wait(), &exit)

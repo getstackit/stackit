@@ -2,7 +2,6 @@ package common
 
 import (
 	"errors"
-	"os"
 
 	"golang.org/x/sys/windows"
 )
@@ -10,7 +9,7 @@ import (
 // Reserve byte zero even when the file is empty. Like flock, the kernel
 // releases a range lock when the process exits without running defers.
 func tryOwnershipLock(path string, exclusive bool) (func(), error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	f, err := openOwnershipLock(path)
 	if err != nil {
 		return nil, err
 	}
@@ -23,7 +22,7 @@ func tryOwnershipLock(path string, exclusive bool) (func(), error) {
 	if err := windows.LockFileEx(handle, flags, 0, 1, 0, &offset); err != nil {
 		_ = f.Close()
 		if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
-			return nil, errors.New("another Stackit command is active, retry when it finishes")
+			return nil, errOwnershipBusy
 		}
 		return nil, err
 	}

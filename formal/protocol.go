@@ -184,7 +184,8 @@ func (c checker) worktreeConcurrency() error {
 		{"lateLock", "Authority", "Begin -> Read -> Publish", fixture + "worktree_attach"},
 		{"leakLock", "CanRetry", "Begin -> Crash", "TestCommandLockCrash"},
 		{"twoTransfers", "Exclusive", "Begin -> Compete", fixture + "worktree_repair"},
-	}, fixture+"create", fixture+"worktree_detach", fixture+"undo", fixture+"abort")
+	}, fixture+"create", fixture+"worktree_detach", fixture+"undo", fixture+"abort",
+		"TestConcurrentWorktreeRemoval", "TestWorktreeTransferHooksCanCreateBranches")
 }
 
 func (c checker) pathRepair() error {

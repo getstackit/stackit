@@ -701,18 +701,23 @@ stackit checkout my-feature  # Continue in main repo
 ### Concurrent ownership changes
 
 Content commands such as `create` and `modify` reserve ownership before
-reading the stack graph. On systems with flock these reservations are
+reading the stack graph. On systems with file locks these reservations are
 shared across checkouts. `worktree attach`, `detach`, `repair`, `remove`
-and `prune` need exclusive access across the repository. A conflicting
-command fails immediately. Retry it after the active command exits.
-This also applies to nested commands in hooks. Raw Git commands and
-programs calling the Go engine directly do not participate.
+and `prune` need exclusive access across the repository. Worktree commands
+wait up to five seconds for a reservation. If the wait expires, retry
+after the active command finishes. Raw Git commands and programs calling
+the Go engine directly do not participate.
 
 The file `stackit-ownership.lock` in Git's common directory stays in place.
-Closing the descriptor releases the reservation. On platforms without
-flock, the fallback uses an exclusive `stackit-ownership.lock.d` directory
-for all reservations. After an abrupt exit, confirm that no command is
-active before clearing a stale directory.
+New files follow the permissions of Git's config in a shared repository.
+If Stackit reports a permission error on an older lock file, ask its owner
+to adjust its permissions in place to match the Git config. Always keep
+the lock file at the same path to preserve the active reservation.
+
+Closing the descriptor releases the reservation. Platforms without file
+locks use an exclusive `stackit-ownership.lock.d` directory for all
+reservations. After an abrupt exit, confirm that no command is active
+before clearing a stale directory.
 
 ### Retrying an interrupted attachment
 

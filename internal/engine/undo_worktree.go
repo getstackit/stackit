@@ -257,12 +257,16 @@ func (p *snapshotPlan) prefixRename(snapshot *Snapshot) (string, bool) {
 	if !strings.HasPrefix(from, to+"/") && !strings.HasPrefix(to, from+"/") {
 		return "", false
 	}
+	source, dest := git.BranchRefName(from), git.BranchRefName(to)
 	remove, create := -1, -1
 	for i, u := range p.updates {
 		switch {
-		case u.IsDelete && u.RefName == git.BranchRefName(from):
+		case u.IsDelete && u.RefName == source:
 			remove = i
-		case u.MustNotExist && u.RefName == git.BranchRefName(to):
+		case u.IsDelete && (strings.HasPrefix(u.RefName, dest+"/") || strings.HasPrefix(dest, u.RefName+"/")):
+			// Another branch would also block the destination of branch -m.
+			return "", false
+		case u.MustNotExist && u.RefName == dest:
 			create = i
 		}
 	}

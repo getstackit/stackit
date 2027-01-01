@@ -87,6 +87,11 @@ func cleanOrphanedWorktrees(ctx context.Context, deps Deps, dirtyAnchors dirtyAn
 
 		current := deps.Here.InManagedWorktree && deps.Here.Worktree != nil && wt.AnchorBranch == deps.Here.Worktree.AnchorBranch
 		if current || git.SameWorktreePath(wt.Path, engine.WorktreePath(deps.Engine.RepoRoot())) {
+			// An empty anchor is the normal starting point for a new stack.
+			// There is no landed branch to clean up in this checkout.
+			if anchorExists && graph.CurrentBranch() == wt.AnchorBranch {
+				continue
+			}
 			result.CheckoutHolds = append(result.CheckoutHolds, actions.CurrentWorktreeCleanupHold(wt.AnchorBranch, wt.Path))
 			continue
 		}

@@ -1,1 +1,1 @@
-[{"n":4019,"time":"2027-01-01T15:20:30.747Z","kind":"work-pushed","branch":"fix/submit-live-base","commit":"b5bc04c4e86a8dc41fe3b32bd59b38e75c9d7f63","title":"fix: verify the live PR base before enabling auto-merge","by":"jonnii"}]
+[{"n":4020,"time":"2027-01-01T15:20:41.439Z","kind":"work-pushed","branch":"fix/multi-stack-dependencies","commit":"3459921e04bfe195c153e726d6e12666bdbf50f9","title":"fix: block consolidation of dependent worktree stacks","by":"jonnii"}]

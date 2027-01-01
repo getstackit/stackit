@@ -162,3 +162,11 @@ func (c checker) worktreeConcurrency() error {
 		{"twoTransfers", "Exclusive", "Begin -> Compete", fixture + "worktree_repair"},
 	}, fixture+"create", fixture+"worktree_detach")
 }
+
+func (c checker) pathRepair() error {
+	const fixture = "TestInterruptedPathRepair/"
+	return c.protocol("PathRepair", "./internal/engine", []mutation{
+		{"reverseOrder", "KeepRegistration", "Scan -> Claim -> Check -> Sweep", fixture + "between"},
+		{"blindSweep", "KeepRegistration", "Scan -> Check -> Replace -> Sweep", fixture + "replace"},
+	}, fixture+"restart")
+}

@@ -165,6 +165,7 @@ func (c checker) worktreeConcurrency() error {
 	return c.protocol("WorktreeConcurrency", "./internal/integration", []mutation{
 		{"earlyUnlock", "Authority", "Read -> Begin -> Publish", fixture + "modify"},
 		{"lateLock", "Authority", "Begin -> Read -> Publish", fixture + "worktree_attach"},
+		{"leakLock", "CanRetry", "Begin -> Crash", "TestCommandLockCrash"},
 		{"twoTransfers", "Exclusive", "Begin -> Compete", fixture + "worktree_repair"},
 	}, fixture+"create", fixture+"worktree_detach", fixture+"undo", fixture+"abort")
 }

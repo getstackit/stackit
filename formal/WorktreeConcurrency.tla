@@ -19,6 +19,10 @@ Begin ==
 Compete ==
     /\ transfer = "changing" /\ overlap' = (Fault = "twoTransfers")
     /\ UNCHANGED <<edit, transfer, owner, observed, stale>>
+Crash ==
+    /\ transfer = "changing"
+    /\ transfer' = IF Fault = "leakLock" THEN "stranded" ELSE "idle"
+    /\ UNCHANGED <<edit, owner, observed, stale, overlap>>
 Finish ==
     /\ transfer = "changing" /\ owner' = "new" /\ transfer' = "done"
     /\ UNCHANGED <<edit, observed, stale, overlap>>
@@ -26,8 +30,9 @@ Publish ==
     /\ edit = "checked" /\ edit' = "done"
     /\ stale' = (observed # owner \/ transfer = "changing")
     /\ UNCHANGED <<transfer, owner, observed, overlap>>
-Next == Read \/ Begin \/ Compete \/ Finish \/ Publish \/ UNCHANGED vars
+Next == Read \/ Begin \/ Compete \/ Crash \/ Finish \/ Publish \/ UNCHANGED vars
 Authority == ~stale
+CanRetry == transfer # "stranded"
 Exclusive == ~overlap
 NoSuccessYet == ~(edit = "done" /\ transfer = "done")
 =========================================================================

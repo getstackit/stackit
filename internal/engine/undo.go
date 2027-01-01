@@ -613,20 +613,29 @@ func (e *engineImpl) restoreSnapshot(ctx context.Context, snapshot *Snapshot, mo
 	original := e.currentBranch
 	from, rename := plan.prefixRename(snapshot)
 	updates := plan.updates
-	// Leave a branch before deleting it. Prefer the original checkout when
-	// trunk is held by the main worktree.
+	// Leave the current branch before deleting it or rewriting it on the
+	// way back to a different branch. After continue, rewriting the resolved
+	// child's ref first would make its index look like staged changes and
+	// Git could refuse the subsequent checkout of the parent.
 	for _, update := range updates {
-		if update.IsDelete && update.RefName == git.BranchRefName(e.currentBranch) {
-			target := snapshot.CurrentBranch
-			if target == "" || !slices.Contains(e.state.branches, target) {
-				target = e.trunk
-			}
-			if err := e.git.CheckoutBranch(ctx, target); err != nil {
-				return fmt.Errorf("failed to switch branches before restore: %w", err)
-			}
-			e.currentBranch = target
+		if update.RefName != git.BranchRefName(original) || update.VerifyOnly {
+			continue
+		}
+		target := snapshot.CurrentBranch
+		if !update.IsDelete && target == original {
 			break
 		}
+		if target == "" || !slices.Contains(e.state.branches, target) {
+			if !update.IsDelete {
+				break
+			}
+			target = e.trunk
+		}
+		if err := e.git.CheckoutBranch(ctx, target); err != nil {
+			return fmt.Errorf("failed to switch branches before restore: %w", err)
+		}
+		e.currentBranch = target
+		break
 	}
 
 	// If publication fails, undo the preparatory rename or checkout too.

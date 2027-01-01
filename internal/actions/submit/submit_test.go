@@ -1471,3 +1471,30 @@ func TestSubmitRefusesHeadsThatMovedAfterVerification(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, before, after)
 }
+
+func TestSubmitMergeWhenReadySkippedRetarget(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewRemoteScenario(t).WithStack(map[string]string{"parent": "main"})
+	// The empty child cannot be retargeted to main on GitHub.
+	s.CreateBranchFromQuiet("child", "main").TrackBranch("child", "main").Rebuild()
+	s.RunGit("push", "origin", "parent", "child")
+	number := git.PRNumber(123)
+	require.NoError(t, s.Engine.UpsertPrInfo(ctx, s.Engine.GetBranch("child"), &engine.PrInfo{
+		Number: &number, State: git.PRStateOpen, Base: "parent", Title: "title", Body: "body", URL: "https://example.com/foo/123",
+	}))
+	mock := testhelpers.NewMockGitHubServerConfig()
+	raw, owner, repo := testhelpers.NewMockGitHubClient(t, mock)
+	s.Context.GitHubClient = testhelpers.NewMockGitHubClientInterface(raw, owner, repo, mock)
+	base := "parent"
+	_, err := s.Context.GitHub().UpdatePullRequest(ctx, number, github.UpdatePROptions{Base: &base})
+	require.NoError(t, err)
+
+	result, err := submit.Run(ctx, submit.DepsFrom(s.Context), submit.Options{NoEdit: true, MergeWhenReady: true}, nil)
+	require.NoError(t, err)
+	require.Equal(t, submit.OutcomeComplete, result.Outcome)
+	require.Empty(t, mock.AutoMergeRequests)
+	require.Len(t, result.Branches, 1)
+	require.Len(t, result.Branches[0].Warnings, 1)
+	require.Contains(t, result.Branches[0].Warnings[0], "GitHub reports base")
+}

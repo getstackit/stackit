@@ -162,7 +162,7 @@ func TestEnableAutoMergePreservesExistingRequest(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/repos/acme/widget/pulls/42" {
 			t.Errorf("unexpected %s %s", r.Method, r.URL)
 		}
-		_, _ = w.Write([]byte(`{"number":42,"auto_merge":{"merge_method":"merge"}}`))
+		_, _ = w.Write([]byte(`{"number":42,"base":{"ref":"main"},"auto_merge":{"merge_method":"merge"}}`))
 	}))
 	defer server.Close()
 
@@ -170,5 +170,24 @@ func TestEnableAutoMergePreservesExistingRequest(t *testing.T) {
 	client, err := github.NewClient(github.WithTransport(server.Client().Transport), github.WithURLs(&baseURL, &baseURL))
 	require.NoError(t, err)
 	c := &StackitGitHubClient{client: client, repo: Repo{Owner: "acme", Name: "widget"}}
-	require.NoError(t, c.EnableAutoMerge(t.Context(), 42, MergeMethodSquash))
+	require.NoError(t, c.EnableAutoMerge(t.Context(), 42, MergeMethodSquash, "main"))
+}
+
+func TestEnableAutoMergeRefusesUnexpectedBase(t *testing.T) {
+	t.Parallel()
+	for _, base := range []string{"parent", ""} {
+		t.Run(base, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"number":42,"node_id":"PR_42","base":{"ref":"` + base + `"}}`))
+			}))
+			defer server.Close()
+
+			url := server.URL + "/"
+			client, err := github.NewClient(github.WithTransport(server.Client().Transport), github.WithURLs(&url, &url))
+			require.NoError(t, err)
+			c := &StackitGitHubClient{client: client, repo: Repo{Owner: "acme", Name: "widget"}}
+			require.ErrorIs(t, c.EnableAutoMerge(t.Context(), 42, MergeMethodSquash, "main"), ErrAutoMergeBaseMismatch)
+		})
+	}
 }

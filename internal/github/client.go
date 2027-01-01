@@ -153,8 +153,8 @@ type PRMerger interface {
 	// MergePullRequest merges a pull request using the specified merge method
 	MergePullRequest(ctx context.Context, branchName string, opts MergePROptions) error
 
-	// EnableAutoMerge leaves an existing auto-merge request intact.
-	EnableAutoMerge(ctx context.Context, number git.PRNumber, method MergeMethod) error
+	// EnableAutoMerge verifies the live base and leaves an existing request intact.
+	EnableAutoMerge(ctx context.Context, number git.PRNumber, method MergeMethod, expectedBase string) error
 
 	// GetAllowedMergeMethods returns the allowed merge methods for the repository
 	GetAllowedMergeMethods(ctx context.Context) (*MergeMethodSettings, error)

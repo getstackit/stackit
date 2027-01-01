@@ -124,9 +124,12 @@ func (c *GitHubClient) MergePullRequest(_ context.Context, branchName string, _ 
 }
 
 // EnableAutoMerge marks a simulated PR for auto-merge.
-func (c *GitHubClient) EnableAutoMerge(ctx context.Context, number git.PRNumber, _ github.MergeMethod) error {
+func (c *GitHubClient) EnableAutoMerge(ctx context.Context, number git.PRNumber, _ github.MergeMethod, expectedBase string) error {
 	pr, err := c.GetPullRequest(ctx, number)
 	if err != nil {
+		return err
+	}
+	if err := pr.CheckAutoMergeBase(expectedBase); err != nil {
 		return err
 	}
 	pr.AutoMerge = true

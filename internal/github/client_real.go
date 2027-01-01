@@ -93,9 +93,12 @@ func (c *StackitGitHubClient) MergePullRequest(ctx context.Context, branchName s
 }
 
 // EnableAutoMerge resolves the GraphQL node ID and preserves an existing request.
-func (c *StackitGitHubClient) EnableAutoMerge(ctx context.Context, number git.PRNumber, method MergeMethod) error {
+func (c *StackitGitHubClient) EnableAutoMerge(ctx context.Context, number git.PRNumber, method MergeMethod, expectedBase string) error {
 	pr, err := c.GetPullRequest(ctx, number)
 	if err != nil {
+		return err
+	}
+	if err := pr.CheckAutoMergeBase(expectedBase); err != nil {
 		return err
 	}
 	if pr.AutoMerge {

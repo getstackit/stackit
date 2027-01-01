@@ -206,7 +206,14 @@ func (c *MockGitHubClient) MergePullRequest(_ context.Context, _ string, _ githu
 }
 
 // EnableAutoMerge records requested PRs without merging them.
-func (c *MockGitHubClient) EnableAutoMerge(_ context.Context, number git.PRNumber, _ githubpkg.MergeMethod) error {
+func (c *MockGitHubClient) EnableAutoMerge(ctx context.Context, number git.PRNumber, _ githubpkg.MergeMethod, expectedBase string) error {
+	pr, err := c.GetPullRequest(ctx, number)
+	if err != nil {
+		return err
+	}
+	if err := pr.CheckAutoMergeBase(expectedBase); err != nil {
+		return err
+	}
 	c.config.mu.Lock()
 	defer c.config.mu.Unlock()
 	c.config.AutoMergeRequests = append(c.config.AutoMergeRequests, number)

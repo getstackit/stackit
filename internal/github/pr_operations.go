@@ -20,6 +20,8 @@ import (
 )
 
 var (
+	// ErrAutoMergeBaseMismatch means the live PR no longer targets the intended branch.
+	ErrAutoMergeBaseMismatch = errors.New("cannot verify auto-merge target")
 	// ErrAutoMergeNotEnabled is returned when auto-merge is not enabled for the repository.
 	ErrAutoMergeNotEnabled = errors.New("auto-merge is not enabled for this repository")
 	// ErrAutoMergeUnsupportedForStack is returned when the PR belongs to a
@@ -380,6 +382,18 @@ type AutoMergeStatus struct {
 	EnabledAt   string
 	EnabledBy   string
 	MergeMethod string
+}
+
+// CheckAutoMergeBase requires a positive match even when a retarget was
+// skipped during submit or someone edited the PR after it was planned.
+func (pr *PullRequestInfo) CheckAutoMergeBase(expected string) error {
+	if pr == nil || pr.Base == "" || expected == "" {
+		return ErrAutoMergeBaseMismatch
+	}
+	if pr.Base != expected {
+		return fmt.Errorf("%w: GitHub reports base %q, expected %q", ErrAutoMergeBaseMismatch, pr.Base, expected)
+	}
+	return nil
 }
 
 // EnableAutoMergeOptions contains options for enabling auto-merge on a PR.

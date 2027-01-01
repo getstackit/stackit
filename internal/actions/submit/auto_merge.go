@@ -29,7 +29,12 @@ func enableAutoMerge(ctx context.Context, deps Deps, handler Handler, infos []In
 		if b.Status != string(StatusDone) {
 			continue
 		}
-		if base := bases[b.Branch]; base != "" && base != trunk {
+		base := bases[b.Branch]
+		if base == "" {
+			handler.OnEvent(BranchWarningEvent{BranchName: b.Branch, Warning: "auto-merge not enabled: missing planned PR base"})
+			continue
+		}
+		if base != trunk {
 			handler.OnEvent(BranchWarningEvent{
 				BranchName: b.Branch,
 				Warning:    fmt.Sprintf("auto-merge not enabled: the PR targets %s, not %s; submit with --merge-when-ready again once %s lands", base, trunk, base),
@@ -53,7 +58,7 @@ func enableAutoMerge(ctx context.Context, deps Deps, handler Handler, infos []In
 		}
 		remoteCtx, cancel := git.WithRemoteOperationTimeout(ctx)
 		defer cancel()
-		err := client.EnableAutoMerge(remoteCtx, *b.PR, method)
+		err := client.EnableAutoMerge(remoteCtx, *b.PR, method, trunk)
 		if err == nil {
 			return nil
 		}
@@ -68,6 +73,8 @@ func enableAutoMerge(ctx context.Context, deps Deps, handler Handler, infos []In
 // autoMergeWarning describes a refusal that the submit can report and move past.
 func autoMergeWarning(pr git.PRNumber, err error) (string, bool) {
 	switch {
+	case errors.Is(err, github.ErrAutoMergeBaseMismatch):
+		return fmt.Sprintf("auto-merge not enabled for PR #%d: %v", pr, err), true
 	case errors.Is(err, github.ErrPRUnstableStatus):
 		return fmt.Sprintf("auto-merge not enabled for PR #%d. GitHub reports unstable status. Review pending or failed checks before merging", pr), true
 	case errors.Is(err, github.ErrPRCleanStatus):

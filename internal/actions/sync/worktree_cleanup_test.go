@@ -1,6 +1,8 @@
 package sync_test
 
 import (
+	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +12,8 @@ import (
 	"github.com/getstackit/stackit/internal/actions/sync"
 	"github.com/getstackit/stackit/internal/actions/worktree"
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
 
@@ -113,7 +117,11 @@ func TestSyncKeepsPlainGitCommitsOnWorktreeAnchor(t *testing.T) {
 	tip, err := s.Scene.Repo.GetRevision(anchor.AnchorBranch)
 	require.NoError(t, err)
 
-	require.NoError(t, sync.Action(ctx, sync.DepsFrom(s.Context), sync.Options{}, &sync.NullHandler{}))
+	out := output.NewTestOutput()
+	deps := sync.DepsFrom(s.Context)
+	deps.Out = out
+	require.NoError(t, sync.Action(ctx, deps, sync.Options{}, &sync.NullHandler{}))
+	require.NotContains(t, out.String(), "Worktree cleanup:")
 	w, err := s.Engine.GetWorktreeForStack(ctx, anchor.AnchorBranch)
 	require.NoError(t, err)
 	require.NotNil(t, w)
@@ -121,4 +129,27 @@ func TestSyncKeepsPlainGitCommitsOnWorktreeAnchor(t *testing.T) {
 	got, err := s.Scene.Repo.GetRevision(anchor.AnchorBranch)
 	require.NoError(t, err)
 	require.Equal(t, tip, got)
+
+	out.Reset()
+	engineWithReadFailure, err := engine.NewEngine(ctx, engine.Options{RepoRoot: s.Scene.Dir, Trunk: "main", Git: deniedRecoveryRef{
+		Runner: git.NewRunnerWithPath(s.Scene.Dir, nil), ref: engine.WorktreeAnchorRecoveryRef(anchor.AnchorBranch, tip),
+	}})
+	require.NoError(t, err)
+	deps.Engine = engineWithReadFailure
+	deps.Cleanup.Engine = engineWithReadFailure
+	require.NoError(t, sync.Action(ctx, deps, sync.Options{}, &sync.NullHandler{}))
+	require.Contains(t, out.String(), "Worktree cleanup: permission denied")
+	require.DirExists(t, anchor.Path.String())
+}
+
+type deniedRecoveryRef struct {
+	git.Runner
+	ref string
+}
+
+func (g deniedRecoveryRef) ListRefs(ctx context.Context, prefix string) (map[string]string, error) {
+	if prefix == g.ref {
+		return nil, fs.ErrPermission
+	}
+	return g.Runner.ListRefs(ctx, prefix)
 }

@@ -3,37 +3,51 @@ package engine
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/getstackit/stackit/internal/git"
 )
 
+// WorktreeAnchorCleanup describes the protection needed before selected children disappear.
+type WorktreeAnchorCleanup struct {
+	Preserve     func(context.Context) error
+	KeepWorktree bool
+	Verify       map[string]string
+}
+
 // PrepareWorktreeAnchorCleanup checks what will protect the anchor after the
-// selected child branches disappear. For a verified rewritten landing, return
-// the transaction that saves the original anchor before any checkout leaves.
-func (e *engineImpl) PrepareWorktreeAnchorCleanup(ctx context.Context, name string, candidates, deleting map[string]bool) (func(context.Context) error, error) {
+// selected child branches disappear. A verified landing can either permit a
+// durable archive of the anchor or leave unrelated local work on the anchor.
+func (e *engineImpl) PrepareWorktreeAnchorCleanup(ctx context.Context, name string, candidates, deleting map[string]bool) (WorktreeAnchorCleanup, error) {
+	var cleanup WorktreeAnchorCleanup
 	head := git.BranchRefName(name)
 	tip, err := e.git.ReadRevisions(ctx, head).Get(head)
 	if err != nil {
-		return nil, err
+		return cleanup, err
 	}
 	meta, err := e.metadata.ReadMetadata(ctx, name).Record(name)
 	if err != nil {
-		return nil, err
+		return cleanup, err
 	}
 	if meta.Value.GetBranchType() != git.BranchTypeWorktreeAnchor {
-		return nil, fmt.Errorf("branch %s is no longer a worktree anchor", name)
+		return cleanup, fmt.Errorf("branch %s is no longer a worktree anchor", name)
 	}
 	if recorded := meta.Value.GetParentBranchRevision(); recorded != nil && *recorded == tip {
-		return nil, nil
+		return cleanup, nil
 	}
 	recoveryRef := WorktreeAnchorRecoveryRef(name, tip)
-	if rev, err := e.git.ReadRevisions(ctx, recoveryRef).Get(recoveryRef); err == nil && rev == tip {
-		return nil, nil
+	recovery, err := e.git.ListRefs(ctx, recoveryRef)
+	if err != nil {
+		return cleanup, err
+	}
+	if recovery[recoveryRef] == tip {
+		return cleanup, nil
 	}
 	refs, err := e.git.BranchesContaining(ctx, tip)
 	if err != nil {
-		return nil, err
+		return cleanup, err
 	}
 	var landedCandidates []git.RefUpdate
 	for _, ref := range refs {
@@ -42,7 +56,7 @@ func (e *engineImpl) PrepareWorktreeAnchorCleanup(ctx context.Context, name stri
 			continue
 		}
 		if !deleting[branch] {
-			return nil, nil
+			return cleanup, nil
 		}
 		if candidates[branch] {
 			landedCandidates = append(landedCandidates, ref)
@@ -51,21 +65,39 @@ func (e *engineImpl) PrepareWorktreeAnchorCleanup(ctx context.Context, name stri
 	trunk := git.BranchRefName(e.Trunk().Name())
 	trunkTip, err := e.git.ReadRevisions(ctx, trunk).Get(trunk)
 	if err != nil {
-		return nil, err
+		return cleanup, err
 	}
 	cache := git.NewSquashMergeCache()
-	for _, child := range landedCandidates {
-		// Use the pinned Git objects, not the PR status. A merged PR can
-		// refer to an older version of this branch.
-		landed, err := e.git.IsMerged(ctx, child.OldSHA, trunkTip)
-		if err != nil {
-			return nil, err
-		}
-		if !landed {
-			landed, err = e.git.IsSquashMerged(ctx, child.OldSHA, trunkTip, cache)
+	if len(landedCandidates) == 0 {
+		verify := map[string]string{head: tip, git.MetadataRefName(name): meta.SHA, trunk: trunkTip}
+		for _, branch := range slices.Sorted(maps.Keys(candidates)) {
+			ref := git.BranchRefName(branch)
+			childTip, err := e.git.ReadRevisions(ctx, ref).Get(ref)
 			if err != nil {
-				return nil, err
+				return cleanup, err
 			}
+			containsAnchor, err := e.git.IsAncestor(ctx, tip, childTip)
+			if err != nil {
+				return cleanup, err
+			}
+			if containsAnchor {
+				return cleanup, fmt.Errorf("branch %s changed during worktree cleanup, retry sync", branch)
+			}
+			landed, err := e.anchorChildLanded(ctx, childTip, trunkTip, cache)
+			if err != nil {
+				return cleanup, err
+			}
+			if !landed {
+				return cleanup, worktreeAnchorNeedsBranch(name, tip)
+			}
+			verify[ref] = childTip
+		}
+		return WorktreeAnchorCleanup{KeepWorktree: true, Verify: verify}, nil
+	}
+	for _, child := range landedCandidates {
+		landed, err := e.anchorChildLanded(ctx, child.OldSHA, trunkTip, cache)
+		if err != nil {
+			return cleanup, err
 		}
 		if landed {
 			updates := []git.RefUpdate{
@@ -75,10 +107,20 @@ func (e *engineImpl) PrepareWorktreeAnchorCleanup(ctx context.Context, name stri
 				{RefName: trunk, OldSHA: trunkTip, VerifyOnly: true},
 				child,
 			}
-			return func(ctx context.Context) error {
+			cleanup.Preserve = func(ctx context.Context) error {
 				return e.git.UpdateRefs(ctx, updates, "stackit: preserve landed worktree anchor")
-			}, nil
+			}
+			return cleanup, nil
 		}
 	}
-	return nil, worktreeAnchorNeedsBranch(name, tip)
+	return cleanup, worktreeAnchorNeedsBranch(name, tip)
+}
+
+// A merged PR can refer to an older branch tip, so verify the pinned Git objects.
+func (e *engineImpl) anchorChildLanded(ctx context.Context, child, trunk string, cache *git.SquashMergeCache) (bool, error) {
+	landed, err := e.git.IsMerged(ctx, child, trunk)
+	if err != nil || landed {
+		return landed, err
+	}
+	return e.git.IsSquashMerged(ctx, child, trunk, cache)
 }

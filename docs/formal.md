@@ -241,6 +241,12 @@ the observed anchor, child, metadata and trunk refs when publishing the
 archive. The model assumes those refs stay stable through subsequent
 checkouts and branch cleanup.
 
+The same model checks a plain Git commit made on an anchor after creating a
+child. A verified independent landing must clean up the child and keep the
+local anchor tip and checkout. A reported landing or a locked child ref must
+leave the child in place. Git-backed fixtures exercise merge, squash, and
+rebase landings, plus a retry after releasing a child ref lock.
+
 `mise run formal WorktreeCleanup` checks [sync cleanup](../formal/WorktreeCleanup.tla).
 The checkout running sync must survive automatic cleanup. The Git fixture
 also checks that an invocation from the main checkout can finish cleanup.

@@ -281,6 +281,7 @@ type BranchMutations interface {
 	RenameBranch(ctx context.Context, oldBranch, newBranch Branch) error
 	DeleteBranch(ctx context.Context, branch Branch) error
 	DeleteBranches(ctx context.Context, branches Branches) ([]string, error)
+	DeleteBranchesWithChecks(ctx context.Context, branches Branches, expected map[string]string) ([]string, error)
 	CheckoutBranch(ctx context.Context, branch Branch) error
 	CreateAndCheckoutBranch(ctx context.Context, branch Branch) error
 	CreateBranch(ctx context.Context, branchName string, startPoint string) error
@@ -391,7 +392,7 @@ func (w WorktreeInfo) Registration() WorktreeRegistration {
 // WorktreeRegistry handles stackit-managed worktree tracking
 type WorktreeRegistry interface {
 	PrepareWorktreeAnchorDeletion(ctx context.Context, name string) (*WorktreeAnchorDeletion, error)
-	PrepareWorktreeAnchorCleanup(ctx context.Context, name string, candidates, deleting map[string]bool) (func(context.Context) error, error)
+	PrepareWorktreeAnchorCleanup(ctx context.Context, name string, candidates, deleting map[string]bool) (WorktreeAnchorCleanup, error)
 	SetWorktreeBase(ctx context.Context, anchor, source string) error
 	// RegisterWorktree registers a managed worktree.
 	RegisterWorktree(ctx context.Context, registration WorktreeRegistration) error

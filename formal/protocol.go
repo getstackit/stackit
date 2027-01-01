@@ -169,16 +169,24 @@ func (c checker) anchorRemoval() error {
 	if _, err := replay.Run("./internal/actions/sync", []string{"TestSyncKeepsPlainGitCommitsOnWorktreeAnchor"}); err != nil {
 		return err
 	}
-	if _, err := c.run(check{model: "AnchorRemoval", fault: noFault, violation: "NoLandedCleanupYet"}); err != nil {
-		return err
+	for _, invariant := range []string{"NoLandedCleanupYet", "NoIndependentCleanupYet"} {
+		if _, err := c.run(check{model: "AnchorRemoval", fault: noFault, violation: invariant}); err != nil {
+			return err
+		}
 	}
 	const cleanup = "TestSyncRetiresAnchorAfterRewrittenLanding/"
 	const prepared = "Commit -> Stack -> Land -> PrepareCleanup -> "
+	const independent = "TestSyncCleansIndependentlyLandedChild/"
+	const lateCommit = "Stack -> CommitOnAnchor -> "
 	return c.protocol("AnchorRemoval", "./internal/integration", []mutation{
 		{"trustReport", "VerifiedArchive", "Commit -> Stack -> ReportMerged -> PrepareCleanup -> Archive", cleanup + "unverified"},
 		{"skipArchive", "KeepLandedTip", prepared + "Archive -> RetireStack", cleanup + "squash"},
 		{"ignoreArchiveFailure", "KeepLandedTip", prepared + "LockArchive -> RetireStack", cleanup + "ref_locked"},
-	}, cleanup+"rebase", "TestRemoveAnchorAfterInterruptedSyncCleanup")
+		{"holdIndependent", "NoIndependentHold", lateCommit + "Land -> PrepareCleanup", independent + "merge"},
+		{"loseIndependentAnchor", "KeepIndependentTip", lateCommit + "Land -> PrepareCleanup -> CleanIndependentChild", independent + "squash_with_child_checked_out"},
+		{"trustIndependentReport", "VerifiedIndependent", lateCommit + "ReportMerged -> PrepareCleanup -> CleanIndependentChild", independent + "unverified"},
+		{"ignoreChildLock", "DeleteIndependentChild", lateCommit + "Land -> PrepareCleanup -> LockIndependentChild", independent + "child_ref_locked"},
+	}, cleanup+"rebase", "TestRemoveAnchorAfterInterruptedSyncCleanup", independent+"rebase")
 }
 
 func (c checker) worktreeCleanup() error {

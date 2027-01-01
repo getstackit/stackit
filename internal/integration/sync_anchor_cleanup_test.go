@@ -102,3 +102,74 @@ func TestRemoveAnchorAfterInterruptedSyncCleanup(t *testing.T) {
 	require.Empty(t, sh.Output())
 	require.Equal(t, tip, sh.revParse(recoveryRef))
 }
+
+func TestSyncCleansIndependentlyLandedChild(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"merge", "squash with child checked out", "rebase", "unverified", "child ref locked"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t, WithRemote())
+			sh.SetWorktreeBasePath(t.TempDir()).Run("worktree create feature")
+			anchor := findWorktreeAnchor(t, sh)
+			path := sh.GetWorktreePath("feature")
+			wt := sh.InWorktree(path)
+			if name == "rebase" {
+				wt.WriteFile("early.txt", "early work").Git("add early.txt").Git("commit -m 'Early anchor commit'")
+			}
+			wt.WriteFile("child.txt", "child content").Run("create child -m 'Create child'")
+			if name == "squash with child checked out" || name == "child ref locked" {
+				wt.WriteFile("extra.txt", "another child change").Git("add extra.txt").Git("commit -m 'Extend child'")
+			}
+			child := sh.revParse("child")
+			wt.Git("checkout "+anchor).WriteFile("local.txt", "local work").Git("add local.txt").Git("commit -m 'Anchor-only commit'")
+			tip := sh.revParse(anchor)
+			base := sh.revParse("main")
+			switch name {
+			case "merge":
+				sh.Git("merge --ff-only child")
+			case "rebase":
+				sh.Git("cherry-pick -x main..child")
+			case "unverified":
+				sh.Commit("trunk.txt", "Unrelated trunk commit")
+			default:
+				wt.Git("checkout child")
+				sh.Git("merge --squash child").Git("commit -m 'Squash child'")
+			}
+			sh.Git("push origin main").Git("reset --hard "+base).SetPrState("child", "MERGED")
+
+			if name == "child ref locked" {
+				lock := filepath.Join(sh.Dir(), ".git", "refs", "heads", "child.lock")
+				require.NoError(t, os.WriteFile(lock, nil, 0o600))
+				sh.RunExpectError("sync --no-restack").OutputContains("atomic ref update failed")
+				wt.OnBranch("child")
+				require.Equal(t, child, sh.revParse("child"))
+				require.Equal(t, tip, sh.revParse(anchor))
+				require.NoError(t, os.Remove(lock))
+			}
+			sh.Run("sync --no-restack")
+			if name == "unverified" {
+				sh.OutputContains("git branch <name>")
+				require.Equal(t, child, sh.revParse("child"))
+				wt.OnBranch(anchor)
+				require.Equal(t, tip, sh.revParse(anchor))
+				return
+			}
+			sh.OutputContains("Keeping worktree feature with local commits").OutputContains("stackit create <branch>").
+				OutputNotContains("Worktree cleanup:").HasBranches("main")
+			wt.OnBranch(anchor).Git("status --porcelain")
+			require.Empty(t, wt.Output())
+			require.Equal(t, tip, sh.revParse(anchor))
+			require.FileExists(t, filepath.Join(path, "local.txt"))
+			if name == "rebase" {
+				require.FileExists(t, filepath.Join(path, "early.txt"))
+			}
+			sh.Git("for-each-ref --format='%(objectname)' " + engine.WorktreeAnchorRecoveryRef(anchor, tip))
+			require.Empty(t, sh.Output())
+			sh.Run("worktree list --json").OutputContains(path)
+			sh.Run("sync --restack").OutputNotContains("Worktree cleanup:").
+				OutputNotContains("Keeping worktree feature with local commits")
+			wt.WriteFile("next.txt", "next").Run("create next -m 'Continue local work'").OnBranch("next")
+			require.Equal(t, tip, sh.revParse("next^"))
+		})
+	}
+}

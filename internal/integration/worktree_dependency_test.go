@@ -164,3 +164,39 @@ func TestMissingWorktreeBaseHoldsOnlyDependentStack(t *testing.T) {
 	sh.Git("branch server ui^")
 	web.Run("restack --json").OutputNotContains("missing worktree base")
 }
+
+func TestWorktreeDependencyChain(t *testing.T) {
+	t.Parallel()
+	for _, order := range []string{"web", "docs"} {
+		t.Run(order, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t)
+			sh.SetWorktreeBasePath(t.TempDir())
+			sh.WriteFile("api", "api").Run("create api -m api")
+			sh.Run("wt create web --from api")
+			web := sh.InWorktree(sh.GetWorktreePath("web"))
+			web.WriteFile("ui", "ui").Run("create ui -m ui")
+			sh.Run("wt create docs --from ui")
+			docs := sh.InWorktree(sh.GetWorktreePath("docs"))
+			docs.WriteFile("guide", "guide").Run("create guide -m guide")
+			before := sh.Git("rev-parse api ui guide").Output()
+			sh.Run("rename server")
+			sh.Run("wt list --tree").OutputContains("from server").OutputContains("from ui")
+			if order == "web" {
+				sh.Run("wt detach web")
+				sh.ExpectBranchParent("ui", "server")
+				sh.Run("wt list --tree").OutputContains("from ui")
+				docs.OnBranch("guide")
+				sh.Run("wt detach docs")
+			} else {
+				sh.Run("wt detach docs")
+				sh.ExpectBranchParent("guide", "ui")
+				web.OnBranch("ui")
+				sh.Run("wt detach web")
+			}
+			sh.ExpectBranchParent("ui", "server")
+			sh.ExpectBranchParent("guide", "ui")
+			require.Equal(t, before, sh.Git("rev-parse server ui guide").Output())
+		})
+	}
+}

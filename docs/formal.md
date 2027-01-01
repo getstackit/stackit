@@ -266,3 +266,11 @@ must preserve conflicting edits and replacement locks. The fixtures recreate
 both the partial checkout and the state after Git unlock. The model treats
 validation and each file operation as atomic and excludes concurrent writes
 inside an operation, filesystem damage and power loss.
+
+## Transitive worktree dependencies
+
+WorktreeGraph checks a three-level dependency chain. Renaming the source
+updates only the immediate pin. Detaching either dependent converts its pin
+to an ordinary parent edge and leaves the other edge intact. Git fixtures
+compare all three tips and check both detach orders. Worktree separately
+covers fan-out, landing and dirty peers.

@@ -592,11 +592,17 @@ func (e *engineImpl) planRestore(ctx context.Context, snapshot *Snapshot, moves 
 		if err != nil {
 			return nil, fmt.Errorf("failed to inspect untracked files before restoring snapshot: %w", err)
 		}
-		switch collides, known := e.git.TreeContainsAnyPath(ctx, target, untracked); {
+		// A hard reset ignores .gitignore. Keep unrelated ignored files in
+		// place, but refuse an incoming file or directory that obstructs one.
+		ignored, err := e.git.ListIgnoredFiles(ctx, e.worktreeRoot())
+		if err != nil {
+			return nil, fmt.Errorf("failed to inspect ignored files before restoring snapshot: %w", err)
+		}
+		switch collides, known := e.git.TreeContainsAnyPath(ctx, target, append(untracked, ignored...)); {
 		case !known:
 			return nil, errors.New("could not compare untracked files against the snapshot; repository state was not restored")
 		case collides:
-			return nil, errors.New("restoring the snapshot would overwrite untracked files; move them aside or stash them with 'git stash -u' first")
+			return nil, errors.New("restoring the snapshot would overwrite untracked files; move conflicting files (including ignored files) aside first")
 		}
 	}
 
@@ -631,7 +637,7 @@ func (e *engineImpl) restoreSnapshot(ctx context.Context, snapshot *Snapshot, mo
 			}
 			target = e.trunk
 		}
-		if err := e.git.CheckoutBranch(ctx, target); err != nil {
+		if err := e.git.CheckoutBranchPreservingIgnored(ctx, target); err != nil {
 			return fmt.Errorf("failed to switch branches before restore: %w", err)
 		}
 		e.currentBranch = target
@@ -642,7 +648,7 @@ func (e *engineImpl) restoreSnapshot(ctx context.Context, snapshot *Snapshot, mo
 	switched := original != "" && original != e.currentBranch
 	restoreCheckout := func(failure error) error {
 		if switched {
-			if err := e.git.CheckoutBranch(context.WithoutCancel(ctx), original); err != nil {
+			if err := e.git.CheckoutBranchPreservingIgnored(context.WithoutCancel(ctx), original); err != nil {
 				return errors.Join(failure, fmt.Errorf("cannot return to %s: %w", original, err))
 			}
 		}
@@ -698,7 +704,7 @@ func (e *engineImpl) restoreSnapshot(ctx context.Context, snapshot *Snapshot, mo
 				if err := e.git.HardReset(ctx, "HEAD"); err != nil {
 					return fmt.Errorf("failed to reset working directory: %w", err)
 				}
-			} else if err := e.git.CheckoutBranch(ctx, branch.Name()); err != nil {
+			} else if err := e.git.CheckoutBranchPreservingIgnored(ctx, branch.Name()); err != nil {
 				return errors.Join(refreshErr, fmt.Errorf("refs restored but failed to check out %s: %w", branch.Name(), err))
 			}
 			e.currentBranch = snapshot.CurrentBranch
@@ -706,7 +712,7 @@ func (e *engineImpl) restoreSnapshot(ctx context.Context, snapshot *Snapshot, mo
 			// Branch was deleted, switch to trunk
 			// Access trunk directly while holding the lock (avoid deadlock from e.Trunk() trying to acquire RLock)
 			trunkBranch := NewBranch(e.trunk, e)
-			if err := e.git.CheckoutBranch(ctx, trunkBranch.Name()); err != nil {
+			if err := e.git.CheckoutBranchPreservingIgnored(ctx, trunkBranch.Name()); err != nil {
 				return fmt.Errorf("failed to checkout trunk after restore: %w", err)
 			}
 			e.currentBranch = e.trunk

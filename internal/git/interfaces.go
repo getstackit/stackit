@@ -56,6 +56,7 @@ type BranchReader interface {
 // BranchWriter handles branch lifecycle operations.
 type BranchWriter interface {
 	CheckoutBranch(ctx context.Context, branchName string) error
+	CheckoutBranchPreservingIgnored(ctx context.Context, branchName string) error
 	CheckoutBranchForce(ctx context.Context, branchName string) error
 	CheckoutDetached(ctx context.Context, revision string) error
 	CreateAndCheckoutBranch(ctx context.Context, branchName string) error

@@ -108,6 +108,10 @@ func (d *demoGitRunner) CheckoutBranch(_ context.Context, branchName string) err
 	return nil
 }
 
+func (d *demoGitRunner) CheckoutBranchPreservingIgnored(ctx context.Context, branchName string) error {
+	return d.CheckoutBranch(ctx, branchName)
+}
+
 func (d *demoGitRunner) CheckoutBranchForce(_ context.Context, branchName string) error {
 	d.currentBranch = branchName
 	return nil

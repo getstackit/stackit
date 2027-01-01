@@ -175,6 +175,7 @@ func checkAll() int {
 		"WorktreeCleanup":     c.worktreeCleanup,
 		"WorktreeLifecycle":   c.worktreeLifecycle,
 		restackModel:          c.restack,
+		"AnchorReplay":        c.anchorReplay,
 		"Reservation":         c.reservation,
 		"Metadata":            c.metadata,
 		"Worktree":            c.worktree,

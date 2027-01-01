@@ -8,7 +8,39 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/testhelpers"
+	"github.com/getstackit/stackit/testhelpers/scenario"
 )
+
+// Only the marker is selected. Its child can move without invalidating the
+// selected tips, so the transaction clearing the marker must verify the child.
+func TestRestackAnchorAfterChildMoves(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+	s.CreateBranchFromQuiet("anchor", "main").Rebuild().TrackBranch("anchor", "main")
+	require.NoError(t, s.Engine.SetBranchType(ctx, s.Engine.GetBranch("anchor"), git.BranchTypeWorktreeAnchor))
+	s.CommitChange("local.txt", "Commit on the anchor").
+		CreateBranchFromQuiet("child", "anchor").CommitChange("child.txt", "Child work").
+		Rebuild().TrackBranch("child", "anchor").Checkout("main").Commit("Advance trunk").Rebuild()
+
+	refs := []string{"anchor", git.MetadataRefName("anchor")}
+	before := s.Git.ReadRevisions(ctx, refs...).Values()
+	branches := engine.BranchesOf(s.Engine.GetBranch("anchor"))
+	plan, err := s.Engine.PlanRestack(ctx, branches)
+	require.NoError(t, err)
+	require.True(t, plan.HasWork())
+	prepared, _, err := s.Engine.PrepareRestack(ctx, plan, engine.ValidateRebasesOpts{})
+	require.NoError(t, err)
+
+	s.RunGit("branch", "-f", "child", "main")
+	_, err = s.Engine.ApplyRestack(ctx, branches, prepared, engine.RestackOpts{})
+	require.Error(t, err)
+	require.Equal(t, before, s.Git.ReadRevisions(ctx, refs...).Values())
+}
 
 func TestRestackPreservesCommitMadeOnWorktreeAnchor(t *testing.T) {
 	t.Parallel()

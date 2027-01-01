@@ -81,6 +81,23 @@ func (c checker) metadata() error {
 	}, cases...)
 }
 
+func (c checker) anchorReplay() error {
+	const keep = "KeepLocal"
+	const create = "Commit -> Create -> Plan -> "
+	const localReplay = create + "Move -> Replay"
+	const transition = "TestRestackWorktreeAfterAnchorSwitchesToTrunk"
+	const landed = "TestSyncRestackWorktreeAfterParentLands/"
+	const local = "TestRestackPreservesCommitMadeOnWorktreeAnchor/"
+	return c.protocol("AnchorReplay", "./internal/integration", []mutation{
+		{"trustFork", keep, localReplay, local + "restack"},
+		{"moveAlone", keep, "Commit -> Plan -> Move", "TestRestackKeepsAnchorCommitWithoutChild"},
+		{"staleChild", keep, create + "ReplaceChild -> Move", "TestRestackAnchorAfterChildMoves"},
+		{"forgetParent", "ExactReplay", "Reparent -> Replay", landed + "squash-with-edits"},
+		{"forgetSource", "ExactReplay", "LandSource -> Replay", transition},
+		{"reuseSource", keep, "LandSource -> Replay -> " + localReplay, transition},
+	}, local+"sync_--restack", landed+"squash", landed+"rebase", "TestRestackPreservesRecordedAnchorCommitAfterMarkerMoves")
+}
+
 func (c checker) worktree() error {
 	const liveBases = "LiveBases"
 	const original = "TestWorktreeRetention/original"

@@ -6,6 +6,7 @@ To run it separately or focus on one model, use the same mise task.
 ```sh
 mise run formal
 mise run formal Restack
+mise run formal AnchorReplay
 mise run formal Reservation
 mise run formal Metadata
 mise run formal Worktree
@@ -124,6 +125,31 @@ remote and a fake forge. The model treats publishing the prefix as one
 competing push and assumes withdrawal before abort. It excludes finalization,
 queue approval and changes after the last observation. The [schedule
 mapping](../formal/protocol.go) rejects unknown interleavings.
+
+## Worktree anchor replay
+
+[AnchorReplay.tla](../formal/AnchorReplay.tla) checks which changes a child
+keeps when its worktree marker moves to trunk. A recorded fork above the
+merge base can be a local Git commit or the old tip of a parent that landed
+with rewritten history. Only matching evidence of a landing permits skipping
+that change. The success path switches a dependent marker to trunk, restacks
+its child, then preserves a new local commit on the same marker.
+
+| Fault | Expected violation |
+| --- | --- |
+| `trustFork` | `KeepLocal` catches dropping a local commit recorded as a child's fork, including on older branches. |
+| `moveAlone` | `KeepLocal` catches clearing the only ref carrying a local commit. |
+| `staleChild` | `KeepLocal` catches relying on a child that another writer replaced after planning. |
+| `forgetParent` | `ExactReplay` catches replaying a landed parent after cleanup and restack run separately. |
+| `forgetSource` | `ExactReplay` catches losing the old source boundary when a dependent marker moves first. |
+| `reuseSource` | `KeepLocal` catches applying a previous source's landing to a new local commit. |
+
+The model tracks change identities above the merge base, one selected child
+at a time and one competing ref update. It assumes accurate landing detection
+and abstracts away patch contents and conflict resolution. The Git fixtures
+check [local commits and ref races](../internal/integration/restack_worktree_anchor_test.go),
+[edited squash merges](../internal/integration/sync_worktree_landed_parent_test.go)
+and [dependent markers](../internal/integration/worktree_dependency_test.go).
 
 ## Prepared restack
 

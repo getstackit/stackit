@@ -70,7 +70,7 @@ corresponding PR (and not part of a stack), flag those as possible direct pushes
 ### Step 4: Derive the PR List and Categorize (Model Judgment)
 
 Each entry in `.commits` is either a `regular` commit or a `stack-merge` (a
-consolidated stack). Flatten them into a deduplicated list of merged PRs:
+consolidated stack). Account for each first-parent entry and deduplicate changes across the range.
 
 - **`kind: "stack-merge"`** — emit each PR in `stackPRs`, titled from
   `stackPRTitles` (keyed by PR number). These are the real shipped PRs. Do **not**
@@ -78,14 +78,15 @@ consolidated stack). Flatten them into a deduplicated list of merged PRs:
   rollup, not a changelog item. Note `stackScope`: PRs sharing a scope shipped
   together as one stack.
 - **`kind: "regular"` with `prNumber` set** — emit `(prNumber, message)`.
-- **`kind: "regular"` with no `prNumber`** — skip. These are raw squashed commits
-  already represented by a stack-merge's constituents (or a direct push, which
-  `gather-commits.sh` surfaces separately).
-- **Dedup by PR number** — the same PR can appear via both a merge commit and a
-  consolidation commit.
-
-Flattening stack-merges into `stackPRs` handles rollup-dropping automatically: the
-"Merging N PRs" PR is the stack-merge's own `prNumber`, which we never emit.
+- For a regular entry with no PR number, keep its subject and short SHA.
+  Trib can land a change without a PR. Cite the commit when describing it.
+  Check for duplicate work already described by a stack member before grouping.
+- Deduplicate by PR number. For a missing constituent title, use
+  `gh pr view <number> --json title` or inspect the consolidation commit's
+  second parent. Investigate any unexpanded `Land #…` entry before drafting.
+- Compare against `git log --first-parent --oneline "$LAST_TAG"..main` and
+  account for every landing, including changes without PRs. Review upgrade
+  notes in `docs/worktree.md` when the range changes undo or ownership.
 
 Titles follow Conventional Commits. Bucket each PR by its title prefix:
 
@@ -126,7 +127,7 @@ NEXT_TAG=$(bash .claude/skills/create-release/scripts/bump-version.sh "$LAST_TAG
 ### Step 7: Assemble Notes
 
 ```bash
-NOTES_FILE=$(mktemp -t stackit-release-notes)
+NOTES_FILE=$(mktemp -t stackit-release-notes.XXXXXX)
 ```
 
 Write the notes via the `Write` tool to `$NOTES_FILE`. Structure:

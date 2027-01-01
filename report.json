@@ -1,1 +1,1 @@
-[{"n":3803,"time":"2027-01-01T04:44:11.066Z","kind":"branches-deleted","commits":["2683a4913dcb4a05f49a8c724f7545891583d078","ada58815c10286ba1323dfa42563caf27447d79b","37290b1faa0b3f776699d83ae2b04d6da94be2dd"],"branches":["fix/nested-undo","fix/ownership-wait","fix/sync-current"],"automatic":true}]
+[{"n":3804,"time":"2027-01-01T11:14:48.811Z","kind":"work-pushed","branch":"claude/great-noether-nqh8hz","commit":"2ba6970ba052a42e31173b8f4dca7525b24a3eb6","title":"fix: finish rollbacks when an operation is canceled","by":"Claude"}]

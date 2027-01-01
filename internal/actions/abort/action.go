@@ -25,6 +25,7 @@ type Engine interface {
 	actions.TopologyEngine
 	engine.BranchLookup
 	CurrentBranchName(ctx context.Context) string
+	GetReflog(ctx context.Context, count int, format string) (string, error)
 	ReattachAfterAbort(ctx context.Context, branch string) error
 	PrepareAbort(ctx context.Context, snapshot *engine.Snapshot, moves git.RestackMoves, branchTips map[string]string) (func(context.Context) error, error)
 	LoadSnapshot(snapshotID string) (*engine.Snapshot, error)
@@ -95,15 +96,16 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 			return fmt.Errorf("cannot read the rollback point before abort: %w", err)
 		}
 	}
-	if rebaseInProgress && hasContinuation && continuation.AbortRollback != nil {
-		if err := checkConflictHead(ctx, eng, continuation.AbortRollback.ConflictHead, snapshot); err != nil {
+	if rebaseInProgress && hasContinuation {
+		if err := checkConflictHead(ctx, eng, deps.RepoRoot, continuation, snapshot); err != nil {
 			return err
 		}
 	}
 	var restore func(context.Context) error
 	recordHead := false
 	if snapshot != nil {
-		if continuation.AbortRollback == nil {
+		legacy := continuation.AbortRollback == nil
+		if legacy {
 			continuation.AbortRollback = legacyAbortRollback(continuation)
 		}
 		recordHead = !continuation.RollbackPending && continuation.AbortRollback.Head == ""
@@ -115,6 +117,9 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 		var err error
 		restore, err = eng.PrepareAbort(ctx, snapshot, continuation.RestackMoves, continuation.AbortRollback.BranchTips)
 		if err != nil {
+			if legacy && rebaseInProgress && errors.Is(err, engine.ErrAbortBranchTipChanged) {
+				return fmt.Errorf("rebase left in progress: %w. The older continuation cannot verify the branch tip for rollback. Run 'git rebase --abort' to cancel Git's rebase only, or resolve the conflict and run 'stackit continue' to keep the restack", err)
+			}
 			if rebaseInProgress {
 				return fmt.Errorf("rebase left in progress: %w. Resolve the conflict and run 'stackit continue' to keep the restack", err)
 			}
@@ -211,25 +216,6 @@ func legacyAbortRollback(continuation *config.ContinuationState) *config.AbortRo
 	return &config.AbortRollback{BranchTips: tips}
 }
 
-// Git's abort discards the detached rebase HEAD. An ordinary Git commit
-// can advance it without changing either the named branch or REBASE_HEAD.
-func checkConflictHead(ctx context.Context, eng Engine, expected string, snapshot *engine.Snapshot) error {
-	if expected == "" {
-		return nil
-	}
-	revision, err := eng.GetBranch("HEAD").Revision(ctx)
-	if err != nil {
-		return fmt.Errorf("could not verify the checkout tip before abort: %w", err)
-	}
-	if revision == expected {
-		return nil
-	}
-	if snapshot != nil && snapshotKeepsRevision(ctx, eng, snapshot, revision) {
-		return nil
-	}
-	return errors.New("detached HEAD changed since the conflict began. Keep the commit on a branch and run 'stackit continue' to finish the rebase")
-}
-
 func snapshotKeepsRevision(ctx context.Context, eng Engine, snapshot *engine.Snapshot, revision string) bool {
 	// A saved branch pointing to this commit keeps it reachable through
 	// both Git's abort and the snapshot restore.
@@ -274,10 +260,17 @@ func checkDetachedRollbackHead(ctx context.Context, eng Engine, continuation *co
 					return nil
 				}
 			}
+			if checkpoint := continuation.AbortRollback.ConflictHead; checkpoint != "" && gitReplayedHEAD(ctx, eng, revision, checkpoint) {
+				return nil
+			}
 		}
 	}
 	if revision != expected {
-		return errors.New("detached HEAD changed since abort began. Keep the commit on a branch before leaving detached HEAD")
+		guidance := "Keep the commit on a branch before leaving detached HEAD"
+		if expected != "" {
+			guidance += fmt.Sprintf(", then run 'git switch --detach %s' and retry 'stackit abort'", expected)
+		}
+		return fmt.Errorf("detached HEAD changed since abort began and Stackit could not verify it as Git rebase progress. %s", guidance)
 	}
 	return nil
 }
@@ -289,10 +282,9 @@ func checkDetachedRollbackHead(ctx context.Context, eng Engine, continuation *co
 // A live rebase or merge always belongs to it. Once Git's operation is gone,
 // the continuation still belongs to abort if an earlier abort began the
 // rollback, or if the rebased branch still sits at its pre-rebase tip: the
-// user unwound Git by hand (`git rebase --abort`) and the rollback is still
-// owed. A branch that has moved on means the conflict was finished outside
-// stackit (`git rebase --continue`); its snapshot predates whatever the user
-// has done since, and restoring it would roll that work back.
+// user may have unwound Git by hand or finished the rebase while detached.
+// When the rebased branch tip has moved, the user may have finished the
+// rebase themselves or added work that the snapshot would roll back.
 func ContinuationOwnsAbort(ctx context.Context, eng Engine, continuation *config.ContinuationState) bool {
 	if eng.IsRebaseInProgress(ctx) || eng.IsMergeInProgress(ctx) || continuation.RollbackPending {
 		return true

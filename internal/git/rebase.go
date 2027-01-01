@@ -269,6 +269,26 @@ func (r *runner) IsRebaseInProgress(ctx context.Context) bool {
 	return false
 }
 
+// MatchesDetachedRebase reports whether Git is replaying the recorded tip
+// onto the recorded base without a branch of its own to update.
+func MatchesDetachedRebase(repoRoot, original, onto string) bool {
+	if original == "" || onto == "" {
+		return false
+	}
+	gitDir := GetGitDir(repoRoot)
+	for _, backend := range []string{"rebase-merge", "rebase-apply"} {
+		dir := filepath.Join(gitDir, backend)
+		headName, _ := os.ReadFile(filepath.Join(dir, "head-name"))
+		origHead, _ := os.ReadFile(filepath.Join(dir, "orig-head"))
+		base, _ := os.ReadFile(filepath.Join(dir, "onto"))
+		if strings.TrimSpace(string(headName)) == "detached HEAD" &&
+			strings.TrimSpace(string(origHead)) == original && strings.TrimSpace(string(base)) == onto {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *runner) CheckRebaseInProgress(ctx context.Context) error {
 	if r.IsRebaseInProgress(ctx) {
 		return errors.New("a rebase is already in progress. Please finish or abort it first")

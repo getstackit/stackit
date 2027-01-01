@@ -1,1 +1,1 @@
-[{"n":3383,"time":"2027-01-01T02:38:04.282Z","kind":"noted","changes":{"queue/main":[{"at":["stacks","on","perf/build-check"],"gone":true}]}}]
+[{"n":3384,"time":"2027-01-01T02:38:28.31Z","kind":"pull-closed","branch":"perf/build-check","title":"ci: speed up the landing build on GitHub runners","id":"2182","url":"https://github.com/getstackit/stackit/pull/2182","changes":{"queue/main":[{"at":["pulls","open"],"gone":true}]}}]

@@ -80,8 +80,6 @@ type Worktrees interface {
 	// CreateAnchored creates a managed worktree anchored on branchName and
 	// returns its path.
 	CreateAnchored(ctx context.Context, branchName, name, scope string) (engine.WorktreePath, error)
-	// RunPostCreateHooks runs the configured post-create hooks in path.
-	RunPostCreateHooks(ctx context.Context, path engine.WorktreePath) error
 }
 
 // Deps are the collaborators create needs. Adapters build them from their own
@@ -376,14 +374,6 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) (Result, er
 				worktreePath = created
 				h.OnStep(StepWorktree, handler.StatusCompleted, fmt.Sprintf("Created worktree at %s", worktreePath))
 				out.Info("Created worktree at %s", worktreePath)
-
-				// Only when a worktree actually exists. On the failure path
-				// above worktreePath is still empty, which os/exec resolves to
-				// the current directory — the user's main checkout, which the
-				// CheckoutBranch above just moved to trunk.
-				if hookErr := deps.Worktrees.RunPostCreateHooks(ctx, worktreePath); hookErr != nil {
-					out.Warn("Post-create hooks failed: %v", hookErr)
-				}
 			}
 		}
 	}

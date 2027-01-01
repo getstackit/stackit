@@ -45,12 +45,14 @@ func TestWorktreeAuthority(t *testing.T) {
 			}
 			err := common.RunWithOptions(cmd, app.GlobalOptions{Cwd: here.Dir()}, func(*app.Context) error {
 				if transfer {
-					other.RunExpectError("modify -m stale").OutputContains("cannot reserve worktree ownership")
-					other.RunExpectError("create stale").OutputContains("cannot reserve worktree ownership")
+					expectOwnershipBusy(t, other.Dir(), "modify", "-m", "stale")
+					expectOwnershipBusy(t, other.Dir(), "create", "stale")
+					expectOwnershipBusy(t, other.Dir(), "undo", "--yes")
+					expectOwnershipBusy(t, other.Dir(), "abort", "--force")
 				}
-				expectWorktreeBusy(t, other.Dir(), "detach", "worker", "--force")
-				expectWorktreeBusy(t, other.Dir(), "attach", "topic")
-				expectWorktreeBusy(t, other.Dir(), "repair")
+				expectOwnershipBusy(t, other.Dir(), "wt", "detach", "worker", "--force")
+				expectOwnershipBusy(t, other.Dir(), "wt", "attach", "topic")
+				expectOwnershipBusy(t, other.Dir(), "wt", "repair")
 				return nil
 			})
 			require.NoError(t, err)
@@ -62,14 +64,14 @@ func TestWorktreeAuthority(t *testing.T) {
 }
 
 // The owner remains paused while a conflicting command waits for its deadline.
-func expectWorktreeBusy(t *testing.T, cwd string, args ...string) {
+func expectOwnershipBusy(t *testing.T, cwd string, args ...string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	root := cli.NewRootCmd("test", "test", "test")
 	root.SetOut(io.Discard)
 	root.SetErr(io.Discard)
-	root.SetArgs(append([]string{"--no-interactive", "--cwd", cwd, "wt"}, args...))
+	root.SetArgs(append([]string{"--no-interactive", "--cwd", cwd}, args...))
 	require.ErrorIs(t, root.ExecuteContext(ctx), context.DeadlineExceeded)
 }
 
@@ -134,7 +136,7 @@ func TestCommandLockCrash(t *testing.T) {
 		_, err := os.Stat(ready)
 		return err == nil
 	}, 10*time.Second, 10*time.Millisecond)
-	expectWorktreeBusy(t, sh.Dir(), "repair")
+	expectOwnershipBusy(t, sh.Dir(), "wt", "repair")
 	require.NoError(t, os.Remove(ready))
 	var exit *exec.ExitError
 	require.ErrorAs(t, child.Wait(), &exit)

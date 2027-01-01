@@ -57,10 +57,16 @@ practical cost on uninstrumented commands is one slice-length check.
 - **Post-hook non-zero exit:** the command's result is unaffected; the
   failure is surfaced as a warning on stdout.
 
-Worktree attach and detach run lifecycle hooks outside the ownership
-reservation, so those hooks can call commands such as `stackit create`.
-After pre-hooks finish, Stackit acquires its reservation again and reloads
-the repository state before applying the worktree change.
+Stackit runs its lifecycle hooks outside the ownership reservation,
+including post-create hooks for `stackit worktree create` and `stackit create -w`.
+Those hooks can call Stackit while other checkouts continue working.
+After pre-hooks finish, Stackit reacquires the reservation and reloads
+the repository state before applying the change.
+
+Git hooks such as `pre-commit` run during the protected operation. A
+nested Stackit command that cannot acquire its own reservation fails
+promptly. Use a Stackit lifecycle hook to run a conflicting command
+after the parent has released its reservation.
 
 ### Hook timeout
 

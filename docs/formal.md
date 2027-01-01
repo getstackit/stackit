@@ -224,11 +224,20 @@ rollback through metadata left under the old name and retry after clearing
 a ref lock. Git prepares the entire ref transaction before abort unwinds the
 conflict.
 
-The model assumes a stable checkout after inspection. The implementation
-checks again after unwinding Git and uses a two-tree checkout to protect
-edits during refresh. A failed refresh after ref publication still needs
-manual inspection. The model excludes changes after preflight, ref namespace
-changes and concurrent worktree moves.
+The checkout scenario checks that tracked edits, including a staged gitlink,
+block rollback after a manual Git abort, while pointer-only submodule drift
+allows rollback. If Git brings an autostash back during abort, Stackit
+preserves those edits and the pending rollback, and reattaches HEAD when
+Git allows it. The user can stash their edits and retry after Git has
+unwound the rebase. The [submodule and autostash fixtures](../internal/integration/abort_rebase_checkout_test.go)
+and [manual Git abort fixture](../internal/integration/abort_preserves_work_test.go)
+exercise these paths against Git.
+
+The model treats the post-unwind safety check and reattachment attempt as
+one step. It models a branch becoming occupied after preflight and assumes
+stable checkout locations and refs during restoration. The implementation
+uses a two-tree checkout to protect edits during refresh. A failed refresh
+after ref publication still needs manual inspection.
 
 ## Undo alongside a sibling checkout
 

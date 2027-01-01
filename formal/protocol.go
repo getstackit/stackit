@@ -150,6 +150,11 @@ func (c checker) worktreeAbort() error {
 	const unwind = " -> Inspect -> Unwind"
 	const safe = "SafeAbort"
 	const restored = "Restored"
+	const autoFixture = "TestAbortAutoStash/safe"
+	const auto = "AutoStash -> BeginCheckoutAbort -> UnwindCheckout -> CheckCheckout"
+	const manual = "ManualUnwind -> "
+	const publish = " -> CheckCheckout -> RestoreCheckout"
+	const intact = "CheckoutIntact"
 	return c.protocol("WorktreeAbort", "./internal/integration", []mutation{
 		{"earlyAbort", "Retryable", "Peer(commit) -> Inspect", fixture + "commit"},
 		{"ignoreEdit", safe, "Peer(edit)" + unwind, fixture + "edit"},
@@ -160,7 +165,16 @@ func (c checker) worktreeAbort() error {
 		{"refsOnly", restored, "Inspect -> Unwind -> Restore", fixture + "clean"},
 		{"overwriteHeld", restored, "ContinueHeld -> Inspect -> Unwind -> Restore", "TestAbortAfterContinueHeldSibling/unchanged"},
 		{"ignoreHeldIndex", safe, "ContinueHeld -> Restage" + unwind, "TestAbortAfterContinueHeldSibling/restaged"},
-	}, "TestRollbackAfterPrefixRename/feat", "TestRollbackAfterPrefixRename/feat/one")
+		{"ignoreAutostash", intact, auto + " -> RestoreCheckout", autoFixture},
+		{"loseRetryDraft", intact, auto + " -> StashDraft -> RetryCheckout" + publish, autoFixture},
+		{"forgetPending", "PendingRollback", auto, autoFixture},
+		{"skipReattach", "Reattached", auto, autoFixture},
+		{"forceReattach", "BlockedStaysDetached", "AutoStash -> BeginCheckoutAbort -> UnwindCheckout -> OccupyBranch -> CheckCheckout", "TestAbortAutoStash/occupied"},
+		{"rejectGitlinkDrift", "PointerDriftAllowed", "DriftGitlink -> BeginCheckoutAbort -> UnwindCheckout -> CheckCheckout", "TestAbortSubmodule/checkout_drift"},
+		{"ignoreStagedGitlink", intact, manual + "EditCheckout(stagedGitlink)" + publish, "TestAbortSubmodule/staged_gitlink"},
+		{"ignoreManualEdits", intact, manual + "EditCheckout(edit)" + publish, "TestAbortProtectsLocalEditsAfterManualRebaseAbort/b"},
+	}, "TestRollbackAfterPrefixRename/feat", "TestRollbackAfterPrefixRename/feat/one",
+		"TestAbortSubmodule/tracked_edit", "TestAbortProtectsLocalEditsAfterManualRebaseAbort/a")
 }
 
 func (c checker) worktreeUndo() error {

@@ -1,1 +1,1 @@
-[{"n":3872,"time":"2027-01-01T14:42:08.074Z","kind":"pull-closed","branch":"claude/great-noether-nqh8hz","title":"fix: finish rollbacks when an operation is canceled","id":"2183","url":"https://github.com/getstackit/stackit/pull/2183","changes":{"queue/main":[{"at":["pulls","open"],"gone":true}]}}]
+[{"n":3873,"time":"2027-01-01T14:42:59.497Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T14:42:59.417353613Z"}]}}]

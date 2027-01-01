@@ -157,9 +157,13 @@ For a new stack, the first PR targets the named source branch.
 The hidden anchor records the upstream name and the commit the worktree
 started from. A Stackit rename updates the name. When the upstream advances
 or is rewritten, open the dependent worktree and run `stackit restack`.
-Do this from the bottom up for a chain of worktrees. The recorded commit
-keeps inherited changes out of the replay. After the source lands, restack
-the dependents onto trunk before running sync again to clean up the source.
+For a chain of worktrees, `stackit restack --all-stacks` or
+`stackit sync --restack --all-stacks` processes sources before their
+dependents. If dependencies form a cycle, those stacks and their
+dependents are held while unrelated stacks proceed. Run `stackit worktree list --tree`
+to inspect the sources. The recorded commit keeps inherited
+changes out of the replay. After the source lands, restack the dependents
+onto trunk before running sync again to clean up the source.
 
 `wt list --json` adds a `dependency` object with the source branch, its
 owning worktree when available, the recorded base, the current tip and

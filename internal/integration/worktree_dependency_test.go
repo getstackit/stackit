@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/git"
 )
 
 func TestWorktreeBaseRemoval(t *testing.T) {
@@ -212,10 +214,10 @@ func TestWorktreeDependencyChain(t *testing.T) {
 
 func TestRestackWorktreeDependenciesInOnePass(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"--json", "--parallel --json"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, command := range []string{"restack --all-stacks --json", "restack --all-stacks --parallel --json", "sync --restack --all-stacks"} {
+		t.Run(command, func(t *testing.T) {
 			t.Parallel()
-			sh := NewTestShellInProcess(t)
+			sh := NewTestShellInProcess(t, WithRemote())
 			sh.SetWorktreeBasePath(t.TempDir())
 			sh.WriteFile("api", "base").Run("create zapi -m api").Run("wt create web --from zapi")
 			web := sh.InWorktree(sh.GetWorktreePath("web"))
@@ -223,8 +225,20 @@ func TestRestackWorktreeDependenciesInOnePass(t *testing.T) {
 			sh.Run("wt create tests --from ui")
 			tests := sh.InWorktree(sh.GetWorktreePath("tests"))
 			tests.WriteFile("test", "tests").Run("create e2e -m tests")
-			sh.Checkout("main").WriteFile("trunk", "advance").Git("commit -m advance")
-			sh.Run("restack --all-stacks " + mode)
+			sh.Checkout("main").WriteFile("trunk", "advance").Git("commit -m advance").Git("push origin main")
+			sh.Run("sync --restack --all-stacks --dry-run --json")
+			var preview struct {
+				Restack []string `json:"would_restack"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(sh.Output()), &preview))
+			seen := []string{}
+			for _, name := range preview.Restack {
+				if name == "zapi" || name == "ui" || name == "e2e" {
+					seen = append(seen, name)
+				}
+			}
+			require.Equal(t, []string{"zapi", "ui", "e2e"}, seen)
+			sh.Run(command)
 			require.Equal(t, sh.revParse("main"), sh.revParse("zapi^"))
 			require.Equal(t, sh.revParse("zapi"), sh.revParse("ui^"))
 			require.Equal(t, sh.revParse("ui"), sh.revParse("e2e^"))
@@ -257,4 +271,57 @@ func TestRepairAfterLegacyDetachUndo(t *testing.T) {
 	sh.Run("wt detach " + anchor)
 	sh.ExpectBranchParent("ui", "api")
 	require.Equal(t, tip, sh.revParse("ui"))
+}
+
+func TestCyclicWorktreeDependenciesHoldOnlyAffectedStacks(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"restack --all-stacks --json", "restack --all-stacks --parallel --json", "sync --restack --all-stacks"} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			sh := NewTestShellInProcess(t, WithRemote())
+			sh.SetWorktreeBasePath(t.TempDir()).Run("wt create alpha")
+			alpha := sh.InWorktree(sh.GetWorktreePath("alpha"))
+			anchor := strings.TrimSpace(alpha.Git("branch --show-current").Output())
+			alpha.WriteFile("first", "alpha").Run("create a -m alpha")
+			sh.Run("wt create beta --from a")
+			beta := sh.InWorktree(sh.GetWorktreePath("beta"))
+			beta.WriteFile("second", "beta").Run("create b -m beta")
+			sh.Run("wt create gamma --from b")
+			gamma := sh.InWorktree(sh.GetWorktreePath("gamma"))
+			gamma.WriteFile("third", "gamma").Run("create c -m gamma")
+
+			// Create a cycle in stored metadata. Creating worktrees normally
+			// validates the source, so only the existing edge is rewritten.
+			ref := git.MetadataRefName(anchor)
+			var meta git.Meta
+			require.NoError(t, json.Unmarshal([]byte(sh.Git("cat-file blob "+ref).Output()), &meta))
+			contents, err := json.Marshal(meta.WithWorktreeBase("b"))
+			require.NoError(t, err)
+			runner := git.NewRunnerWithPath(sh.Dir(), nil)
+			sha, err := git.One(runner.CreateBlobs(ctx, string(contents)))
+			require.NoError(t, err)
+			sh.Git("update-ref " + ref + " " + sha)
+
+			before := sh.Git("rev-parse a b c").Output()
+			sh.WriteFile("other", "unrelated").Run("create other -m other")
+			sh.Checkout("main").WriteFile("trunk", "advance").Git("commit -m advance").Git("push origin main")
+			sh.Run("sync --restack --all-stacks --dry-run --json")
+			var preview struct {
+				Restack []string `json:"would_restack"`
+				Held    []string `json:"skipped_stacks"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(sh.Output()), &preview))
+			require.Equal(t, []string{"other"}, preview.Restack)
+			require.Len(t, preview.Held, 3)
+
+			sh.Run(command).OutputContains("worktree dependency cycle").OutputContains("stackit worktree list --tree")
+			sh.Run("restack --branch c --only --json").OutputContains("worktree dependency cycle")
+			require.Equal(t, before, sh.Git("rev-parse a b c").Output())
+			require.Equal(t, sh.revParse("main"), sh.revParse("other^"))
+			require.Empty(t, alpha.gitStatus())
+			require.Empty(t, beta.gitStatus())
+			require.Empty(t, gamma.gitStatus())
+		})
+	}
 }

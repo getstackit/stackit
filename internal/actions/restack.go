@@ -1,7 +1,6 @@
 package actions
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -139,73 +138,44 @@ func PlanRestack(ctx context.Context, deps RestackDeps, opts RestackOptions) (*R
 	}
 	// Drop dirty-worktree stacks before the guard so a restack that has nothing
 	// left to move is a no-op rather than a guard error.
-	rawGroups, held := skipDirtyWorktreeStacks(ctx, deps, graph.Snapshot(), rawGroups)
-	if err := guardUnpushedTrunk(ctx, eng, rawGroups); err != nil {
+	topology := graph.Snapshot()
+	rawGroups, held := skipDirtyWorktreeStacks(ctx, deps, topology, rawGroups)
+	scheduled, cycleHolds := scheduleRestackGroups(topology, rawGroups)
+	// Held groups have been pruned. Report their selected branches alongside
+	// the worktree holds, including when nothing remains to run.
+	report := RestackWorktreeHoldReport{Holds: cycleHolds}
+	for _, message := range report.Messages() {
+		deps.Out.Warn("%s", message)
+	}
+	for _, g := range rawGroups {
+		_, groupHeld := report.Filter(topology, g.branches)
+		held = append(held, groupHeld...)
+	}
+	if err := guardUnpushedTrunk(ctx, eng, scheduled); err != nil {
 		return nil, err
 	}
 	plan := &RestackPlan{opts: opts, held: held}
-	for _, g := range rawGroups {
-		sorted := graph.Snapshot().SortBranchesTopologically(g.branches)
+	for _, g := range scheduled {
+		sorted := topology.SortBranchesTopologically(g.branches)
 		var enginePlan *engine.RestackPlan
 		if len(sorted) > 0 {
 			enginePlan, err = eng.PlanRestack(ctx, sorted)
 			if err != nil {
 				failure := &RestackPlanningError{Cause: err, Held: held}
-				for _, group := range rawGroups {
+				for _, group := range scheduled {
 					failure.Blocked = append(failure.Blocked, group.branches.Names()...)
 				}
 				return nil, failure
 			}
 		}
 		plan.groups = append(plan.groups, restackPlannedGroup{
+			level:          g.level,
 			rootBranch:     g.rootBranch,
 			sortedBranches: sorted,
 			enginePlan:     enginePlan,
 		})
 	}
-	if err := orderRestackGroups(graph.Snapshot(), plan.groups); err != nil {
-		return nil, err
-	}
 	return plan, nil
-}
-
-// Ownership stacks are independent for edits but --from adds a dependency
-// for replay. Order only selected groups, leaving unrelated work parallel.
-func orderRestackGroups(snapshot *engine.StackSnapshot, groups []restackPlannedGroup) error {
-	byRoot := make(map[string]*restackPlannedGroup, len(groups))
-	for i := range groups {
-		byRoot[groups[i].rootBranch] = &groups[i]
-	}
-	done := make(map[string]bool)
-	var visit func(*restackPlannedGroup) error
-	visit = func(g *restackPlannedGroup) error {
-		if done[g.rootBranch] {
-			return nil
-		}
-		if g.level < 0 {
-			return fmt.Errorf("worktree dependency cycle through %s", g.rootBranch)
-		}
-		g.level = -1
-		level := 0
-		if base := snapshot.WorktreeDependency(g.rootBranch); base != "" {
-			if source := byRoot[snapshot.StackRoot(base)]; source != nil {
-				if err := visit(source); err != nil {
-					return err
-				}
-				level = source.level + 1
-			}
-		}
-		g.level = level
-		done[g.rootBranch] = true
-		return nil
-	}
-	for i := range groups {
-		if err := visit(&groups[i]); err != nil {
-			return err
-		}
-	}
-	slices.SortStableFunc(groups, func(a, b restackPlannedGroup) int { return cmp.Compare(a.level, b.level) })
-	return nil
 }
 
 // RestackAction performs the restack operation using a pre-computed plan.
@@ -320,6 +290,7 @@ func guardUnpushedTrunk(ctx context.Context, eng engine.BranchReader, groups []r
 }
 
 type restackBranchGroup struct {
+	level      int    // selected --from sources run in earlier levels
 	rootBranch string // independent stack root name (direct child of trunk)
 	branches   engine.Branches
 }

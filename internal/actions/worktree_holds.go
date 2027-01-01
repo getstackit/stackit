@@ -182,6 +182,9 @@ func (r RestackWorktreeHoldReport) blocksStack(stackRoot string) bool {
 // Warning renders the hold as the line printed before a restack runs.
 func (h RestackWorktreeHold) Warning() string {
 	if h.Scope == RestackWorktreeHoldStack {
+		if h.WorktreePath == "" {
+			return fmt.Sprintf("Holding stack rooted at %s because %s", h.StackRoot, h.Reason)
+		}
 		switch h.Reason {
 		case restackWorktreeHoldReasonRebase:
 			return fmt.Sprintf("Holding stack rooted at %s (worktree %s has a rebase in progress)", h.StackRoot, h.WorktreePath)
@@ -214,6 +217,9 @@ func (h RestackWorktreeHold) Info(branch string) RestackHeldInfo {
 // HeldBy renders the hold as the per-branch reason carried in restack results
 // (the same "worktree <path> …" shape sync and the engine report).
 func (h RestackWorktreeHold) HeldBy() string {
+	if h.WorktreePath == "" {
+		return h.Reason
+	}
 	var reason string
 	switch h.Reason {
 	case restackWorktreeHoldReasonRebase:

@@ -37,7 +37,8 @@ const (
 // RestackRequest describes one restack run. Callers decide which branches to
 // restack; RunRestack owns everything after that.
 type RestackRequest struct {
-	// Branches is restacked as a single group, in topological order.
+	// Branches is parent-first within each stack. Selected --from sources
+	// run in separate groups before their dependent worktrees.
 	Branches engine.Branches
 
 	// groups replaces Branches when PlanRestack has already split the work
@@ -120,14 +121,26 @@ func RunRestack(ctx context.Context, deps RestackDeps, req RestackRequest, handl
 func runRestack(ctx context.Context, deps RestackDeps, req RestackRequest, handler RestackHandler) (RestackOutcome, bool, error) {
 	groups := req.groups
 	if groups == nil && len(req.Branches) > 0 {
-		groups = []restackPlannedGroup{{sortedBranches: req.Branches}}
+		topology := deps.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
+		selected := []restackBranchGroup{{branches: req.Branches}}
+		scheduled, holds := scheduleRestackGroups(topology, selected)
+		report := RestackWorktreeHoldReport{Holds: holds}
+		_, held := report.Filter(topology, req.Branches)
+		req.held = append(req.held, held...)
+		for _, group := range scheduled {
+			groups = append(groups, restackPlannedGroup{level: group.level, sortedBranches: group.branches})
+		}
 	}
 	branchCount := 0
 	for _, g := range groups {
 		branchCount += len(g.sortedBranches)
 	}
 	if branchCount == 0 {
-		return RestackOutcome{}, false, nil
+		if len(req.held) == 0 {
+			return RestackOutcome{}, false, nil
+		}
+		handler.OnRestackStart(0)
+		return RestackOutcome{Summary: RestackSummary{Held: req.held}}, true, nil
 	}
 
 	pauser := req.Pauser

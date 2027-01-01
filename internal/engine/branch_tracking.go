@@ -361,6 +361,10 @@ type BranchParentUpdate struct {
 	NewParent string
 	Mode      DivergenceMode
 	Landed    bool // removed parents between Branch and NewParent have landed
+
+	// FromWorktreeAnchor replaces the child's recorded fork with the replay
+	// boundary it would use while still attached to this anchor.
+	FromWorktreeAnchor string
 }
 
 // ApplyParentUpdatesAfterRemovals applies parent updates after validating the
@@ -404,10 +408,18 @@ func (e *engineImpl) PrepareParentUpdatesAfterRemovals(ctx context.Context, upda
 
 	divPoints := e.BatchDivergencePoints(ctx, preserveBranches)
 	for _, update := range updates {
-		if update.Mode == DivergencePreserve {
-			if rev, ok := divPoints.Rev(update.Branch); !ok || rev == "" {
-				return nil, fmt.Errorf("failed to determine divergence point for %s", update.Branch)
+		if update.Mode != DivergencePreserve {
+			continue
+		}
+		rev, _ := divPoints.Rev(update.Branch)
+		if anchor := update.FromWorktreeAnchor; anchor != "" {
+			boundary, err := e.worktreeDetachBoundary(ctx, update.Branch, anchor, update.NewParent)
+			if err != nil {
+				return nil, fmt.Errorf("failed to determine worktree replay boundary for %s: %w", update.Branch, err)
 			}
+			divPoints[update.Branch] = boundary
+		} else if rev == "" {
+			return nil, fmt.Errorf("failed to determine divergence point for %s", update.Branch)
 		}
 	}
 	return func(ctx context.Context) error {

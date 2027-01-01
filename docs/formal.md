@@ -135,10 +135,13 @@ merge base can be a local Git commit or the old tip of a parent that landed
 with rewritten history. Only matching evidence of a landing permits skipping
 that change. The success path switches a dependent marker to trunk, restacks
 its child, then preserves a new local commit on the same marker.
+The model also checks a detach followed by ordinary restack. Detach records
+the inherited boundary so later restacks include the anchor's local commits.
 
 | Fault | Expected violation |
 | --- | --- |
 | `trustFork` | `KeepLocal` catches dropping a local commit recorded as a child's fork, including on older branches. |
+| `detachTrunkFork`, `detachSourceFork` | `KeepLocal` catches recording the local anchor tip as the replay boundary during detach. |
 | `trustDependent` | `KeepLocal` catches dropping a Git commit made on top of a `--from` source. |
 | `loseSource` | `ExactReplay` catches replaying the source along with the local change after the source lands. |
 | `moveAlone` | `KeepLocal` catches clearing the only ref carrying a local commit. |

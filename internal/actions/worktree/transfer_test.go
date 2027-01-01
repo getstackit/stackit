@@ -10,6 +10,7 @@ import (
 	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/actions/worktree"
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
@@ -135,11 +136,17 @@ func TestDetachRestoresDependency(t *testing.T) {
 	created, err := worktree.CreateAction(ctx, depsFor(s), worktree.CreateOptions{Name: "web", From: "api"})
 	require.NoError(t, err)
 	anchor := created.AnchorBranch
-	s.CreateBranchFromQuiet("ui", anchor).TrackBranch("ui", anchor)
+	s.RunGit("-C", created.Path.String(), "commit", "--allow-empty", "-m", "local anchor commit")
+	local, err := s.Scene.Repo.GetRevision(anchor)
+	require.NoError(t, err)
+	s.Rebuild().CreateBranchFromQuiet("ui", anchor).TrackBranch("ui", anchor)
 	s.Checkout("api").Commit("later")
 	before, ok := s.Engine.StackSnapshot(ctx, engine.SortStrategyAlphabetical).Branch(anchor)
 	require.True(t, ok)
 	require.Equal(t, "api", before.WorktreeBase)
+	childMeta := git.MetadataRefName("ui")
+	originalMetadata, err := s.Scene.Repo.GetRevision(childMeta)
+	require.NoError(t, err)
 	deps := depsFor(s)
 	deps.Engine = transferEngine{Engine: s.Engine, failRelease: true}
 	opts := worktree.DetachOptions{Selector: "web"}
@@ -151,6 +158,12 @@ func TestDetachRestoresDependency(t *testing.T) {
 	require.Equal(t, before.WorktreeBase, after.WorktreeBase)
 	require.Equal(t, before.ParentBranchRevision, after.ParentBranchRevision)
 	require.Equal(t, anchor, graph.StackRoot("ui"))
+	ui, ok := graph.Branch("ui")
+	require.True(t, ok)
+	require.Equal(t, local, ui.ParentBranchRevision)
+	restoredMetadata, err := s.Scene.Repo.GetRevision(childMeta)
+	require.NoError(t, err)
+	require.Equal(t, originalMetadata, restoredMetadata)
 	require.NoError(t, worktree.DetachAction(ctx, depsFor(s), opts))
 	require.Equal(t, "api", s.Engine.GetBranch("ui").ParentOrTrunk())
 }

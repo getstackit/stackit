@@ -51,6 +51,7 @@ type worktreeSnapshot struct {
 	AnchorParent   string
 	anchorDeletion *engine.WorktreeAnchorDeletion
 	ChildNames     []string
+	restoreParents engine.PreparedParentUpdates
 }
 
 // worktreeMutation records completed lifecycle steps so failures can restore
@@ -87,7 +88,7 @@ func (m *worktreeMutation) rollback(ctx context.Context, deps Deps, cause error,
 			if childMode != RestoreChildren || !m.reparented || len(m.snapshot.ChildNames) == 0 {
 				return nil
 			}
-			return deps.Engine.ReparentBranchesToParents(ctx, engine.MovesTo(m.snapshot.ChildNames, m.snapshot.Info.AnchorBranch), engine.ReparentOpts{})
+			return m.snapshot.restoreParents(ctx)
 		},
 		func() error {
 			if !m.unregistered {

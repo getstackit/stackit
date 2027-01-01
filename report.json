@@ -1,1 +1,1 @@
-[{"n":3874,"time":"2027-01-01T14:43:59.413Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T14:43:59.413232807Z"}]}}]
+[{"n":3875,"time":"2027-01-01T14:44:30.045Z","kind":"work-pushed","branch":"docs/release-guides","commit":"45819d7c4d5f95d8f0214caeb410f9ca1ae93f56","title":"docs: explain merge readiness, dependent worktrees and upgrading from v0.32.0","by":"jonnii"}]

@@ -1,12 +1,15 @@
 package integration
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -274,4 +277,150 @@ func TestWorktreeTransferHooksCanCreateBranches(t *testing.T) {
 	sh.ExpectBranchParent("topic", "main")
 	sh.ExpectBranchParent("before-detach", "after-attach")
 	sh.ExpectBranchParent("after-detach", "before-detach")
+}
+
+type runningStackit struct {
+	done chan struct{}
+	err  error
+}
+
+func startStackit(t *testing.T, cwd string, args ...string) *runningStackit {
+	t.Helper()
+	binary := testhelpers.GetSharedBinaryPath()
+	require.NoError(t, testhelpers.GetBinaryError())
+	cmd := exec.CommandContext(t.Context(), binary, append([]string{"--no-interactive"}, args...)...)
+	cmd.Dir = cwd
+	var output bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &output, &output
+	require.NoError(t, cmd.Start())
+	run := &runningStackit{done: make(chan struct{})}
+	go func() {
+		if err := cmd.Wait(); err != nil {
+			run.err = fmt.Errorf("%w: %s", err, output.String())
+		}
+		close(run.done)
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-run.done:
+		default:
+			_ = cmd.Process.Kill()
+			<-run.done
+		}
+	})
+	return run
+}
+
+func (r *runningStackit) succeeds(t *testing.T) {
+	t.Helper()
+	select {
+	case <-r.done:
+		require.NoError(t, r.err)
+	case <-time.After(12 * time.Second):
+		t.Fatal("Stackit did not finish")
+	}
+}
+
+type pausedHook struct {
+	ready   string
+	release string
+}
+
+func newPausedHook(t *testing.T) pausedHook {
+	t.Helper()
+	dir := t.TempDir()
+	return pausedHook{ready: filepath.Join(dir, "ready"), release: filepath.Join(dir, "release")}
+}
+
+func (p pausedHook) command() string {
+	return fmt.Sprintf(": > %q; while test ! -f %q; do sleep 0.025; done",
+		filepath.ToSlash(p.ready), filepath.ToSlash(p.release))
+}
+
+func (p pausedHook) wait(t *testing.T) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(p.ready)
+		return err == nil
+	}, 8*time.Second, 10*time.Millisecond, "hook did not start")
+}
+
+func (p pausedHook) finish(t *testing.T) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(p.release, nil, 0o600))
+}
+
+func TestWorktreeCreateHooksReleaseOwnership(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"wt", "create", "with-hook"},
+		{"create", "-w", "with-hook"},
+	} {
+		t.Run(strings.Join(args[:len(args)-1], "_"), func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t)
+			sh.SetWorktreeBasePath(t.TempDir()).Run("wt create victim")
+			victim := sh.GetWorktreePath("victim")
+			pause := newPausedHook(t)
+			command := pause.command()
+			writeProjectConfig(t, sh.Dir(), fmt.Sprintf("hooks:\n  post-worktree-create:\n    - %q\n", command))
+			sh.Git("add .stackit.yaml").Git("commit -m 'add worktree hook'")
+			addApprovedHook(t, sh.Dir(), command)
+
+			outer := startStackit(t, sh.Dir(), args...)
+			// Release even if the concurrent command fails.
+			defer pause.finish(t)
+			pause.wait(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+			defer cancel()
+			binary := testhelpers.GetSharedBinaryPath()
+			remove := exec.CommandContext(ctx, binary, "--no-interactive", "wt", "remove", "victim")
+			remove.Dir = sh.Dir()
+			out, err := remove.CombinedOutput()
+			require.NoError(t, err, "%s", out)
+			require.NoDirExists(t, victim)
+			pause.finish(t)
+			outer.succeeds(t)
+			require.DirExists(t, sh.GetWorktreePath("with-hook"))
+		})
+	}
+}
+
+func TestWorktreeWaitsForSlowGitHook(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir()).Run("wt create victim").Run("wt create writer")
+	victim := sh.GetWorktreePath("victim")
+	writer := sh.InWorktree(sh.GetWorktreePath("writer"))
+	writer.WriteFile("file", "draft")
+	pause := newPausedHook(t)
+	binary := testhelpers.GetSharedBinaryPath()
+	require.NoError(t, testhelpers.GetBinaryError())
+	reply := filepath.Join(t.TempDir(), "reply")
+	// Git cannot finish the commit until this hook exits. The nested command
+	// must try its lock once and let the hook proceed if it is busy.
+	hook := fmt.Sprintf("#!/bin/sh\n%q --no-interactive wt remove victim > %q 2>&1\n%s\n",
+		filepath.ToSlash(binary), filepath.ToSlash(reply), pause.command())
+	require.NoError(t, os.WriteFile(filepath.Join(sh.Dir(), ".git", "hooks", "pre-commit"), []byte(hook), 0o755))
+
+	outer := startStackit(t, writer.Dir(), "create", "topic", "-m", "topic")
+	defer pause.finish(t)
+	pause.wait(t)
+	nested, err := os.ReadFile(reply)
+	require.NoError(t, err)
+	require.Contains(t, string(nested), "Use a Stackit lifecycle hook")
+	require.DirExists(t, victim)
+
+	remove := startStackit(t, sh.Dir(), "wt", "remove", "victim")
+	select {
+	case <-remove.done:
+		t.Fatalf("remove finished while Git held the reservation: %v", remove.err)
+	case <-time.After(5250 * time.Millisecond):
+	}
+	require.DirExists(t, victim)
+	pause.finish(t)
+	outer.succeeds(t)
+	remove.succeeds(t)
+	require.NoDirExists(t, victim)
+	writer.OnBranch("topic")
 }

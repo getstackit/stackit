@@ -411,10 +411,6 @@ func CreateAction(ctx context.Context, deps Deps, opts CreateOptions) (*Worktree
 
 	out.Success("Created worktree %s", output.BranchName(opts.Name))
 	reportCreatedWorktree(out, created, opts.Scope)
-	if err := RunPostCreateHooks(ctx, deps, created.Path); err != nil {
-		out.Warn("Post-create hooks failed: %v", err)
-	}
-
 	return created, nil
 }
 
@@ -557,7 +553,7 @@ func CreateAnchoredWorktreeForBranch(ctx context.Context, deps Deps, branchName 
 }
 
 // BranchWorktrees backs create --worktree: it satisfies create.Worktrees with
-// CreateAnchoredWorktreeForBranch and RunPostCreateHooks over Deps.
+// CreateAnchoredWorktreeForBranch over Deps.
 type BranchWorktrees struct{ Deps Deps }
 
 // CreateAnchored creates a managed worktree anchored on branchName and returns
@@ -568,11 +564,6 @@ func (w BranchWorktrees) CreateAnchored(ctx context.Context, branchName, name, s
 		return "", err
 	}
 	return created.Path, nil
-}
-
-// RunPostCreateHooks runs the configured post-worktree-create hooks in path.
-func (w BranchWorktrees) RunPostCreateHooks(ctx context.Context, path WorktreePath) error {
-	return RunPostCreateHooks(ctx, w.Deps, path)
 }
 
 func createAnchoredWorktree(ctx context.Context, deps Deps, eng engine.Engine, repoRoot string, opts anchoredWorktreeOptions) (*WorktreeResult, error) {

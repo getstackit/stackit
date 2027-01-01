@@ -135,7 +135,8 @@ Examples:
 				if err != nil {
 					return err
 				}
-				result, err := worktree.CreateAction(ctx.Context, DepsFrom(ctx), worktree.CreateOptions{
+				deps := DepsFrom(ctx)
+				result, err := worktree.CreateAction(ctx.Context, deps, worktree.CreateOptions{
 					From:        from,
 					Name:        worktreeName,
 					SessionTool: args[0], Task: task,
@@ -146,6 +147,7 @@ Examples:
 					return err
 				}
 
+				worktree.RunPostCreateHooks(ctx.Context, deps, result.Path)
 				ctx.Output.Info("Running %s in %s", style.ColorCyan(args[0]), style.ColorDim(result.Path.String()))
 
 				runCmd := exec.CommandContext(ctx.Context, args[0], args[1:]...)
@@ -244,30 +246,26 @@ Use --no-open to skip the automatic directory change.`,
 		SilenceUsage: true,
 		Args:         cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return common.Run(cmd, func(ctx *app.Context) error {
+			return common.RunWithPostAction(cmd, func(ctx *app.Context) (func(), error) {
 				cfg, err := mainRepoConfig(ctx)
 				if err != nil {
-					return err
+					return nil, err
 				}
-				result, err := worktree.CreateAction(ctx.Context, DepsFrom(ctx), worktree.CreateOptions{
+				deps := DepsFrom(ctx)
+				result, err := worktree.CreateAction(ctx.Context, deps, worktree.CreateOptions{
 					From:   from,
 					Name:   args[0],
 					Scope:  scope,
 					Config: cfg,
 				})
 				if err != nil {
-					return err
+					return nil, err
 				}
 
-				// Auto-cd to worktree by default when shell integration is available
-				if !noOpen && result.Path != "" && common.HasShellIntegration() {
-					ctx.Output.DirectiveCD(result.Path.String())
-				} else if result.Path != "" {
-					// User opted out or no shell integration
-					ctx.Output.Tip("cd %s", result.Path)
-				}
-
-				return nil
+				return func() {
+					worktree.RunPostCreateHooks(ctx.Context, deps, result.Path)
+					openCreatedWorktree(ctx, result.Path, noOpen)
+				}, nil
 			})
 		},
 	}
@@ -705,16 +703,9 @@ Use --no-open to skip the automatic directory change.`,
 
 				return func() {
 					if !result.Resumed {
-						if err := worktree.RunPostCreateHooks(ctx.Context, deps, result.Path); err != nil {
-							ctx.Output.Warn("Post-create hooks failed: %v", err)
-						}
+						worktree.RunPostCreateHooks(ctx.Context, deps, result.Path)
 					}
-					// Auto-cd to worktree by default when shell integration is available
-					if !noOpen && result.Path != "" && common.HasShellIntegration() {
-						ctx.Output.DirectiveCD(result.Path.String())
-					} else if result.Path != "" {
-						ctx.Output.Tip("cd %s", result.Path)
-					}
+					openCreatedWorktree(ctx, result.Path, noOpen)
 				}, nil
 			})
 		},
@@ -724,6 +715,17 @@ Use --no-open to skip the automatic directory change.`,
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "Don't change to the worktree directory after creation")
 
 	return cmd
+}
+
+func openCreatedWorktree(ctx *app.Context, path worktree.WorktreePath, noOpen bool) {
+	if path == "" {
+		return
+	}
+	if !noOpen && common.HasShellIntegration() {
+		ctx.Output.DirectiveCD(path.String())
+	} else {
+		ctx.Output.Tip("cd %s", path)
+	}
 }
 
 // newDetachCmd creates the worktree detach command

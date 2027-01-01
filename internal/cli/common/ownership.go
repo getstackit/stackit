@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/getstackit/stackit/internal/demo"
@@ -15,7 +14,13 @@ import (
 
 var errOwnershipBusy = errors.New("another Stackit command is active, retry when it finishes")
 
-const ownershipWait = 5 * time.Second
+const (
+	ownershipWait = 60 * time.Second
+	// Git and its hooks are children of the command holding the lock. A
+	// nested Stackit can try for its own reservation but cannot wait for
+	// an owner that is also waiting for it to exit.
+	gitHookNoWaitEnv = "STACKIT_GIT_HOOK_NO_OWNERSHIP_WAIT"
+)
 
 // Take the lock before constructing the engine, so a delayed command cannot
 // start with an ownership graph from before a transfer.
@@ -36,11 +41,14 @@ func guardOwnership(ctx context.Context, command, cwd string) (func(), error) {
 		return nil, nil // let context construction report a missing repository
 	}
 	path := filepath.Join(dir, "stackit-ownership.lock")
-	wait := time.Duration(0)
-	if strings.HasPrefix(command, "worktree-") {
-		wait = ownershipWait
+	wait := ownershipWait
+	if os.Getenv(gitHookNoWaitEnv) == "1" {
+		wait = 0
 	}
 	release, err := waitForOwnership(ctx, path, exclusive, wait)
+	if wait == 0 && errors.Is(err, errOwnershipBusy) {
+		err = fmt.Errorf("%w (a nested Git hook cannot wait for its parent. Use a Stackit lifecycle hook for this command)", err)
+	}
 	if errors.Is(err, os.ErrPermission) {
 		return nil, fmt.Errorf("cannot reserve worktree ownership for %s: %w (in a shared repository, ask the owner to match the lock file's permissions to %s)", command, err, filepath.Join(dir, "config"))
 	}
@@ -70,6 +78,9 @@ func waitForOwnership(ctx context.Context, path string, exclusive bool, wait tim
 		case <-deadline.C:
 			return nil, errOwnershipBusy
 		case <-ticker.C:
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			release, err := tryOwnershipLock(path, exclusive)
 			if !errors.Is(err, errOwnershipBusy) {
 				return release, err

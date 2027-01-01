@@ -87,7 +87,12 @@ func runWithPostAction(cmd *cobra.Command, opts app.GlobalOptions, fn func(ctx *
 		}
 	}
 
+	actionCtx := ctx.Context
+	if release != nil {
+		ctx.Context = git.WithCommandEnv(actionCtx, gitHookNoWaitEnv+"=1")
+	}
 	after, err := fn(ctx)
+	ctx.Context = actionCtx
 	unlock()
 	if after != nil {
 		after()

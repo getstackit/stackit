@@ -57,11 +57,11 @@ func RunResolvedHooks(ctx context.Context, hookCmds []string, worktreePath Workt
 // RunPostCreateHooks runs any configured post-worktree-create hooks. It reads
 // the project config from deps.Config, resolves approvals, and executes approved
 // hooks in the worktree directory.
-func RunPostCreateHooks(ctx context.Context, deps Deps, worktreePath WorktreePath) error {
+func RunPostCreateHooks(ctx context.Context, deps Deps, worktreePath WorktreePath) {
 	approved, err := ResolveApprovedHooks(deps)
 	if err != nil {
-		return err
+		deps.Out.Warn("Post-create hooks failed: %v", err)
+		return
 	}
 	RunResolvedHooks(ctx, approved, worktreePath, deps.Out)
-	return nil
 }

@@ -75,6 +75,14 @@ func gitCommand(args ...string) command {
 	return command{name: gitBinary, args: args}
 }
 
+type commandEnvKey struct{}
+
+// WithCommandEnv appends variables to Git processes run with ctx.
+func WithCommandEnv(ctx context.Context, env ...string) context.Context {
+	inherited, _ := ctx.Value(commandEnvKey{}).([]string)
+	return context.WithValue(ctx, commandEnvKey{}, slices.Concat(inherited, env))
+}
+
 // Run runs git and returns its stdout with surrounding whitespace trimmed.
 func (r *runner) Run(ctx context.Context, args ...string) (string, error) {
 	return r.exec(ctx, gitCommand(args...))
@@ -181,6 +189,10 @@ func (r *runner) exec(ctx context.Context, c command) (string, error) {
 			cmd.Env = os.Environ()
 		}
 		cmd.Env = append(cmd.Env, c.env...)
+	}
+
+	if env, ok := ctx.Value(commandEnvKey{}).([]string); ok && c.name == gitBinary {
+		cmd.Env = append(cmd.Environ(), env...)
 	}
 
 	var stdout, stderr bytes.Buffer

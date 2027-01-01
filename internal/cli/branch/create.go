@@ -53,7 +53,7 @@ Examples:
   stackit create feature --onto main -m "feat: x" # Branch onto main directly`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return common.Run(cmd, func(ctx *app.Context) error {
+			return common.RunWithPostAction(cmd, func(ctx *app.Context) (func(), error) {
 				// Get branch name from args
 				branchName := ""
 				if len(args) > 0 {
@@ -62,7 +62,7 @@ Examples:
 
 				resolvedMessage, err := common.ReadMessage(message, messageFile)
 				if err != nil {
-					return err
+					return nil, err
 				}
 
 				// Prepare options
@@ -83,25 +83,28 @@ Examples:
 
 				handler := NewCreateUI(ctx, onto)
 
+				worktreeDeps := wtcli.DepsFrom(ctx)
 				result, err := create.Action(ctx.Context, create.Deps{
 					Engine:       ctx.Engine,
 					MutationDeps: actiondeps.Mutation(ctx),
 					Log:          ctx.Logger,
 					Verify:       ctx.Verify,
-					Worktrees:    wtactions.BranchWorktrees{Deps: wtcli.DepsFrom(ctx)},
+					Worktrees:    wtactions.BranchWorktrees{Deps: worktreeDeps},
 				}, opts, handler)
 				if err != nil {
-					return err
+					return nil, err
 				}
 
 				if handler.IsInteractive() && result.HasCommit {
 					showBranchStats(ctx, result.BranchName)
 				}
-				if result.WorktreePath != "" {
-					ctx.Output.DirectiveCD(result.WorktreePath.String())
+				if result.WorktreePath == "" {
+					return nil, nil
 				}
-
-				return nil
+				return func() {
+					wtactions.RunPostCreateHooks(ctx.Context, worktreeDeps, result.WorktreePath)
+					ctx.Output.DirectiveCD(result.WorktreePath.String())
+				}, nil
 			})
 		},
 	}

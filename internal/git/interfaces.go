@@ -242,6 +242,8 @@ type RefOperations interface {
 	// CheckRefUpdates prepares the same transaction as UpdateRefs and then discards it.
 	CheckRefUpdates(ctx context.Context, updates []RefUpdate) error
 	DeleteRefs(ctx context.Context, refNames ...string) error
+	DeleteRefsWithChecks(ctx context.Context, updates []RefUpdate) error
+	BranchesContaining(ctx context.Context, revision string) ([]RefUpdate, error)
 	VerifyRef(ctx context.Context, refName string) error
 	RefGeneration(ref string) uint64
 	ListRefs(ctx context.Context, prefix string) (map[string]string, error)

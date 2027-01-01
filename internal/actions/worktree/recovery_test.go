@@ -42,8 +42,14 @@ func (e crashEngine) RemoveWorktree(ctx context.Context, p engine.WorktreePath) 
 	return e.stop("remove", e.Engine.RemoveWorktree(ctx, p))
 }
 
-func (e crashEngine) DeleteBranch(ctx context.Context, branch engine.Branch) error {
-	return e.stop("delete", e.Engine.DeleteBranch(ctx, branch))
+func (e crashEngine) PrepareWorktreeAnchorDeletion(ctx context.Context, name string) (*engine.WorktreeAnchorDeletion, error) {
+	deletion, err := e.Engine.PrepareWorktreeAnchorDeletion(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	deleteAnchor := deletion.Delete
+	deletion.Delete = func(ctx context.Context) error { return e.stop("delete", deleteAnchor(ctx)) }
+	return deletion, nil
 }
 
 func (e crashEngine) PrepareParentUpdatesAfterRemovals(ctx context.Context, moves []engine.BranchParentUpdate, removed []string) (engine.PreparedParentUpdates, error) {

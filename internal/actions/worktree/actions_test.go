@@ -419,3 +419,98 @@ func depsFor(s *scenario.Scenario) worktree.Deps {
 		Prompts:  s.Context.Prompts(),
 	}
 }
+
+func TestWorktreeRemovalProtectsAnchorCommits(t *testing.T) {
+	t.Parallel()
+	for _, from := range []string{"", "upstream"} {
+		label := "trunk"
+		if from != "" {
+			label = "from"
+		}
+		t.Run(label, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+			if from != "" {
+				s.CreateBranch(from).Commit("upstream change").TrackBranch(from, "main").Checkout("main")
+			}
+			deps := depsFor(s)
+			created, err := worktree.CreateAction(ctx, deps, worktree.CreateOptions{Name: "draft", From: from})
+			require.NoError(t, err)
+			s.RunGit("-C", created.Path.String(), "commit", "--allow-empty", "-m", "plain Git work")
+			tip, err := s.Scene.Repo.GetRevision(created.AnchorBranch)
+			require.NoError(t, err)
+
+			remove := worktree.RemoveOptions{Selector: "draft", Policy: worktree.RemovalDiscardChanges}
+			detach := worktree.DetachOptions{Selector: "draft", Policy: worktree.RemovalDiscardChanges}
+			require.ErrorContains(t, worktree.RemoveAction(ctx, deps, remove), "has commits that need a branch")
+			require.ErrorContains(t, worktree.DetachAction(ctx, deps, detach), "has commits that need a branch")
+			for _, dryRun := range []bool{false, true} {
+				result, err := worktree.PruneAction(ctx, deps, worktree.PruneOptions{DryRun: dryRun})
+				require.NoError(t, err)
+				require.Empty(t, result.Pruned)
+				require.Len(t, result.Skipped, 1)
+				require.Contains(t, result.Skipped[0].Reason, "has commits that need a branch")
+			}
+			require.DirExists(t, created.Path.String())
+			retained, err := s.Scene.Repo.GetRevision(created.AnchorBranch)
+			require.NoError(t, err)
+			require.Equal(t, tip, retained)
+
+			s.RunGit("branch", "saved-draft", tip)
+			require.NoError(t, worktree.DetachAction(ctx, deps, detach))
+			require.NoDirExists(t, created.Path.String())
+			_, err = s.Scene.Repo.GetRevision(created.AnchorBranch)
+			require.Error(t, err)
+			saved, err := s.Scene.Repo.GetRevision("saved-draft")
+			require.NoError(t, err)
+			require.Equal(t, tip, saved)
+		})
+	}
+}
+
+func TestWorktreeAnchorDeletionChecksRefChanges(t *testing.T) {
+	t.Parallel()
+	for _, changed := range []string{"anchor", "saved"} {
+		t.Run(changed, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+			deps := depsFor(s)
+			created, err := worktree.CreateAction(ctx, deps, worktree.CreateOptions{Name: "draft"})
+			require.NoError(t, err)
+			s.RunGit("-C", created.Path.String(), "commit", "--allow-empty", "-m", "plain Git work")
+			s.RunGit("branch", "saved", created.AnchorBranch)
+			deletion, err := s.Engine.PrepareWorktreeAnchorDeletion(ctx, created.AnchorBranch)
+			require.NoError(t, err)
+
+			if changed == "anchor" {
+				s.RunGit("-C", created.Path.String(), "commit", "--allow-empty", "-m", "new plain Git work")
+			} else {
+				s.RunGit("branch", "-f", "saved", "main")
+			}
+			tip, err := s.Scene.Repo.GetRevision(created.AnchorBranch)
+			require.NoError(t, err)
+			require.NoError(t, s.Engine.RemoveWorktree(ctx, created.Path))
+			require.Error(t, deletion.Delete(ctx))
+			retained, err := s.Scene.Repo.GetRevision(created.AnchorBranch)
+			require.NoError(t, err)
+			require.Equal(t, tip, retained)
+		})
+	}
+}
+
+func TestWorktreeRemoveAcceptsRecordedUpstreamMarker(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+	s.CreateBranch("upstream").Commit("original upstream").TrackBranch("upstream", "main").Checkout("main")
+	deps := depsFor(s)
+	created, err := worktree.CreateAction(ctx, deps, worktree.CreateOptions{Name: "empty", From: "upstream"})
+	require.NoError(t, err)
+
+	// The original upstream tip is no longer contained in a visible branch.
+	s.RunGit("branch", "-f", "upstream", "main")
+	require.NoError(t, worktree.RemoveAction(ctx, deps, worktree.RemoveOptions{Selector: "empty"}))
+	require.NoDirExists(t, created.Path.String())
+}

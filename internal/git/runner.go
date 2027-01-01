@@ -162,6 +162,38 @@ func (r *runner) DeleteRefs(ctx context.Context, refNames ...string) error {
 	return nil
 }
 
+// DeleteRefsWithChecks deletes refs with compare-and-swap and verification
+// checks, while retaining the checked-out branch protection of DeleteRefs.
+func (r *runner) DeleteRefsWithChecks(ctx context.Context, updates []RefUpdate) error {
+	var names []string
+	for _, update := range updates {
+		if update.IsDelete {
+			names = append(names, update.RefName)
+		}
+	}
+	if err := r.ensureRefBranchesNotCheckedOut(ctx, names); err != nil {
+		return err
+	}
+	return r.UpdateRefs(ctx, updates, "")
+}
+
+// BranchesContaining returns verification updates for local branches that
+// contain revision, with the exact revisions used by Git's containment test.
+func (r *runner) BranchesContaining(ctx context.Context, revision string) ([]RefUpdate, error) {
+	out, err := r.Run(ctx, "for-each-ref", "--contains="+revision, "--format=%(refname) %(objectname)", BranchRefPrefix)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find branches containing %s: %w", revision, err)
+	}
+	var refs []RefUpdate
+	for line := range strings.Lines(strings.TrimSpace(out)) {
+		name, sha, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if ok {
+			refs = append(refs, RefUpdate{RefName: name, OldSHA: sha, VerifyOnly: true})
+		}
+	}
+	return refs, nil
+}
+
 // StagingOptions defines which changes to stage
 type StagingOptions struct {
 	Paths  []string // exact repository-relative paths selected interactively

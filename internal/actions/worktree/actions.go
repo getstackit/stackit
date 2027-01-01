@@ -48,9 +48,8 @@ type Deps struct {
 type worktreeSnapshot struct {
 	Info           engine.WorktreeInfo
 	CheckoutBranch string
-	AnchorExists   bool
 	AnchorParent   string
-	restoreAnchor  func(context.Context) error
+	anchorDeletion *engine.WorktreeAnchorDeletion
 	ChildNames     []string
 }
 
@@ -82,7 +81,7 @@ func (m *worktreeMutation) rollback(ctx context.Context, deps Deps, cause error,
 			if !m.anchorDeleted {
 				return nil
 			}
-			return m.snapshot.restoreAnchor(ctx)
+			return m.snapshot.anchorDeletion.Restore(ctx)
 		},
 		func() error {
 			if childMode != RestoreChildren || !m.reparented || len(m.snapshot.ChildNames) == 0 {
@@ -149,18 +148,16 @@ func snapshotWorktree(ctx context.Context, deps Deps, entry *Entry) (*worktreeSn
 		return snapshot, nil
 	}
 
-	snapshot.AnchorExists = true
-
 	if parent := anchorBranch.Parent(); parent != nil {
 		snapshot.AnchorParent = parent.Name()
 	} else {
 		snapshot.AnchorParent = deps.Engine.Trunk().Name()
 	}
-	restore, err := deps.Engine.PrepareAnchorRestore(ctx, entry.AnchorBranch)
+	deletion, err := deps.Engine.PrepareWorktreeAnchorDeletion(ctx, entry.AnchorBranch)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get revision for %s: %w", entry.AnchorBranch, err)
+		return nil, err
 	}
-	snapshot.restoreAnchor = restore
+	snapshot.anchorDeletion = deletion
 
 	graph := deps.Engine.Graph(ctx, engine.SortStrategyAlphabetical)
 	snapshot.ChildNames = append(snapshot.ChildNames, graph.Children(anchorBranch)...)
@@ -251,8 +248,8 @@ func RemoveAction(ctx context.Context, deps Deps, opts RemoveOptions) error {
 	// branch with no registration — invisible to every worktree command and
 	// unreachable by repair. This order fails the other way: a leftover
 	// registration is visible in `worktree list` and can be repaired or removed.
-	if snapshot.AnchorExists {
-		if err := deps.Engine.DeleteBranch(ctx, deps.Engine.GetBranch(snapshot.Info.AnchorBranch)); err != nil {
+	if snapshot.anchorDeletion != nil {
+		if err := snapshot.anchorDeletion.Delete(ctx); err != nil {
 			return mutation.rollback(ctx, deps, fmt.Errorf("failed to delete anchor branch %s: %w", snapshot.Info.AnchorBranch, err), SkipChildRestore)
 		}
 		mutation.anchorDeleted = true

@@ -26,10 +26,6 @@ func DetachAction(ctx context.Context, deps Deps, opts DetachOptions) error {
 		return errors.New(refusal)
 	}
 
-	snapshot, err := snapshotWorktree(ctx, deps, entry)
-	if err != nil {
-		return err
-	}
 	if entry.Lifecycle.NeedsRepair() {
 		if entry.Lifecycle.Exists() {
 			if _, err := worktreeutil.RemovePath(ctx, deps.Engine, entry.Path, opts.Policy); err != nil {
@@ -43,6 +39,11 @@ func DetachAction(ctx context.Context, deps Deps, opts DetachOptions) error {
 		}
 		deps.Out.Success("Detached invalid worktree %s", output.BranchName(entry.displayName()))
 		return nil
+	}
+
+	snapshot, err := snapshotWorktree(ctx, deps, entry)
+	if err != nil {
+		return err
 	}
 
 	// A --from dependency is separate from the anchor's ownership parent.
@@ -75,8 +76,8 @@ func DetachAction(ctx context.Context, deps Deps, opts DetachOptions) error {
 	if err := reparent(ctx); err != nil {
 		return mutation.rollback(ctx, deps, fmt.Errorf("failed to reparent children to %s: %w", parent, err), RestoreChildren)
 	}
-	if snapshot.AnchorExists {
-		if err := deps.Engine.DeleteBranch(ctx, deps.Engine.GetBranch(snapshot.Info.AnchorBranch)); err != nil {
+	if snapshot.anchorDeletion != nil {
+		if err := snapshot.anchorDeletion.Delete(ctx); err != nil {
 			return mutation.rollback(ctx, deps, fmt.Errorf("failed to delete anchor branch %s: %w", snapshot.Info.AnchorBranch, err), RestoreChildren)
 		}
 		mutation.anchorDeleted = true

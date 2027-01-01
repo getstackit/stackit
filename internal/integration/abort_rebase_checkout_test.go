@@ -12,6 +12,44 @@ import (
 	"github.com/getstackit/stackit/internal/config"
 )
 
+func TestRestoreWithSubmoduleFiles(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"abort", "undo"} {
+		for _, kind := range []string{"untracked", "ignored edits", "tracked edits"} {
+			t.Run(command+"/"+kind, func(t *testing.T) {
+				t.Parallel()
+				sh := NewTestShellInProcess(t)
+				sh.WriteFile("shared", "base").Git("commit -m base")
+				sh.Git("-c protocol.file.allow=always submodule add '" + sh.Dir() + "' nested").Git("commit -m nested")
+				sh.WriteFile("shared", "child").Run("create child -m child")
+				restore := "undo --yes"
+				if command == "abort" {
+					sh.Checkout("main").WriteFile("shared", "trunk").Git("commit -m trunk")
+					sh.RunExpectError("restack --all-stacks").OutputContains("conflict")
+					restore = "abort --force"
+				}
+
+				path := "nested/shared"
+				switch kind {
+				case "untracked":
+					// An explicit ignore=none can expose nested untracked files even with -uno.
+					sh.Git("config submodule.nested.ignore none")
+					path = "nested/build.log"
+				case "ignored edits":
+					sh.Git("config submodule.nested.ignore dirty")
+				}
+				sh.WriteUnstaged(path, "keep me")
+				if kind == "tracked edits" {
+					sh.RunExpectError(restore).OutputContains("uncommitted changes")
+				} else {
+					sh.Run(restore).OnBranch("main")
+				}
+				require.Equal(t, "keep me", sh.fileContent(path))
+			})
+		}
+	}
+}
+
 func TestAbortSubmodule(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"checkout drift", "staged gitlink", "tracked edit"} {

@@ -1,1 +1,1 @@
-[{"n":2717,"time":"2027-01-01T00:57:25.218Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T00:57:25.215624786Z"}]}}]
+[{"n":2718,"time":"2027-01-01T00:57:37.74Z","kind":"work-handed-over","branch":"verify/wt-undo","commit":"f2a72294f6c9d94464d5236d99c1971438069901","title":"fix: verify ownership and ancestor refs atomically during undo","by":"jonnii","actor":"jonnii","agent":{"name":"codex","session":"01a2cdc0-a94e-7690-aa96-8ec2ef5af179"},"id":"22372619e56ae465865fcd9829bac395c156c7bc","landing":"22372619e56ae465865fcd9829bac395c156c7bc"}]

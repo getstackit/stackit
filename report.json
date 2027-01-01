@@ -1,1 +1,1 @@
-[{"n":4321,"time":"2027-01-01T16:17:22.249Z","kind":"noted","changes":{"live/fast":[{"at":["cleaning","check"],"to":"test-integration"},{"at":["cleaning","done"],"to":5},{"at":["updated"],"to":"2027-01-01T16:17:22.249695634Z"}]}}]
+[{"n":4322,"time":"2027-01-01T16:17:59.48Z","kind":"noted","changes":{"live/fast":[{"at":["cleaning"],"gone":true},{"at":["updated"],"to":"2027-01-01T16:17:59.479992192Z"}]}}]

@@ -1,1 +1,1 @@
-[{"n":4053,"time":"2027-01-01T15:22:27.86Z","kind":"check-started","branch":"fix/abort-local-edits","commit":"792724496c0bae4a9f5375e2e48bbe6247ccfcb2","title":"fix: protect local edits when abort restores a snapshot","stage":"fast","check":"formal","worker":"rep-dfe55d9a-4f6c88657782-0-0-xse2a2","try":1,"among":1,"landing":"6e9402a0d5a083a7edfc8c9ca1641be45a5c9479","run":"72b00b643e92"}]
+[{"n":4054,"time":"2027-01-01T15:22:29.751Z","kind":"noted","changes":{"live/fast":[{"at":["cleaning"],"gone":true},{"at":["updated"],"to":"2027-01-01T15:22:29.750660512Z"}]}}]

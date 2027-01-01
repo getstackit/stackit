@@ -452,6 +452,8 @@ type ContinueRebaseResult struct {
 	// clear it. Empty when nothing was held.
 	UnresetWorktree WorktreePath
 	UnresetReason   string
+	// RestackMove records a sibling refreshed by continue for a later abort.
+	RestackMove *git.RestackMove
 }
 
 // SubmitAction says whether submitting a branch will create a new PR or

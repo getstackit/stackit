@@ -290,9 +290,17 @@ func (e *engineImpl) ContinueRebase(ctx context.Context, spec ContinueRebaseSpec
 	}
 
 	// Update metadata
+	var refreshed *git.RestackMove
 	if rebasedBranchBase != "" {
-		if err := e.updateParentRevision(ctx, branchName, rebasedBranchBase); err != nil {
+		meta, err := e.updateParentRevision(ctx, branchName, rebasedBranchBase)
+		if err != nil {
 			return ContinueRebaseResult{BranchName: branchName}, fmt.Errorf("failed to update metadata: %w", err)
+		}
+		if reset.ResetPath != "" {
+			refreshed = &git.RestackMove{
+				Before: move.ExpectedOld, After: move.NewRevision, Path: reset.ResetPath,
+				MetadataBefore: meta.OldSHA, MetadataAfter: meta.NewSHA,
+			}
 		}
 	}
 
@@ -307,6 +315,7 @@ func (e *engineImpl) ContinueRebase(ctx context.Context, spec ContinueRebaseSpec
 		RerereResolvedCount: result.RerereResolvedCount,
 		UnresetWorktree:     reset.HeldPath,
 		UnresetReason:       reset.HeldReason,
+		RestackMove:         refreshed,
 	}, nil
 }
 

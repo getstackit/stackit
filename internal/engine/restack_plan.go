@@ -266,17 +266,12 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 		oldParentRev = *rev
 	}
 
-	// Ordinary anchors can lag trunk. Measure both ends against live trunk
-	// so we do not replay inherited commits when the marker is stale.
 	rebaseBase := parentName
+	trunkAnchor := false
 	if e.IsWorktreeAnchor(e.GetBranch(parentName)) {
 		base := p.metadata.Get(parentName).GetWorktreeBase()
 		rebaseBase = e.anchorTarget(base, p.landed)
-		// The recorded boundary on a dependent root survives a rewrite
-		// or squash of its upstream. A fresh merge-base would replay it.
-		if base == "" {
-			oldParentRev = ""
-		}
+		trunkAnchor = base == ""
 	}
 
 	if oldParentRev != "" {
@@ -292,12 +287,24 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 			oldParentRev = ""
 		}
 	}
-	if oldParentRev == "" {
+	if oldParentRev == "" || trunkAnchor {
 		mergeBase, err := e.git.GetMergeBase(ctx, branchName, rebaseBase)
 		if err != nil {
 			return item, err
 		}
-		oldParentRev = mergeBase
+		// The merge base excludes shared trunk history when the recorded
+		// revision is stale. A recorded boundary beyond it excludes the
+		// old commits of a parent that landed with rewritten history.
+		preserveBoundary := false
+		if oldParentRev != "" && oldParentRev != mergeBase {
+			preserveBoundary, err = e.git.IsAncestor(ctx, mergeBase, oldParentRev)
+			if err != nil {
+				return item, err
+			}
+		}
+		if !preserveBoundary {
+			oldParentRev = mergeBase
+		}
 	}
 	item.OldUpstream = oldParentRev
 

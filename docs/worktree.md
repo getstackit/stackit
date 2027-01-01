@@ -89,6 +89,21 @@ Safety rules:
 Treat `.worktreeinclude` as an explicit local-data allowlist. In particular,
 include secrets only when every managed worktree is allowed to receive them.
 
+### Commits made directly on an anchor
+
+If you commit on a new worktree anchor and then create a stack branch,
+sync can retire the worktree after it verifies that a child containing
+that anchor landed on trunk. A squash or rebase can change commit IDs.
+In that case Stackit saves the original anchor tip under
+`refs/stackit/retired-anchors/` before cleanup. List saved tips with
+`git for-each-ref refs/stackit/retired-anchors/`. Recover one with
+`git branch <name> <saved-ref>`.
+
+A merged PR status alone cannot establish that the current local commits
+landed. Sync keeps an unverified anchor and the branch that still protects
+it. If a previous sync already removed the branch, create a rescue branch
+at the anchor commit reported in the warning, then retry.
+
 ### Warm-started files are not backed up
 
 Automatic sync cleanup keeps a linked checkout or empty managed worktree

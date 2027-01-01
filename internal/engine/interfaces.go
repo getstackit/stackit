@@ -391,6 +391,7 @@ func (w WorktreeInfo) Registration() WorktreeRegistration {
 // WorktreeRegistry handles stackit-managed worktree tracking
 type WorktreeRegistry interface {
 	PrepareWorktreeAnchorDeletion(ctx context.Context, name string) (*WorktreeAnchorDeletion, error)
+	PrepareWorktreeAnchorCleanup(ctx context.Context, name string, candidates, deleting map[string]bool) (func(context.Context) error, error)
 	SetWorktreeBase(ctx context.Context, anchor, source string) error
 	// RegisterWorktree registers a managed worktree.
 	RegisterWorktree(ctx context.Context, registration WorktreeRegistration) error

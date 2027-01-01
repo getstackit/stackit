@@ -154,7 +154,17 @@ func (e *engineImpl) PrepareWorktreeAnchorDeletion(ctx context.Context, name str
 	}, nil
 }
 
+// WorktreeAnchorRecoveryRef names the exact local commit saved before retiring
+// a worktree whose child was landed under different commit IDs.
+func WorktreeAnchorRecoveryRef(name, tip string) string {
+	return "refs/stackit/retired-anchors/" + tip + "/" + name
+}
+
 func (e *engineImpl) findWorktreeAnchorProtection(ctx context.Context, name, tip string) (git.RefUpdate, error) {
+	ref := WorktreeAnchorRecoveryRef(name, tip)
+	if rev, err := e.git.ReadRevisions(ctx, ref).Get(ref); err == nil && rev == tip {
+		return git.RefUpdate{RefName: ref, OldSHA: tip, VerifyOnly: true}, nil
+	}
 	refs, err := e.git.BranchesContaining(ctx, tip)
 	if err != nil {
 		return git.RefUpdate{}, err
@@ -165,7 +175,11 @@ func (e *engineImpl) findWorktreeAnchorProtection(ctx context.Context, name, tip
 			return ref, nil
 		}
 	}
-	return git.RefUpdate{}, fmt.Errorf("worktree anchor %s has commits that need a branch to preserve them; run 'git branch <name> %s' first", name, tip)
+	return git.RefUpdate{}, worktreeAnchorNeedsBranch(name, tip)
+}
+
+func worktreeAnchorNeedsBranch(name, tip string) error {
+	return fmt.Errorf("worktree anchor %s has commits that need a branch to preserve them; run 'git branch <name> %s' first", name, tip)
 }
 
 // WorktreeDependency returns the source branch a stack must wait for

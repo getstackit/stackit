@@ -20,11 +20,12 @@ import (
 var models embed.FS
 
 const (
-	allowed      = "Allowed"
-	witness      = "NoSuccessYet"
-	noFault      = "none"
-	restackModel = "Restack"
-	replayModel  = "Replay"
+	progressProperty = "Progress"
+	allowed          = "Allowed"
+	witness          = "NoSuccessYet"
+	noFault          = "none"
+	restackModel     = "Restack"
+	replayModel      = "Replay"
 )
 
 type check struct {
@@ -75,7 +76,9 @@ func (c checker) run(test check) ([]byte, error) {
 	code := cmd.ProcessState.ExitCode()
 	text := string(output)
 	ok := code == 0 && strings.Contains(text, "No error has been found")
-	if test.violation != "" {
+	if test.violation == progressProperty {
+		ok = code == 13 && strings.Contains(text, "Temporal property Progress was violated.")
+	} else if test.violation != "" {
 		ok = code == 12 && strings.Contains(text, "Invariant "+test.violation+" is violated.")
 	}
 	if !ok {
@@ -86,7 +89,7 @@ func (c checker) run(test check) ([]byte, error) {
 			fmt.Print(line)
 		}
 	}
-	if test.traces == nil && test.fault != noFault {
+	if test.traces == nil && test.fault != noFault && test.violation != progressProperty {
 		return os.ReadFile(filepath.Join(dir, "trace.json"))
 	}
 	return nil, nil
@@ -148,6 +151,7 @@ func main() {
 		os.Exit(75) // Trib retries unavailable tools.
 	}
 	checks := map[string]func() error{
+		progressProperty:      c.progress,
 		"UndoTransfer":        c.undoTransfer,
 		"WorktreeGraph":       c.worktreeGraph,
 		"ArchiveRecovery":     c.archiveRecovery,

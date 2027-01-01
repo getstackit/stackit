@@ -14,12 +14,15 @@ mise run formal Ownership
 mise run formal WorktreeLifecycle
 mise run formal WorktreeCleanup
 mise run formal WorktreeUndo
+mise run formal WorktreeConcurrency PathRepair WorktreeCrash
+mise run formal Handoff ArchiveRecovery WorktreeGraph UndoTransfer
+mise run formal Progress
 ```
 
 You need Git, Go and mise. The first run installs a pinned Java runtime
 and caches a checksum-verified TLC jar. Ordinary Go tests need neither.
 
-Every model must pass with its protections enabled and reach a successful
+Every safety model must pass with its protections enabled and reach a successful
 outcome. Each named fault must break its expected invariant. The runner
 checks the counterexample against the interruptions a real Git fixture
 can reproduce, then requires the individual Go tests to pass.
@@ -283,3 +286,18 @@ refs (including absence) inside the same Git transaction as the restore.
 The CLI reserves exclusive ownership for undo and abort. Git checkout state
 is checked separately. A direct Git checkout or filesystem edit racing the
 transaction remains outside the guarantee.
+
+## Progress under weak fairness
+
+The Progress check reuses the safety models and allows stuttering. Weak
+fairness requires a continuously enabled action to eventually run. In the
+bounded ownership, path repair and crash models this applies to the next
+state-changing step, including retries, releases and saving a draft. TLC
+checks that both writers eventually release, repair stabilizes with no
+orphan, and recovery finishes after at most two modeled interruptions.
+
+Cleanup must finish if it stays eligible. Once the source lands and the
+dirty checkout clears, fair global restacks and cleanup must eventually
+retire the source. These are conditional guarantees. No time bound is
+assumed and a permanent hold can block progress indefinitely. Each model
+also drops fairness at a specific step and must yield a temporal violation.

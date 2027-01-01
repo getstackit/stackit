@@ -237,6 +237,8 @@ type RefOperations interface {
 	GetUntrackedFilesIn(ctx context.Context, worktreePath WorktreePath) ([]string, error)
 	TreeContainsAnyPath(ctx context.Context, rev string, paths []string) (collides, known bool)
 	UpdateRefs(ctx context.Context, updates []RefUpdate, reflogMessage string) error
+	// CheckRefUpdates prepares the same transaction as UpdateRefs and then discards it.
+	CheckRefUpdates(ctx context.Context, updates []RefUpdate) error
 	DeleteRefs(ctx context.Context, refNames ...string) error
 	VerifyRef(ctx context.Context, refName string) error
 	RefGeneration(ref string) uint64

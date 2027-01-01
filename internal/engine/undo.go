@@ -571,8 +571,12 @@ func (e *engineImpl) RestoreSnapshot(ctx context.Context, snapshotID string) err
 func (e *engineImpl) PrepareAbort(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves) (func(context.Context) error, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if _, err := e.planRestore(ctx, snapshot, moves); err != nil {
+	plan, err := e.planRestore(ctx, snapshot, moves)
+	if err != nil {
 		return nil, err
+	}
+	if err := e.git.CheckRefUpdates(ctx, plan.updates); err != nil {
+		return nil, fmt.Errorf("cannot prepare snapshot ref transaction: %w", err)
 	}
 	return func(ctx context.Context) error {
 		return e.restoreSnapshot(ctx, snapshot, moves)

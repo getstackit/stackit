@@ -67,12 +67,24 @@ type RefUpdate struct {
 // UpdateRefs atomically applies one or many updates, with an optional reflog message.
 // Supports both updates and deletions via the IsDelete flag.
 func (r *runner) UpdateRefs(ctx context.Context, updates []RefUpdate, reflogMessage string) error {
+	return r.updateRefs(ctx, updates, reflogMessage, false)
+}
+
+// CheckRefUpdates asks Git to prepare the complete transaction, including ref
+// locks and comparison against OldSHA, then aborts without publishing anything.
+func (r *runner) CheckRefUpdates(ctx context.Context, updates []RefUpdate) error {
+	return r.updateRefs(ctx, updates, "", true)
+}
+
+func (r *runner) updateRefs(ctx context.Context, updates []RefUpdate, reflogMessage string, checkOnly bool) error {
 	if len(updates) == 0 {
 		return nil
 	}
-
 	skip, guard := splitVerifications(updates)
 	var stdin strings.Builder
+	if checkOnly {
+		stdin.WriteString("start\n")
+	}
 	for _, update := range updates {
 		switch {
 		case update.VerifyOnly:
@@ -100,6 +112,9 @@ func (r *runner) UpdateRefs(ctx context.Context, updates []RefUpdate, reflogMess
 		}
 	}
 
+	if checkOnly {
+		stdin.WriteString("prepare\nabort\n")
+	}
 	args := []string{"update-ref", "--stdin"}
 	if reflogMessage != "" {
 		args = append(args, "-m", reflogMessage)
@@ -110,6 +125,9 @@ func (r *runner) UpdateRefs(ctx context.Context, updates []RefUpdate, reflogMess
 	})
 	if err != nil {
 		return fmt.Errorf("atomic ref update failed: %w", err)
+	}
+	if checkOnly {
+		return nil
 	}
 	for _, update := range updates {
 		if !update.VerifyOnly {

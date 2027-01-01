@@ -154,8 +154,9 @@ func (c checker) worktreeAbort() error {
 		{"blindTip", safe, "Peer(commit)" + unwind, fixture + "commit"},
 		{"blindMetadata", safe, "Peer(metadata)" + unwind, fixture + "metadata"},
 		{"trackedOnly", safe, "Peer(collision)" + unwind, fixture + "collision"},
+		{"skipPrepare", safe, "Peer(refLock)" + unwind, "TestAbortRefPreflight"},
 		{"refsOnly", "Restored", "Inspect -> Unwind -> Restore", fixture + "clean"},
-	})
+	}, "TestRollbackAfterPrefixRename/feat", "TestRollbackAfterPrefixRename/feat/one")
 }
 
 func (c checker) worktreeUndo() error {

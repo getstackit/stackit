@@ -702,6 +702,7 @@ func (d *demoGitRunner) CreateBlobs(_ context.Context, contents ...string) ([]st
 }
 
 func (d *demoGitRunner) UpdateRefs(_ context.Context, _ []git.RefUpdate, _ string) error { return nil }
+func (d *demoGitRunner) CheckRefUpdates(_ context.Context, _ []git.RefUpdate) error      { return nil }
 func (d *demoGitRunner) DeleteRefs(_ context.Context, _ ...string) error                 { return nil }
 
 func (d *demoGitRunner) RefGeneration(_ string) uint64 { return 0 }

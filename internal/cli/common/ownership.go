@@ -15,7 +15,8 @@ import (
 var errOwnershipBusy = errors.New("another Stackit command is active, retry when it finishes")
 
 const (
-	ownershipWait = 60 * time.Second
+	ownershipWait        = 60 * time.Second
+	ownershipNoticeDelay = time.Second
 	// Git and its hooks are children of the command holding the lock. A
 	// nested Stackit can try for its own reservation but cannot wait for
 	// an owner that is also waiting for it to exit.
@@ -24,7 +25,7 @@ const (
 
 // Take the lock before constructing the engine, so a delayed command cannot
 // start with an ownership graph from before a transfer.
-func guardOwnership(ctx context.Context, command, cwd string) (func(), error) {
+func guardOwnership(ctx context.Context, command, cwd string, onWait func()) (func(), error) {
 	var exclusive bool
 	switch command {
 	case "undo", "abort", "worktree-attach", "worktree-detach", "worktree-repair", "worktree-prune", "worktree-remove":
@@ -45,7 +46,7 @@ func guardOwnership(ctx context.Context, command, cwd string) (func(), error) {
 	if os.Getenv(gitHookNoWaitEnv) == "1" {
 		wait = 0
 	}
-	release, err := waitForOwnership(ctx, path, exclusive, wait)
+	release, err := waitForOwnership(ctx, path, exclusive, wait, onWait)
 	if wait == 0 && errors.Is(err, errOwnershipBusy) {
 		err = fmt.Errorf("%w (a nested Git hook cannot wait for its parent. Use a Stackit lifecycle hook for this command)", err)
 	}
@@ -58,7 +59,7 @@ func guardOwnership(ctx context.Context, command, cwd string) (func(), error) {
 	return release, nil
 }
 
-func waitForOwnership(ctx context.Context, path string, exclusive bool, wait time.Duration) (func(), error) {
+func waitForOwnership(ctx context.Context, path string, exclusive bool, wait time.Duration, onWait func()) (func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -67,6 +68,7 @@ func waitForOwnership(ctx context.Context, path string, exclusive bool, wait tim
 		return release, err
 	}
 
+	start := time.Now()
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
 	ticker := time.NewTicker(25 * time.Millisecond)
@@ -84,6 +86,13 @@ func waitForOwnership(ctx context.Context, path string, exclusive bool, wait tim
 			release, err := tryOwnershipLock(path, exclusive)
 			if !errors.Is(err, errOwnershipBusy) {
 				return release, err
+			}
+			if onWait != nil && time.Since(start) >= ownershipNoticeDelay {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				onWait()
+				onWait = nil
 			}
 		}
 	}

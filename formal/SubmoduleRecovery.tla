@@ -9,14 +9,16 @@ vars == <<pc, mode, edits, retained, retried, pending>>
 
 Init ==
     /\ pc = "conflict"
-    /\ mode \in {"default", "none", "dirty"}
-    /\ edits = {} /\ retained = {}
+    /\ mode \in {"default", "none", "dirty", "all", "recurse"}
+    /\ edits = IF mode = "recurse" THEN {"tracked", "index"} ELSE {}
+    /\ retained = edits
     /\ retried = FALSE /\ pending = TRUE
 
 Unwind ==
     /\ pc = "conflict"
     /\ pc' = "check"
-    /\ UNCHANGED <<mode, edits, retained, retried, pending>>
+    /\ edits' = IF mode = "recurse" /\ Fault = "unwindNested" THEN {} ELSE edits
+    /\ UNCHANGED <<mode, retained, retried, pending>>
 
 \* Plain Git or another process writes after the Git rebase abort, before
 \* the status read. The four dimensions can coexist in one checkout.
@@ -28,13 +30,13 @@ Peer(T) ==
     /\ retained' = retained \cup PeerEdits(T)
     /\ UNCHANGED <<pc, mode, retried, pending>>
 
-Blocking == "staged" \in edits \/ ("tracked" \in edits /\ mode # "dirty")
+Blocking == "staged" \in edits
 BlocksRestore ==
-    \/ "staged" \in edits /\ Fault # "worktreeOnly"
-    \/ "tracked" \in edits /\ mode # "dirty" /\ Fault # "staleTrackedStatus"
+    \/ "staged" \in edits /\ ~(mode = "all" /\ Fault = "hideIndex")
+    \/ "tracked" \in edits /\ mode = "default" /\ Fault = "rejectTracked"
     \/ Fault = "rejectOutput" /\ mode = "none" /\ "output" \in edits
     \/ Fault = "rejectDrift" /\ mode # "dirty" /\ "drift" \in edits
-    \/ Fault = "ignoreConfig" /\ "tracked" \in edits
+    \/ Fault = "ignoreConfig" /\ mode = "dirty" /\ "tracked" \in edits
 
 Check ==
     /\ pc = "check" /\ pending
@@ -42,19 +44,18 @@ Check ==
     /\ pending' = ~(BlocksRestore /\ "staged" \in edits /\ Fault = "dropRetry")
     /\ UNCHANGED <<mode, edits, retained, retried>>
 
-\* The user saves nested work or unstages the gitlink before retrying.
-\* The output and the checked-out submodule commit stay in place.
+\* Unstage the superproject gitlink. Leave the nested index alone.
 Retry ==
     /\ pc = "refused" /\ pending
     /\ pc' = "check" /\ retried' = TRUE
-    /\ edits' = edits \ {"staged", "tracked"}
-    /\ retained' = retained \ {"staged", "tracked"}
+    /\ edits' = edits \ {"staged"}
+    /\ retained' = retained \ {"staged"}
     /\ UNCHANGED <<mode, pending>>
 
 Restore ==
     /\ pc = "authorized"
     /\ pc' = "done" /\ pending' = FALSE
-    /\ edits' = edits \ ({"staged"} \cup IF Fault = "resetNested" THEN {"tracked"} ELSE {})
+    /\ edits' = IF mode = "recurse" /\ Fault = "resetNested" THEN {} ELSE edits
     /\ UNCHANGED <<mode, retained, retried>>
 
 Next == Unwind \/ (\E T \in Kinds : Peer(T)) \/ Check \/ Retry \/ Restore
@@ -62,7 +63,7 @@ Next == Unwind \/ (\E T \in Kinds : Peer(T)) \/ Check \/ Retry \/ Restore
 
 SafeToRestore == pc = "authorized" => ~Blocking
 AllowedToRestore == pc = "refused" => Blocking
-KeepNested == pc = "done" => edits = retained
+KeepNested == edits = retained
 KeepRetry == pc = "refused" => pending
-NoSuccessYet == ~(pc = "done" /\ retried)
+NoSuccessYet == ~(pc = "done" /\ retried /\ "index" \in edits)
 ==========================================================================

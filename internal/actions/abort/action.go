@@ -41,6 +41,7 @@ type Deps struct {
 
 // Action cancels an in-progress operation
 func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirmer) error {
+	ctx = git.WithoutSubmoduleRecursion(ctx)
 	eng := deps.Engine
 	out := deps.Out
 

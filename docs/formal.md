@@ -311,19 +311,17 @@ after ref publication still needs manual inspection.
 `mise run formal SubmoduleRecovery` checks the shared abort and undo
 [checkout guard](../formal/SubmoduleRecovery.tla). A peer can add nested
 untracked output, edit a tracked nested file, move the nested HEAD, or
-stage a new gitlink before the guard reads status. Visible tracked edits
-and staged gitlinks must keep recovery pending. Untracked output and
-pointer-only drift allow recovery, as do tracked edits hidden by
-`submodule.<name>.ignore=dirty`. A successful nonrecursive restore keeps
-nested files and the nested HEAD in place. After a refusal, the user can
-stash nested tracked edits or unstage the gitlink and retry.
+stage a new gitlink before the guard reads status. A staged gitlink
+must keep recovery pending even with `submodule.<name>.ignore=all`.
+Unstaging the gitlink allows a retry. Changes inside the submodule,
+including staged edits to nested files, survive the rollback. Abort
+and undo disable recursion for the entire operation, including the
+initial Git abort and any subsequent hard reset.
 
 The [Git fixtures](../internal/integration/abort_rebase_checkout_test.go)
-exercise both commands. The late-edit fixture makes these changes
-after Git unwinds the conflict and before Stackit reads status. The model
-keeps the same initialized submodule path in both trees and bounds external
-edits to the checkpoint before the status read. Recursive Git configuration
-and writes after that read are outside the model.
+exercise both commands with `submodule.recurse=true` and inject edits
+after Git unwinds a conflict. The model keeps the same initialized
+submodule path in both trees and excludes writes after the status read.
 
 ## Undo alongside a sibling checkout
 

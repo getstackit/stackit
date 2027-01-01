@@ -186,3 +186,32 @@ func TestUndoGitDirectory(t *testing.T) {
 		})
 	}
 }
+
+func TestUndoPrefixRenameConcurrentCommit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithInitialCommit()
+	s.CreateBranch("feat").Commit("original").TrackBranch("feat", "main")
+	opts := snapshotOpts("rename")
+	opts.Args = []string{"feat/one"}
+	require.NoError(t, s.Engine.TakeSnapshot(ctx, opts))
+	id := s.Engine.LastSnapshotID()
+	s.RunGit("branch", "-m", "feat/one")
+	var latest string
+	writer := &undoWriter{Runner: s.Git, beforeWrite: func() {
+		s.RunGit("commit", "--allow-empty", "-m", "later")
+		var err error
+		latest, err = s.Scene.Repo.GetRevision("HEAD")
+		require.NoError(t, err)
+	}}
+	eng, err := engine.NewEngine(ctx, engine.Options{RepoRoot: s.Scene.Dir, Trunk: "main", Git: writer})
+	require.NoError(t, err)
+	require.ErrorContains(t, eng.RestoreSnapshot(ctx, id), "atomic")
+	require.NotEmpty(t, latest)
+	name, err := s.Git.GetCurrentBranch(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "feat/one", name)
+	tip, err := s.Scene.Repo.GetRevision(name)
+	require.NoError(t, err)
+	require.Equal(t, latest, tip)
+}

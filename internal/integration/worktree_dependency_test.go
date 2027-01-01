@@ -157,10 +157,68 @@ func TestMissingWorktreeBaseHoldsOnlyDependentStack(t *testing.T) {
 	sh.WriteFile("other", "independent").Run("create other -m other")
 	sh.Checkout("main").WriteFile("trunk", "advanced").Git("commit -m advance")
 
+	sh.Run("sync --restack --all-stacks --dry-run").OutputContains("git branch -- 'server'")
+	sh.Run("sync --restack --all-stacks --dry-run --json")
+	var preview struct {
+		Restack []string `json:"would_restack"`
+		Held    []string `json:"skipped_stacks"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(sh.Output()), &preview))
+	require.Equal(t, []string{"other"}, preview.Restack)
+	require.Len(t, preview.Held, 1)
 	sh.Run("restack --all-stacks --json").OutputContains("missing worktree base server")
 	require.Equal(t, before, web.Git("rev-parse ui tests").Output())
 	require.Equal(t, sh.Git("rev-parse main").Output(), sh.Git("rev-parse other^").Output())
 	web.Run("restack --only --json").OutputContains("missing worktree base server")
-	sh.Git("branch server ui^")
+	sh.Git("branch -- server " + preview.Held[0])
 	web.Run("restack --json").OutputNotContains("missing worktree base")
+}
+
+func TestRestackWorktreeDependenciesInOnePass(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"--json", "--parallel --json"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t)
+			sh.SetWorktreeBasePath(t.TempDir())
+			sh.WriteFile("api", "base").Run("create zapi -m api").Run("wt create web --from zapi")
+			web := sh.InWorktree(sh.GetWorktreePath("web"))
+			web.WriteFile("ui", "frontend").Run("create ui -m ui")
+			sh.Run("wt create tests --from ui")
+			tests := sh.InWorktree(sh.GetWorktreePath("tests"))
+			tests.WriteFile("test", "tests").Run("create e2e -m tests")
+			sh.Checkout("main").WriteFile("trunk", "advance").Git("commit -m advance")
+			sh.Run("restack --all-stacks " + mode)
+			require.Equal(t, sh.revParse("main"), sh.revParse("zapi^"))
+			require.Equal(t, sh.revParse("zapi"), sh.revParse("ui^"))
+			require.Equal(t, sh.revParse("ui"), sh.revParse("e2e^"))
+			require.Empty(t, web.gitStatus())
+			require.Empty(t, tests.gitStatus())
+		})
+	}
+}
+
+func TestRepairAfterLegacyDetachUndo(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir())
+	sh.WriteFile("api", "base").Run("create api -m api")
+	sh.Run("wt create web --from api")
+	web := sh.InWorktree(sh.GetWorktreePath("web"))
+	anchor := strings.TrimSpace(web.Git("branch --show-current").Output())
+	require.NotEmpty(t, anchor)
+	web.WriteFile("ui", "frontend").Run("create ui -m ui")
+	tip := web.revParse("HEAD")
+
+	// Reproduce the state left by v0.32.0: the anchor and child are
+	// present but the checkout and its registration are gone.
+	sh.Git("worktree remove " + web.Dir()).Git("update-ref -d refs/stackit/worktrees/" + anchor)
+	sh.Checkout("ui").RunExpectError("modify -m updated").OutputContains("stackit worktree repair " + anchor)
+	sh.Checkout("main").Run("wt repair")
+	sh.RunExpectError("wt repair " + anchor).OutputContains("git worktree add")
+	sh.Git("worktree add " + web.Dir() + " " + anchor)
+	sh.Run("wt repair " + anchor).OutputContains("registered checkout")
+	sh.Run("wt detach " + anchor)
+	sh.ExpectBranchParent("ui", "api")
+	require.Equal(t, tip, sh.revParse("ui"))
 }

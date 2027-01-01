@@ -146,7 +146,7 @@ func Build(snapshot *engine.StackSnapshot, tips engine.RevisionMap, inv *github.
 		if !mine {
 			return
 		}
-		s.summarize(&r, snapshot.TrunkName())
+		s.summarize(&r, snapshot)
 		r.Stacks = append(r.Stacks, s)
 	}
 	for _, n := range nodes {
@@ -173,8 +173,8 @@ func Build(snapshot *engine.StackSnapshot, tips engine.RevisionMap, inv *github.
 	return r
 }
 
-func (s *Stack) summarize(r *Report, trunk string) {
-	canDrain := s.Entries[0].Base == trunk
+func (s *Stack) summarize(r *Report, snapshot *engine.StackSnapshot) {
+	canDrain := s.Entries[0].Base == snapshot.TrunkName()
 	var blocked, unknown, incomplete, pending bool
 	children := map[git.PRNumber]int{}
 	for _, e := range s.Entries {
@@ -200,7 +200,7 @@ func (s *Stack) summarize(r *Report, trunk string) {
 		unknown = unknown || e.State == Unknown
 		incomplete = incomplete || e.State == Unpublished || e.State == Draft
 		pending = pending || e.State == Review || e.State == Running
-		canDrain = canDrain && !e.Diverged && !e.Fork && e.Depth == i && (e.State == Ready || e.State == Waiting)
+		canDrain = canDrain && snapshot.WorktreeDependency(e.Branch) == "" && !e.Diverged && !e.Fork && e.Depth == i && (e.State == Ready || e.State == Waiting)
 		if canDrain {
 			s.Drainable++
 			if children[e.Number] > 1 {

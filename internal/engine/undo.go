@@ -563,29 +563,52 @@ func (e *engineImpl) RestoreSnapshot(ctx context.Context, snapshotID string) err
 		return fmt.Errorf("failed to load snapshot: %w", err)
 	}
 
+	return e.restoreSnapshot(ctx, snapshot, nil)
+}
+
+// PrepareAbort verifies the bound snapshot before unwinding Git. Replan
+// under the lock when applying, since Git and other worktrees can change.
+func (e *engineImpl) PrepareAbort(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves) (func(context.Context) error, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if _, err := e.planRestore(ctx, snapshot, moves); err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) error {
+		return e.restoreSnapshot(ctx, snapshot, moves)
+	}, nil
+}
 
+func (e *engineImpl) planRestore(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves) (*snapshotPlan, error) {
 	// A hard reset can overwrite untracked files that obstruct the restored
 	// tree. Inspect the snapshot's commit before changing any refs, while the
 	// index still correctly identifies the user's untracked work.
 	if target := snapshot.BranchSHAs[snapshot.CurrentBranch]; target != "" {
 		untracked, err := e.git.GetUntrackedFilesIn(ctx, e.worktreeRoot())
 		if err != nil {
-			return fmt.Errorf("failed to inspect untracked files before restoring snapshot: %w", err)
+			return nil, fmt.Errorf("failed to inspect untracked files before restoring snapshot: %w", err)
 		}
 		switch collides, known := e.git.TreeContainsAnyPath(ctx, target, untracked); {
 		case !known:
-			return errors.New("could not compare untracked files against the snapshot; repository state was not restored")
+			return nil, errors.New("could not compare untracked files against the snapshot; repository state was not restored")
 		case collides:
-			return errors.New("restoring the snapshot would overwrite untracked files; move them aside or stash them with 'git stash -u' first")
+			return nil, errors.New("restoring the snapshot would overwrite untracked files; move them aside or stash them with 'git stash -u' first")
 		}
 	}
 
-	updates, err := e.snapshotUpdates(ctx, snapshot)
+	return e.snapshotUpdates(ctx, snapshot, moves)
+}
+
+func (e *engineImpl) restoreSnapshot(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	plan, err := e.planRestore(ctx, snapshot, moves)
 	if err != nil {
 		return fmt.Errorf("cannot prepare snapshot restore: %w", err)
 	}
+	original := e.currentBranch
+	from, rename := plan.prefixRename(snapshot)
+	updates := plan.updates
 	// Leave a branch before deleting it. Prefer the original checkout when
 	// trunk is held by the main worktree.
 	for _, update := range updates {
@@ -602,10 +625,41 @@ func (e *engineImpl) RestoreSnapshot(ctx context.Context, snapshotID string) err
 		}
 	}
 
-	// Atomic restore of all refs
+	// If publication fails, undo the preparatory rename or checkout too.
+	switched := original != "" && original != e.currentBranch
+	restoreCheckout := func(failure error) error {
+		if switched {
+			if err := e.git.CheckoutBranch(context.WithoutCancel(ctx), original); err != nil {
+				return errors.Join(failure, fmt.Errorf("cannot return to %s: %w", original, err))
+			}
+		}
+		e.currentBranch = original
+		return failure
+	}
+	if rename {
+		if err := e.git.RenameBranch(ctx, from, snapshot.CurrentBranch); err != nil {
+			return restoreCheckout(fmt.Errorf("cannot reverse rename: %w", err))
+		}
+	}
+
 	reflogMessage := fmt.Sprintf("stackit undo: restored to before '%s'", snapshot.Command)
 	if err := e.git.UpdateRefs(ctx, updates, reflogMessage); err != nil {
-		return fmt.Errorf("failed to restore snapshot atomically: %w", err)
+		failure := fmt.Errorf("failed to restore snapshot atomically: %w", err)
+		if rename {
+			if err := e.git.RenameBranch(context.WithoutCancel(ctx), snapshot.CurrentBranch, from); err != nil {
+				return errors.Join(failure, fmt.Errorf("cannot roll back rename: %w", err))
+			}
+		}
+		return restoreCheckout(failure)
+	}
+
+	// Finish all checkouts after publication, even if one refresh fails.
+	// read-tree carries unrelated saves forward and refuses conflicting edits.
+	ctx = context.WithoutCancel(ctx)
+	var refreshErr error
+	for name, move := range plan.refresh {
+		reverse := git.BranchRefUpdate{Branch: name, ExpectedOld: move.After, NewRevision: move.Before}
+		refreshErr = errors.Join(refreshErr, git.RefreshRestackCheckout(ctx, e.git, move.Path, reverse))
 	}
 
 	// Rebuild engine state
@@ -627,11 +681,10 @@ func (e *engineImpl) RestoreSnapshot(ctx context.Context, snapshotID string) err
 				if err := e.git.HardReset(ctx, "HEAD"); err != nil {
 					return fmt.Errorf("failed to reset working directory: %w", err)
 				}
-			} else if err := e.git.CheckoutBranch(ctx, branch.Name()); err == nil {
-				e.currentBranch = snapshot.CurrentBranch
+			} else if err := e.git.CheckoutBranch(ctx, branch.Name()); err != nil {
+				return errors.Join(refreshErr, fmt.Errorf("refs restored but failed to check out %s: %w", branch.Name(), err))
 			}
-			// If checkout fails, continue anyway - the restore already applied the refs,
-			// so we're still in a valid state even if HEAD wasn't switched.
+			e.currentBranch = snapshot.CurrentBranch
 		} else {
 			// Branch was deleted, switch to trunk
 			// Access trunk directly while holding the lock (avoid deadlock from e.Trunk() trying to acquire RLock)
@@ -643,5 +696,5 @@ func (e *engineImpl) RestoreSnapshot(ctx context.Context, snapshotID string) err
 		}
 	}
 
-	return nil
+	return refreshErr
 }

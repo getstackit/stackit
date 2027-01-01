@@ -4,15 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/getstackit/stackit/internal/git"
 )
 
+type snapshotPlan struct {
+	updates []git.RefUpdate
+	refresh git.RestackMoves
+}
+
 // snapshotUpdates runs under e.mu. Compare actual refs, not the engine cache.
 // Omitting unchanged refs also keeps a sibling commit made after inspection
 // out of the transaction. Lease each changed ref against that same inspection.
-func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot) ([]git.RefUpdate, error) {
+func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves) (*snapshotPlan, error) {
 	heads, err := e.git.ListRefs(ctx, git.BranchRefPrefix)
 	if err != nil {
 		return nil, err
@@ -51,13 +57,28 @@ func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot) ([
 	for name, sha := range snapshot.MetadataSHAs {
 		compare(name, git.MetadataRefName(name), current[name], sha)
 	}
-	if err := e.checkSnapshotOwners(ctx, touched, current, snapshot.MetadataSHAs); err != nil {
+	// Only reverse a publication whose two endpoints match the snapshot
+	// and live refs. Never grant this exception to ordinary undo, to a
+	// deletion, or to the branch we need to check out here.
+	verified := make(git.RestackMoves)
+	for name, move := range moves {
+		if !touched[name] || name == snapshot.CurrentBranch || move.Before == "" || move.After == "" ||
+			move.Before != snapshot.BranchSHAs[name] || move.MetadataBefore != snapshot.MetadataSHAs[name] {
+			continue
+		}
+		if heads[git.BranchRefName(name)] != move.After || current[name] != move.MetadataAfter {
+			return nil, fmt.Errorf("cannot restore %s: its tip or metadata changed after restack. Preserve those changes before retrying", name)
+		}
+		verified[name] = move
+	}
+	plan := &snapshotPlan{updates: updates, refresh: make(git.RestackMoves)}
+	if err := e.checkSnapshotOwners(ctx, touched, verified, plan, current, snapshot.MetadataSHAs); err != nil {
 		return nil, err
 	}
-	return updates, nil
+	return plan, nil
 }
 
-func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string]bool, graphs ...MetadataSHAMap) error {
+func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string]bool, verified git.RestackMoves, plan *snapshotPlan, graphs ...MetadataSHAMap) error {
 	checkouts, err := e.git.ListWorktrees(ctx)
 	if err != nil {
 		return err
@@ -66,7 +87,11 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 	if err != nil {
 		return err
 	}
-	for _, wt := range checkouts {
+	// Git lists the main checkout first, sometimes under its administrative
+	// directory (submodules and --separate-git-dir). Only the main checkout
+	// uses the common directory as its own Git directory.
+	main := git.GetGitDir(e.repoRoot) == git.GetGitCommonDir(e.repoRoot)
+	for i, wt := range checkouts {
 		if wt.Branch == "" || !touched[wt.Branch] {
 			continue
 		}
@@ -74,8 +99,22 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 		if err != nil {
 			return err
 		}
-		if path != local {
-			return fmt.Errorf("cannot restore %s: checked out in another worktree at %s", wt.Branch, path)
+		isLocal := path == local
+		if i == 0 {
+			isLocal = main
+		}
+		if isLocal {
+			continue
+		}
+		move, ok := verified[wt.Branch]
+		if !ok || move.Path != wt.Path || wt.Prunable {
+			return fmt.Errorf("cannot restore %s: checked out in another worktree at %s. This snapshot would affect that checkout", wt.Branch, path)
+		}
+		if reason := e.git.WorktreeResetBlocker(ctx, path, move.Before); reason != "" {
+			return fmt.Errorf("cannot restore %s: worktree %s %s. Save your work there and retry 'stackit abort'", wt.Branch, path, reason)
+		}
+		if move.Before != move.After {
+			plan.refresh[wt.Branch] = move
 		}
 	}
 
@@ -86,8 +125,11 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 	// A sibling may have switched branches. Check descendants in both graphs
 	// so a delete or a restore cannot cross the ownership boundary either way.
 	for _, graph := range graphs {
-		seen := map[string]bool{}
+		// An allowed branch must not exempt a sibling with the same ancestor.
+		visited := map[bool]map[string]bool{true: {}, false: {}}
 		for name := range touched {
+			_, allowed := verified[name]
+			seen := visited[allowed]
 			for branch := name; branch != "" && !seen[branch]; {
 				seen[branch] = true
 				if owner, ok := owners[branch]; ok {
@@ -98,8 +140,8 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 					if err != nil {
 						return err
 					}
-					if path != local {
-						return fmt.Errorf("cannot restore %s: belongs to another worktree at %s", name, path)
+					if path != local && !allowed {
+						return fmt.Errorf("cannot restore %s: belongs to another worktree at %s. Choose a snapshot that preserves its stack", name, path)
 					}
 					break
 				}
@@ -116,7 +158,7 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 					return fmt.Errorf("cannot inspect ownership of %s: %w", branch, err)
 				}
 				if meta.GetBranchType() == git.BranchTypeWorktreeAnchor {
-					return fmt.Errorf("cannot restore %s: worktree anchor %s has no registration", name, branch)
+					return fmt.Errorf("cannot restore %s: worktree anchor %s has no registration. Choose a snapshot from after removal or detach", name, branch)
 				}
 				parent := meta.GetParentBranchName()
 				if parent == nil {
@@ -127,4 +169,34 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 		}
 	}
 	return nil
+}
+
+// prefixRename recognizes only the inverse of a recorded rename. Git's files
+// backend cannot create a ref and delete its directory prefix (or vice versa)
+// in one update-ref transaction. Let branch -m move HEAD and the reflog,
+// then lease the destination against the inspected source in the transaction.
+func (p *snapshotPlan) prefixRename(snapshot *Snapshot) (string, bool) {
+	if snapshot.Command != "rename" || len(snapshot.Args) == 0 || snapshot.CurrentBranch == "" {
+		return "", false
+	}
+	from, to := snapshot.Args[0], snapshot.CurrentBranch
+	if !strings.HasPrefix(from, to+"/") && !strings.HasPrefix(to, from+"/") {
+		return "", false
+	}
+	remove, create := -1, -1
+	for i, u := range p.updates {
+		switch {
+		case u.IsDelete && u.RefName == git.BranchRefName(from):
+			remove = i
+		case u.MustNotExist && u.RefName == git.BranchRefName(to):
+			create = i
+		}
+	}
+	if remove < 0 || create < 0 {
+		return "", false
+	}
+	p.updates[create].MustNotExist = false
+	p.updates[create].OldSHA = p.updates[remove].OldSHA
+	p.updates = slices.Delete(p.updates, remove, remove+1)
+	return from, true
 }

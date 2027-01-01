@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/getstackit/stackit/internal/git"
 )
@@ -75,4 +76,42 @@ func (s *StackSnapshot) CheckWorktreeBaseRemoval(branch string) error {
 		return fmt.Errorf("cannot remove %s: worktree anchors %v depend on it", branch, anchors)
 	}
 	return nil
+}
+
+// PrepareAnchorRestore saves the exact refs DeleteBranch removes. In particular,
+// --from may have advanced or disappeared, so recreating an anchor from the
+// source's current tip would lose its recorded divergence point.
+func (e *engineImpl) PrepareAnchorRestore(ctx context.Context, name string) (func(context.Context) error, error) {
+	head := git.BranchRefName(name)
+	refs := e.git.ReadRevisions(ctx, head, git.MetadataRefName(name), git.LocalMetadataRefName(name))
+	if _, err := refs.Get(head); err != nil {
+		return nil, err
+	}
+	var updates []git.RefUpdate
+	for ref, sha := range refs.Values() {
+		updates = append(updates, git.RefUpdate{RefName: ref, NewSHA: sha, MustNotExist: true})
+	}
+	return func(ctx context.Context) error {
+		if err := e.git.UpdateRefs(ctx, updates, "stackit: restore worktree anchor"); err != nil {
+			return fmt.Errorf("failed to restore worktree anchor %s: %w", name, err)
+		}
+		return e.rebuild(ctx)
+	}, nil
+}
+
+// WorktreeDependency returns the source branch a stack must wait for
+// before its bottom PR can target trunk.
+func (s *StackSnapshot) WorktreeDependency(name string) string {
+	root, ok := s.Branch(s.StackRoot(name))
+	if !ok || !root.IsWorktreeAnchor() || root.WorktreeBase == s.trunk {
+		return ""
+	}
+	return root.WorktreeBase
+}
+
+// MissingWorktreeBaseReason offers the last consumed tip as a fallback.
+// The missing source may have had newer commits, so prefer its actual tip.
+func MissingWorktreeBaseReason(base, anchor string) string {
+	quote := func(name string) string { return "'" + strings.ReplaceAll(name, "'", "'\\''") + "'" }
+	return fmt.Sprintf("missing worktree base %s for %s. Restore its latest tip or recreate the last consumed version with git branch -- %s %s", base, anchor, quote(base), quote(anchor))
 }

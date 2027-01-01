@@ -2,12 +2,15 @@ package abort
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 
 	"github.com/getstackit/stackit/internal/actions"
 	"github.com/getstackit/stackit/internal/actions/handler"
 	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
 )
 
@@ -21,6 +24,7 @@ type Engine interface {
 	actions.RecoveryEngine
 	actions.TopologyEngine
 	engine.BranchLookup
+	PrepareAbort(ctx context.Context, snapshot *engine.Snapshot, moves git.RestackMoves) (func(context.Context) error, error)
 	LoadSnapshot(snapshotID string) (*engine.Snapshot, error)
 }
 
@@ -77,6 +81,27 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 		}
 	}
 
+	// A refusal must leave both Git's conflict and the continuation intact.
+	var snapshot *engine.Snapshot
+	var restore func(context.Context) error
+	if hasContinuation && continuation.SnapshotID != "" {
+		// An expired snapshot is reported after unwinding Git, as before.
+		saved, err := eng.LoadSnapshot(continuation.SnapshotID)
+		switch {
+		case err != nil && !errors.Is(err, os.ErrNotExist):
+			return fmt.Errorf("cannot read the rollback point before abort: %w", err)
+		case err == nil:
+			snapshot = saved
+			restore, err = eng.PrepareAbort(ctx, snapshot, continuation.RestackMoves)
+			if err != nil {
+				if rebaseInProgress {
+					return fmt.Errorf("rebase left in progress: %w. Resolve the conflict and run 'stackit continue' to keep the restack", err)
+				}
+				return fmt.Errorf("cannot abort safely: %w", err)
+			}
+		}
+	}
+
 	// Mark the rollback as begun before unwinding Git's operation, so a retry
 	// after a failed restore is still recognized as this abort.
 	if hasContinuation && !continuation.RollbackPending {
@@ -100,10 +125,12 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 		}
 	}
 
+	ctx = context.WithoutCancel(ctx)
+
 	// Keep the rollback binding until restoration succeeds. In particular,
 	// an untracked-file collision can be resolved and the abort retried even
 	// though Git's rebase has already been unwound.
-	if err := restoreBoundSnapshot(ctx, deps, continuation); err != nil {
+	if err := restoreBoundSnapshot(ctx, deps, continuation, snapshot, restore); err != nil {
 		return err
 	}
 
@@ -149,7 +176,7 @@ func ContinuationOwnsAbort(ctx context.Context, eng Engine, continuation *config
 // reorder would roll the repository back past a `create` and delete the branch
 // that create had made. Restoring nothing is the only safe answer when the
 // halted command left no rollback point.
-func restoreBoundSnapshot(ctx context.Context, deps Deps, continuation *config.ContinuationState) error {
+func restoreBoundSnapshot(ctx context.Context, deps Deps, continuation *config.ContinuationState, snapshot *engine.Snapshot, restore func(context.Context) error) error {
 	eng := deps.Engine
 	out := deps.Out
 
@@ -159,18 +186,17 @@ func restoreBoundSnapshot(ctx context.Context, deps Deps, continuation *config.C
 		return nil
 	}
 
-	snapshot, err := eng.LoadSnapshot(continuation.SnapshotID)
-	if err != nil {
+	if snapshot == nil {
 		// The snapshot aged out of the undo stack (undo.depth) or was removed
 		// by hand. Guessing at a different one is what this function exists to
 		// prevent.
 		out.Warn("The rollback point recorded for this operation is no longer available.")
 		out.Info("Operation aborted; branches are as it left them. Use %s to roll back to an earlier state.", output.Cyan("stackit undo"))
-		return nil //nolint:nilerr // a missing snapshot is reported, not an abort failure
+		return nil
 	}
 
 	out.Info("Restoring to state before %s started...", output.Cyan("stackit "+snapshot.Command))
-	if err := eng.RestoreSnapshot(ctx, continuation.SnapshotID); err != nil {
+	if err := restore(ctx); err != nil {
 		return fmt.Errorf("failed to restore snapshot: %w", err)
 	}
 	restoreUncommittedWork(ctx, eng, out, continuation.SnapshotID, snapshot.Command)

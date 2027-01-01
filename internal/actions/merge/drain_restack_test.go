@@ -56,8 +56,9 @@ func TestDrainReusesNativeRestack(t *testing.T) {
 			client, owner, repo := testhelpers.NewMockGitHubClient(t, mock)
 			s.Context.GitHubClient = testhelpers.NewMockGitHubClientInterface(client, owner, repo, mock)
 			s.Checkout("c")
-			plan, _, err := CreateMergePlan(ctx, s.Engine, s.Context.Output, s.Context.GitHub(), CreatePlanOptions{Strategy: StrategyBottomUp})
+			plan, validation, err := CreateMergePlan(ctx, s.Engine, s.Context.Output, s.Context.GitHub(), CreatePlanOptions{Strategy: StrategyBottomUp})
 			require.NoError(t, err)
+			require.True(t, validation.Valid, validation.Errors)
 			require.Len(t, plan.BranchesToMerge, 3)
 			if !tt.unlocked {
 				_, err = s.Engine.SetLocked(ctx, branches, engine.LockReasonDraining)

@@ -3,6 +3,7 @@ package restack
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/engine"
@@ -44,6 +45,7 @@ func (f ContinuationFile) Save(state *config.ContinuationState) error {
 // Executor applies Plans.
 type Executor struct {
 	Engine ApplyEngine
+	Moves  git.RestackMoves // shared by sequential groups in one command
 	Log    Logger
 	// Report receives each branch's outcome. Use TextReporter for plain output.
 	Report ProgressFunc
@@ -81,16 +83,18 @@ func (e Executor) Execute(ctx context.Context, plan *Plan, mode ConflictMode, re
 		apply, blocked = holdBackConflictedStacks(ctx, e.Engine, apply, plan.Conflicts, blocked)
 	}
 
+	if e.Moves == nil {
+		e.Moves = make(git.RestackMoves)
+	}
 	if mode == ConflictEnterWorkflow && len(plan.Conflicts) > 0 {
-		var moves git.RestackMoves
 		if len(apply) > 0 {
 			batch, err := e.Engine.ApplyRestack(ctx, apply, plan.prepared, e.restackOpts(ctx))
 			if err != nil {
 				return fmt.Errorf("failed to restack branches before conflict: %w", err)
 			}
-			moves = batch.Moves
+			maps.Copy(e.Moves, batch.Moves)
 		}
-		return e.enterConflictWorkflow(ctx, plan.Conflicts[0], plan.Branches, resume, moves)
+		return e.enterConflictWorkflow(ctx, plan.Conflicts[0], plan.Branches, resume)
 	}
 
 	if len(apply) > 0 {
@@ -164,6 +168,7 @@ func (e Executor) apply(ctx context.Context, plan *Plan, apply engine.Branches, 
 		}
 	}
 
+	maps.Copy(e.Moves, batch.Moves)
 	e.logResults(batch.Results)
 	return nil
 }
@@ -223,7 +228,7 @@ func (e Executor) logResults(results map[string]engine.RestackBranchResult) {
 // command's rollback and return destination when continue reaches another
 // conflicted branch. Its empty snapshot ID is also authoritative: a command
 // without a rollback point must never inherit one.
-func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict string, allBranches engine.Branches, resume *config.ContinuationState, moves git.RestackMoves) error {
+func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict string, allBranches engine.Branches, resume *config.ContinuationState) error {
 	// Detach HEAD before the real rebase. Validation already told us this rebase
 	// will conflict, so the worktree is about to be left in a long-lived rebase
 	// state. If the worktree is still "on a branch" (typically trunk, since
@@ -311,14 +316,11 @@ func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict strin
 		// the command took none, which abort reads as "no rollback point"
 		// rather than reaching for an unrelated command's snapshot.
 		SnapshotID:   e.Engine.LastSnapshotID(),
-		RestackMoves: moves,
+		RestackMoves: e.Moves,
 	}
 	if resume != nil {
 		continuation.SnapshotID = resume.SnapshotID
 		continuation.ReturnToBranch = resume.ReturnToBranch
-		if continuation.RestackMoves == nil {
-			continuation.RestackMoves = make(git.RestackMoves)
-		}
 		for name, prior := range resume.RestackMoves {
 			if _, repeated := continuation.RestackMoves[name]; !repeated {
 				continuation.RestackMoves[name] = prior

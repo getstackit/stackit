@@ -64,3 +64,20 @@ func TestAbortRestackedWorktree(t *testing.T) {
 		})
 	}
 }
+
+func TestAbortEarlierWorktreeGroup(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.WriteFile("a", "first").Run("create a -m first").Checkout("main")
+	sh.WriteFile("shared", "second").Run("create z -m second").Checkout("main")
+	path := t.TempDir()
+	sh.Git("worktree add " + path + " a")
+	wt := sh.InWorktree(path)
+	before := sh.revParse("a")
+	sh.WriteFile("shared", "conflict").Git("commit -m trunk")
+	sh.RunExpectError("restack --all-stacks").OutputContains("conflict")
+	require.NotEqual(t, before, sh.revParse("a"))
+	sh.Run("abort --force").OnBranch("main")
+	require.Equal(t, before, sh.revParse("a"))
+	require.Empty(t, wt.gitStatus())
+}

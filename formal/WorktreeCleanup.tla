@@ -1,12 +1,13 @@
 ------------------------- MODULE WorktreeCleanup -------------------------
 CONSTANT Fault
-\* An automatic cleanup of an empty managed checkout or a linked checkout
-\* holding a landed parent. A session is visible from registration onwards.
+\* Automatic cleanup of a managed checkout or a linked landed parent,
+\* and explicit removal during post-create setup.
 VARIABLES kind, session, files, pc, exists, parent, retried, current
 vars == <<kind, session, files, pc, exists, parent, retried, current>>
 Init ==
-    /\ kind \in {"managed", "linked"}
-    /\ session = "none" /\ files = "clean" /\ pc = "idle"
+    /\ kind \in {"managed", "linked", "hook"}
+    /\ session = "none" /\ files = "clean"
+    /\ pc = IF kind = "hook" THEN "unpublished" ELSE "idle"
     /\ exists = TRUE /\ parent = "old" /\ retried = FALSE
     /\ current \in BOOLEAN
 
@@ -22,12 +23,37 @@ Stop == kind = "managed" /\ ChangeSession("orphan", "interrupted")
 Finish == kind = "managed" /\ ChangeSession("running", "exited")
 Corrupt == kind = "managed" /\ ChangeSession("exited", "unknown")
 
+\* Registration publishes the checkout with its setup record in place.
+\* The temporary record identifies the launcher throughout the hook.
+RegisterHook ==
+    /\ pc = "unpublished"
+    /\ session' = "hookSetup" /\ pc' = "idle"
+    /\ UNCHANGED <<kind, files, exists, parent, retried, current>>
+RunHook == kind = "hook" /\ ChangeSession("hookSetup", "hookRunning")
+FinishHook == kind = "hook" /\ ChangeSession("hookRunning", "none")
+CancelHook == kind = "hook" /\ ChangeSession("hookRunning", "hookCancelling")
+ReturnFromHook ==
+    /\ pc = "idle" /\ session = "hookCancelling"
+    /\ session' = IF Fault = "retainCancelledHook" THEN session ELSE "none"
+    /\ pc' = "cancelled"
+    /\ UNCHANGED <<kind, files, exists, parent, retried, current>>
+CrashHook == kind = "hook" /\ ChangeSession("hookRunning", "hookOrphan")
+StopHook == kind = "hook" /\ ChangeSession("hookOrphan", "hookInterrupted")
+HookLive == session \in {"hookSetup", "hookRunning", "hookCancelling"}
+
+Idle == pc \in {"idle", "cancelled"}
+ForceRemoveHook ==
+    /\ kind = "hook" /\ Idle /\ ~current
+    /\ ~HookLive \/ (session = "hookRunning" /\ Fault = "forceLiveHook")
+    /\ exists' = FALSE /\ pc' = "explicitlyRemoved"
+    /\ UNCHANGED <<kind, session, files, parent, retried, current>>
+
 Edit(value) ==
     /\ files # value /\ files' = value
     /\ UNCHANGED <<kind, session, pc, exists, parent, retried, current>>
-Ignored == pc = "idle" /\ Edit("ignored")
-Dirty == pc = "idle" /\ Edit("dirty")
-Clear == pc = "idle" /\ Edit("clean")
+Ignored == Idle /\ Edit("ignored")
+Dirty == Idle /\ Edit("dirty")
+Clear == Idle /\ Edit("clean")
 
 Eligible ==
     /\ ~current \/ (kind = "linked" /\ Fault = "removeCurrent")
@@ -36,10 +62,13 @@ Eligible ==
        \/ (session = "orphan" /\ Fault = "launcher")
        \/ (session = "interrupted" /\ Fault = "forgetCrash")
        \/ (session = "unknown" /\ Fault = "parse")
+       \/ (session = "hookRunning" /\ Fault = "skipLiveHook")
+       \/ (session = "hookOrphan" /\ Fault = "forgetHookCrash")
+       \/ (session = "hookInterrupted" /\ Fault = "forgetStoppedHook")
     /\ files = "clean" \/ (files = "ignored" /\ Fault = "skipIgnored")
        \/ (files = "dirty" /\ Fault = "force")
 Inspect ==
-    /\ pc = "idle" /\ Eligible /\ pc' = "checked"
+    /\ Idle /\ Eligible /\ pc' = "checked"
     /\ UNCHANGED <<kind, session, files, exists, parent, retried, current>>
 Prepare ==
     /\ pc = "checked" /\ kind = "linked" /\ pc' = "prepared"
@@ -60,11 +89,16 @@ Restore ==
     /\ UNCHANGED <<kind, session, files, parent, current>>
 
 Next == Begin \/ FailedStart \/ Start \/ Crash \/ Stop \/ Finish \/ Corrupt
+        \/ RegisterHook \/ RunHook \/ FinishHook \/ CancelHook \/ ReturnFromHook
+        \/ CrashHook \/ StopHook \/ ForceRemoveHook
         \/ Ignored \/ Dirty \/ Clear \/ Inspect \/ Prepare \/ Remove
-        \/ Apply \/ Reject \/ Restore \/ (pc = "done" /\ UNCHANGED vars)
-KeepSession == ~exists => session \in {"none", "exited", "failed"}
+        \/ Apply \/ Reject \/ Restore \/ (pc \in {"done", "explicitlyRemoved"} /\ UNCHANGED vars)
+KeepSession == ~exists /\ kind # "hook" => session \in {"none", "exited", "failed"}
+KeepHook == HookLive => exists
+KeepInterruptedHook == session \in {"hookOrphan", "hookInterrupted"} /\ ~exists => pc = "explicitlyRemoved"
+CancelledHookReleased == pc = "cancelled" => session = "none"
 KeepCurrent == current => exists
-KeepFiles == ~exists => files = "clean"
-Restored == pc = "idle" => (exists /\ parent = "old")
+KeepFiles == ~exists /\ pc # "explicitlyRemoved" => files = "clean"
+Restored == Idle => (exists /\ parent = "old")
 NoSuccessYet == ~(retried /\ pc = "done" /\ parent = "new" /\ ~exists)
 ==========================================================================

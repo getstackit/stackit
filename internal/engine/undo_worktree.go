@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/getstackit/stackit/internal/git"
@@ -181,4 +182,34 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 		}
 	}
 	return nil
+}
+
+// prefixRename recognizes only the inverse of a recorded rename. Git's files
+// backend cannot create a ref and delete its directory prefix (or vice versa)
+// in one update-ref transaction. Let branch -m move HEAD and the reflog,
+// then lease the destination against the inspected source in the transaction.
+func (p *snapshotPlan) prefixRename(snapshot *Snapshot) (string, bool) {
+	if snapshot.Command != "rename" || len(snapshot.Args) == 0 || snapshot.CurrentBranch == "" {
+		return "", false
+	}
+	from, to := snapshot.Args[0], snapshot.CurrentBranch
+	if !strings.HasPrefix(from, to+"/") && !strings.HasPrefix(to, from+"/") {
+		return "", false
+	}
+	remove, create := -1, -1
+	for i, u := range p.updates {
+		switch {
+		case u.IsDelete && u.RefName == git.BranchRefName(from):
+			remove = i
+		case u.MustNotExist && u.RefName == git.BranchRefName(to):
+			create = i
+		}
+	}
+	if remove < 0 || create < 0 {
+		return "", false
+	}
+	p.updates[create].MustNotExist = false
+	p.updates[create].OldSHA = p.updates[remove].OldSHA
+	p.updates = slices.Delete(p.updates, remove, remove+1)
+	return from, true
 }

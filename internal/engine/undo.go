@@ -606,6 +606,8 @@ func (e *engineImpl) restoreSnapshot(ctx context.Context, snapshot *Snapshot, mo
 	if err != nil {
 		return fmt.Errorf("cannot prepare snapshot restore: %w", err)
 	}
+	original := e.currentBranch
+	from, rename := plan.prefixRename(snapshot)
 	updates := plan.updates
 	// Leave a branch before deleting it. Prefer the original checkout when
 	// trunk is held by the main worktree.
@@ -623,10 +625,32 @@ func (e *engineImpl) restoreSnapshot(ctx context.Context, snapshot *Snapshot, mo
 		}
 	}
 
-	// Atomic restore of all refs
+	// If publication fails, undo the preparatory rename or checkout too.
+	switched := original != "" && original != e.currentBranch
+	restoreCheckout := func(failure error) error {
+		if switched {
+			if err := e.git.CheckoutBranch(context.WithoutCancel(ctx), original); err != nil {
+				return errors.Join(failure, fmt.Errorf("cannot return to %s: %w", original, err))
+			}
+		}
+		e.currentBranch = original
+		return failure
+	}
+	if rename {
+		if err := e.git.RenameBranch(ctx, from, snapshot.CurrentBranch); err != nil {
+			return restoreCheckout(fmt.Errorf("cannot reverse rename: %w", err))
+		}
+	}
+
 	reflogMessage := fmt.Sprintf("stackit undo: restored to before '%s'", snapshot.Command)
 	if err := e.git.UpdateRefs(ctx, updates, reflogMessage); err != nil {
-		return fmt.Errorf("failed to restore snapshot atomically: %w", err)
+		failure := fmt.Errorf("failed to restore snapshot atomically: %w", err)
+		if rename {
+			if err := e.git.RenameBranch(context.WithoutCancel(ctx), snapshot.CurrentBranch, from); err != nil {
+				return errors.Join(failure, fmt.Errorf("cannot roll back rename: %w", err))
+			}
+		}
+		return restoreCheckout(failure)
 	}
 
 	// Finish all checkouts after publication, even if one refresh fails.

@@ -71,12 +71,16 @@ func (r *runner) UpdateRefs(ctx context.Context, updates []RefUpdate, reflogMess
 		return nil
 	}
 
+	skip, guard := splitVerifications(updates)
 	var stdin strings.Builder
 	for _, update := range updates {
 		switch {
 		case update.VerifyOnly:
 			if strings.ContainsAny(update.RefName, " \t\r\n") {
 				return fmt.Errorf("invalid ref to verify: %q", update.RefName)
+			}
+			if skip[update.RefName] {
+				continue
 			}
 			fmt.Fprintf(&stdin, "verify %s", update.RefName)
 			if update.OldSHA != "" {
@@ -100,7 +104,10 @@ func (r *runner) UpdateRefs(ctx context.Context, updates []RefUpdate, reflogMess
 	if reflogMessage != "" {
 		args = append(args, "-m", reflogMessage)
 	}
-	_, err := r.runStdin(ctx, stdin.String(), args...)
+	err := r.withAbsentRefs(ctx, guard, func() error {
+		_, err := r.runStdin(ctx, stdin.String(), args...)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("atomic ref update failed: %w", err)
 	}

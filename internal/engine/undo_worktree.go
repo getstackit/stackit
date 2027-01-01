@@ -9,10 +9,15 @@ import (
 	"github.com/getstackit/stackit/internal/git"
 )
 
+type snapshotPlan struct {
+	updates []git.RefUpdate
+	refresh git.RestackMoves
+}
+
 // snapshotUpdates runs under e.mu. Compare actual refs, not the engine cache.
 // Omitting unchanged refs also keeps a sibling commit made after inspection
 // out of the transaction. Lease each changed ref against that same inspection.
-func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot) ([]git.RefUpdate, error) {
+func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves) (*snapshotPlan, error) {
 	heads, err := e.git.ListRefs(ctx, git.BranchRefPrefix)
 	if err != nil {
 		return nil, err
@@ -51,8 +56,23 @@ func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot) ([
 	for name, sha := range snapshot.MetadataSHAs {
 		compare(name, git.MetadataRefName(name), current[name], sha)
 	}
+	// Only reverse a publication whose two endpoints match the snapshot
+	// and live refs. Never grant this exception to ordinary undo, to a
+	// deletion, or to the branch we need to check out here.
+	verified := make(git.RestackMoves)
+	for name, move := range moves {
+		if !touched[name] || name == snapshot.CurrentBranch || move.Before == "" || move.After == "" ||
+			move.Before != snapshot.BranchSHAs[name] || move.MetadataBefore != snapshot.MetadataSHAs[name] {
+			continue
+		}
+		if heads[git.BranchRefName(name)] != move.After || current[name] != move.MetadataAfter {
+			return nil, fmt.Errorf("cannot restore %s: its tip or metadata changed after restack. Preserve those changes before retrying", name)
+		}
+		verified[name] = move
+	}
 	leases := make(map[string]string)
-	if err := e.checkSnapshotOwners(ctx, touched, leases, current, snapshot.MetadataSHAs); err != nil {
+	refresh := make(git.RestackMoves)
+	if err := e.checkSnapshotOwners(ctx, touched, leases, verified, refresh, current, snapshot.MetadataSHAs); err != nil {
 		return nil, err
 	}
 	// Changed metadata already has a lease. Git rejects two operations
@@ -63,10 +83,10 @@ func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot) ([
 	for ref, sha := range leases {
 		updates = append(updates, git.RefUpdate{RefName: ref, OldSHA: sha, VerifyOnly: true})
 	}
-	return updates, nil
+	return &snapshotPlan{updates: updates, refresh: refresh}, nil
 }
 
-func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string]bool, leases map[string]string, current, saved MetadataSHAMap) error {
+func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string]bool, leases map[string]string, verified, refresh git.RestackMoves, current, saved MetadataSHAMap) error {
 	checkouts, err := e.git.ListWorktrees(ctx)
 	if err != nil {
 		return err
@@ -91,8 +111,18 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 		if i == 0 {
 			isLocal = main
 		}
-		if !isLocal {
-			return fmt.Errorf("cannot restore %s: checked out in another worktree at %s", wt.Branch, path)
+		if isLocal {
+			continue
+		}
+		move, ok := verified[wt.Branch]
+		if !ok || move.Path != wt.Path || wt.Prunable {
+			return fmt.Errorf("cannot restore %s: checked out in another worktree at %s. This snapshot would affect that checkout", wt.Branch, path)
+		}
+		if reason := e.git.WorktreeResetBlocker(ctx, path, move.Before); reason != "" {
+			return fmt.Errorf("cannot restore %s: worktree %s %s. Save your work there and retry 'stackit abort'", wt.Branch, path, reason)
+		}
+		if move.Before != move.After {
+			refresh[wt.Branch] = move
 		}
 	}
 
@@ -103,8 +133,11 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 	// A sibling may have switched branches. Check descendants in both graphs
 	// so a delete or a restore cannot cross the ownership boundary either way.
 	for _, graph := range []MetadataSHAMap{current, saved} {
-		seen := map[string]bool{}
+		// An allowed branch must not exempt a sibling with the same ancestor.
+		visited := map[bool]map[string]bool{true: {}, false: {}}
 		for name := range touched {
+			_, allowed := verified[name]
+			seen := visited[allowed]
 			for branch := name; branch != "" && !seen[branch]; {
 				seen[branch] = true
 				// Both walks depend on the current registration, including
@@ -119,8 +152,8 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 					if err != nil {
 						return err
 					}
-					if path != local {
-						return fmt.Errorf("cannot restore %s: belongs to another worktree at %s", name, path)
+					if path != local && !allowed {
+						return fmt.Errorf("cannot restore %s: belongs to another worktree at %s. Choose a snapshot that preserves its stack", name, path)
 					}
 					break
 				}
@@ -137,7 +170,7 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 					return fmt.Errorf("cannot inspect ownership of %s: %w", branch, err)
 				}
 				if meta.GetBranchType() == git.BranchTypeWorktreeAnchor {
-					return fmt.Errorf("cannot restore %s: worktree anchor %s has no registration", name, branch)
+					return fmt.Errorf("cannot restore %s: worktree anchor %s has no registration. Choose a snapshot from after removal or detach", name, branch)
 				}
 				parent := meta.GetParentBranchName()
 				if parent == nil {

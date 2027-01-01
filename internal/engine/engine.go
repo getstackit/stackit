@@ -218,6 +218,7 @@ type Options struct {
 type UndoManager interface {
 	TakeSnapshot(ctx context.Context, opts SnapshotOptions) error
 	Snapshots() ([]SnapshotInfo, error)
+	PrepareAbort(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves) (func(context.Context) error, error)
 	LoadSnapshot(snapshotID string) (*Snapshot, error)
 	RestoreSnapshot(ctx context.Context, snapshotID string) error
 	RestoreWorktree(ctx context.Context, snapshotID string) (bool, error)

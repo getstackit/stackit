@@ -41,6 +41,8 @@ type Deps struct {
 	Config config.Configurer
 	// Prompts asks the user to approve unseen post-worktree-create hooks.
 	Prompts handler.Prompter
+	// A CLI command that runs post-create hooks owns their setup reservation.
+	postCreateSetup *postCreateSetup
 }
 
 type worktreeSnapshot struct {
@@ -650,6 +652,9 @@ func createAnchoredWorktree(ctx context.Context, deps Deps, eng engine.Engine, r
 			cleanup()
 			return nil, fmt.Errorf("record worktree session: %w", err)
 		}
+	} else if err := deps.reservePostCreateSetup(worktreePath); err != nil {
+		cleanup()
+		return nil, err
 	}
 
 	if err := eng.RegisterWorktree(ctx, engine.WorktreeRegistration{
@@ -657,6 +662,7 @@ func createAnchoredWorktree(ctx context.Context, deps Deps, eng engine.Engine, r
 		Path:         worktreePath,
 		Name:         engine.WorktreeName(opts.Name),
 	}); err != nil {
+		deps.releasePostCreateSetup()
 		cleanup()
 		return nil, fmt.Errorf("failed to register worktree: %w", err)
 	}

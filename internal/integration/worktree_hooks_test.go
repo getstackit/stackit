@@ -386,6 +386,34 @@ func TestWorktreeCreateHooksReleaseOwnership(t *testing.T) {
 	}
 }
 
+func TestWorktreeCreateHooksProtectCheckoutFromCleanup(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t, WithRemote())
+	base := t.TempDir()
+	sh.SetWorktreeBasePath(base)
+	pause := newPausedHook(t)
+	command := pause.command()
+	writeProjectConfig(t, sh.Dir(), fmt.Sprintf("hooks:\n  post-worktree-create:\n    - %q\n", command))
+	sh.Git("add .stackit.yaml").Git("commit -m 'add worktree hook'")
+	addApprovedHook(t, sh.Dir(), command)
+
+	outer := startStackit(t, sh.Dir(), "wt", "create", "with-hook")
+	defer pause.finish(t)
+	pause.wait(t)
+	path := filepath.Join(base, "with-hook")
+
+	sh.RunExpectError("wt remove with-hook --force").OutputContains("post-worktree-create")
+	sh.Run("wt prune --dry-run").OutputContains("Skipped with-hook: active worktree session")
+	sh.Run("wt prune").OutputContains("Skipped with-hook: active worktree session")
+	sh.Run("sync").OutputContains("active worktree session").OutputContains("post-worktree-create")
+	require.DirExists(t, path)
+
+	pause.finish(t)
+	outer.succeeds(t)
+	sh.Run("wt prune").OutputContains("Pruned with-hook")
+	require.NoDirExists(t, path)
+}
+
 func TestWorktreeWaitsForSlowGitHook(t *testing.T) {
 	t.Parallel()
 	sh := NewTestShellInProcess(t)

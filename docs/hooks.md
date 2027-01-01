@@ -60,6 +60,11 @@ practical cost on uninstrumented commands is one slice-length check.
 Stackit runs its lifecycle hooks outside the ownership reservation,
 including post-create hooks for `stackit worktree create` and `stackit create -w`.
 Those hooks can call Stackit while other checkouts continue working.
+While setup runs, a temporary session protects the new checkout from
+`worktree remove` (even with `--force`), `worktree prune`, and automatic
+`sync` cleanup. If the launcher exits unexpectedly, inspect the interrupted
+checkout before removing it manually.
+
 After pre-hooks finish, Stackit reacquires the reservation and reloads
 the repository state before applying the change.
 

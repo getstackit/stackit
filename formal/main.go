@@ -20,6 +20,7 @@ import (
 var models embed.FS
 
 const (
+	allowed      = "Allowed"
 	witness      = "NoSuccessYet"
 	noFault      = "none"
 	restackModel = "Restack"
@@ -127,8 +128,8 @@ func (c checker) restack() error {
 	lost.Draft = new(false)
 	for _, test := range []check{
 		{model: replayModel, fault: "match", traces: traces},
-		{model: replayModel, fault: "unexpected child", violation: "Allowed", traces: []replay.Trace{child}},
-		{model: replayModel, fault: "lost edit", violation: "Allowed", traces: []replay.Trace{lost}},
+		{model: replayModel, fault: "unexpected child", violation: allowed, traces: []replay.Trace{child}},
+		{model: replayModel, fault: "lost edit", violation: allowed, traces: []replay.Trace{lost}},
 	} {
 		if _, err := c.run(test); err != nil {
 			return err

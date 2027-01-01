@@ -208,3 +208,13 @@ just before publication and compare the actual refs. The model treats
 inspection as one step and assumes stable checkout locations and registrations.
 It excludes file restoration, Git operations in progress and changes to
 unheld branches outside managed stacks.
+
+## Replay of worktree events
+
+The Go runner reads ordered `worktree-event` observations from each required
+Git fixture. [WorktreeTrace](../formal/WorktreeTrace.tla) supplies a cursor
+per execution. [OwnershipReplay](../formal/OwnershipReplay.tla) advances
+the same registration actions as Ownership while matching observed writes,
+rejections and releases. A missing observation, impossible transition,
+truncated execution or extra operation after completion fails verification.
+The runner also tests rejection of deliberately corrupted traces.

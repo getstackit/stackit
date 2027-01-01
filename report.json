@@ -1,1 +1,1 @@
-[{"n":4485,"time":"2027-01-01T16:42:57.37Z","kind":"work-pushed","branch":"ci/release-only-images","commit":"c586880891a3869e40e3b1b492185db1c1367aea","title":"ci: publish server images only on releases","by":"jonnii"}]
+[{"n":4486,"time":"2027-01-01T16:43:01.267Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T16:43:01.265434329Z"}]}}]

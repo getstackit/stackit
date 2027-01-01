@@ -751,7 +751,7 @@ func (wt linkedCheckout) remove(ctx context.Context, deps CleanBranchesDeps) err
 	if path != wt.path {
 		return fmt.Errorf("checkout of %s changed during cleanup", wt.branch)
 	}
-	if err := worktreeutil.RemoveInactive(ctx, deps.Engine, path); err != nil {
+	if err := worktreeutil.RemoveAutomaticCheckout(ctx, deps.Engine, path, wt.branch, ""); err != nil {
 		return fmt.Errorf("remove worktree at %s for branch %s: %w", path, wt.branch, err)
 	}
 	deps.Out.Info("Removed worktree at %s for branch %s", path, wt.branch)

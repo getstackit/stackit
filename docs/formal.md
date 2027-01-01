@@ -248,3 +248,12 @@ checkout removal, unparenting or anchor deletion. A new engine retries
 attach or detach, then runs repair twice. They verify the original commit
 and any new draft. The model assumes a single child, atomic Git operations
 and explicit retry. It excludes host power loss and partially written files.
+
+## Session handoff during cleanup
+
+`mise run formal Handoff` checks [cleanup after preflight](../formal/Handoff.tla)
+and [replays](../formal/HandoffReplay.tla) the observations from [Git](../internal/integration/worktree_handoff_race_test.go).
+A stale renew or release using the same PID cannot affect a new session.
+Sync rechecks the checked-out branch, ignored files and claim under the
+checkout lock. The lock coordinates Stackit claims. Raw Git and editors
+can still write during or after the final scan.

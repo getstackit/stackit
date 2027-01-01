@@ -148,6 +148,7 @@ func main() {
 		os.Exit(75) // Trib retries unavailable tools.
 	}
 	checks := map[string]func() error{
+		"Handoff":             c.handoff,
 		"WorktreeCrash":       c.worktreeCrash,
 		"PathRepair":          c.pathRepair,
 		"WorktreeConcurrency": c.worktreeConcurrency,

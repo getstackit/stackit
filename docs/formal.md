@@ -289,6 +289,16 @@ the restored edits before a second abort. `KeepRetryCommit` rejects retries
 that would rewind a new branch tip or abandon a detached commit. Stashing
 instead still allows rollback of the changes made by the original command.
 
+`mise run formal AbortConflict` checks [the first abort attempt](../formal/AbortConflict.tla).
+Stackit records the branch tips eligible for rollback and the detached tip
+where Git stopped. A commit on a branch or on detached HEAD can block abort
+during the conflict or after a manual Git unwind. The detached tip guard
+also applies during a conflict with snapshots disabled. The checkpoint
+advances when Stackit publishes its own changes during continue. The
+[Git fixtures](../internal/integration/abort_conflict_commit_test.go) also
+check that abort can proceed after Git replayed earlier commits before
+stopping. The model assumes Git operations run between Stackit invocations.
+
 `mise run formal AbortRetry` checks [changes between abort attempts](../formal/AbortRetry.tla).
 Git can finish unwinding a rebase before Stackit records HEAD. The
 [Git fixtures](../internal/integration/abort_checkpoint_test.go) interrupt

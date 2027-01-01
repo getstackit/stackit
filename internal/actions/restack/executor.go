@@ -24,6 +24,7 @@ type ApplyEngine interface {
 	CheckoutBranch(ctx context.Context, branch engine.Branch) error
 	Detach(ctx context.Context, revision string) error
 	LastSnapshotID() string
+	AbortBranchTips(ctx context.Context, snapshotID string) (map[string]string, error)
 	ListWorktrees(ctx context.Context) (git.WorktreeList, error)
 	WorktreeRebaseInProgress(ctx context.Context, worktreePath engine.WorktreePath) bool
 	WorktreeHasUncommittedChanges(ctx context.Context, worktreePath engine.WorktreePath) (bool, error)
@@ -87,14 +88,16 @@ func (e Executor) Execute(ctx context.Context, plan *Plan, mode ConflictMode, re
 		e.Moves = make(git.RestackMoves)
 	}
 	if mode == ConflictEnterWorkflow && len(plan.Conflicts) > 0 {
+		var applied map[string]engine.RestackBranchResult
 		if len(apply) > 0 {
 			batch, err := e.Engine.ApplyRestack(ctx, apply, plan.prepared, e.restackOpts(ctx))
 			if err != nil {
 				return fmt.Errorf("failed to restack branches before conflict: %w", err)
 			}
 			maps.Copy(e.Moves, batch.Moves)
+			applied = batch.Results
 		}
-		return e.enterConflictWorkflow(ctx, plan.Conflicts[0], plan.Branches, resume)
+		return e.enterConflictWorkflow(ctx, plan.Conflicts[0], plan.Branches, applied, resume)
 	}
 
 	if len(apply) > 0 {
@@ -228,7 +231,7 @@ func (e Executor) logResults(results map[string]engine.RestackBranchResult) {
 // command's rollback and return destination when continue reaches another
 // conflicted branch. Its empty snapshot ID is also authoritative: a command
 // without a rollback point must never inherit one.
-func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict string, allBranches engine.Branches, resume *config.ContinuationState) error {
+func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict string, allBranches engine.Branches, applied map[string]engine.RestackBranchResult, resume *config.ContinuationState) error {
 	// Detach HEAD before the real rebase. Validation already told us this rebase
 	// will conflict, so the worktree is about to be left in a long-lived rebase
 	// state. If the worktree is still "on a branch" (typically trunk, since
@@ -273,6 +276,18 @@ func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict strin
 		reattach()
 		return fmt.Errorf("failed to get branch revision before conflict workflow: %w", err)
 	}
+	snapshotID := e.Engine.LastSnapshotID()
+	if resume != nil {
+		snapshotID = resume.SnapshotID
+	}
+	rollback := &config.AbortRollback{}
+	if snapshotID != "" {
+		rollback, err = e.conflictRollback(ctx, snapshotID, applied, resume)
+		if err != nil {
+			reattach()
+			return fmt.Errorf("failed to record branch tips before entering conflict: %w", err)
+		}
+	}
 	batch, err := e.Engine.RestackBranches(ctx, engine.BranchesOf(conflictBranch), engine.RestackOpts{})
 	if err != nil {
 		reattach()
@@ -290,6 +305,11 @@ func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict strin
 			return fmt.Errorf("cannot resolve the conflict on %s: it was held back because %s; resolve that, then re-run", firstConflict, reason)
 		}
 		return fmt.Errorf("expected conflict on %s but rebase completed successfully", firstConflict)
+	}
+
+	rollback.ConflictHead, err = e.Engine.GetCurrentRevision(settleCtx)
+	if err != nil {
+		return fmt.Errorf("failed to record the checkout at the conflict: %w", err)
 	}
 
 	var remaining []string
@@ -315,11 +335,11 @@ func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict strin
 		// Bind abort's rollback to the snapshot this command took. Empty when
 		// the command took none, which abort reads as "no rollback point"
 		// rather than reaching for an unrelated command's snapshot.
-		SnapshotID:   e.Engine.LastSnapshotID(),
-		RestackMoves: e.Moves,
+		SnapshotID:    snapshotID,
+		RestackMoves:  e.Moves,
+		AbortRollback: rollback,
 	}
 	if resume != nil {
-		continuation.SnapshotID = resume.SnapshotID
 		continuation.ReturnToBranch = resume.ReturnToBranch
 		for name, prior := range resume.RestackMoves {
 			if _, repeated := continuation.RestackMoves[name]; !repeated {
@@ -335,6 +355,28 @@ func (e Executor) enterConflictWorkflow(ctx context.Context, firstConflict strin
 		return fmt.Errorf("failed to print conflict status: %w", err)
 	}
 	return errors.NewConflictWorkflowError(firstConflict)
+}
+
+// Keep the original checkpoint across continues. Only publications whose old
+// tips match that checkpoint can authorize another branch tip for rollback.
+func (e Executor) conflictRollback(ctx context.Context, snapshotID string, applied map[string]engine.RestackBranchResult, resume *config.ContinuationState) (*config.AbortRollback, error) {
+	if resume == nil {
+		tips, err := e.Engine.AbortBranchTips(ctx, snapshotID)
+		if err != nil {
+			return nil, err
+		}
+		return &config.AbortRollback{BranchTips: tips}, nil
+	}
+	rollback := &config.AbortRollback{BranchTips: make(map[string]string)}
+	if resume.AbortRollback != nil {
+		maps.Copy(rollback.BranchTips, resume.AbortRollback.BranchTips)
+	}
+	for name, result := range applied {
+		if result.Result == engine.RestackDone && result.NewRev != "" {
+			rollback.AdvanceBranch(git.BranchRefUpdate{Branch: name, ExpectedOld: result.PreviousRev, NewRevision: result.NewRev})
+		}
+	}
+	return rollback, nil
 }
 
 // holdBackConflictedStacks enforces per-stack atomicity: any branch whose

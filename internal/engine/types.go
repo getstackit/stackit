@@ -356,6 +356,7 @@ const (
 type RestackBranchResult struct {
 	Result              RestackResult
 	RebasedBranchBase   string     // The new parent revision after successful rebase (only set if Result is RestackDone or RestackConflict)
+	PreviousRev         string     // The branch revision before a successful restack
 	NewRev              string     // The new branch revision after this restack (set when Result is RestackDone; empty for Unneeded / Conflict)
 	Reparented          bool       // True if the branch was reparented due to merged/deleted parent
 	OldParent           string     // The old parent branch name (only set if Reparented is true)
@@ -454,6 +455,7 @@ type ContinueRebaseResult struct {
 	// clear it. Empty when nothing was held.
 	UnresetWorktree WorktreePath
 	UnresetReason   string
+	BranchUpdate    git.BranchRefUpdate // The ref publication completed by continue.
 	// RestackMove records a sibling ref moved by continue for a later abort.
 	RestackMove *git.RestackMove
 }

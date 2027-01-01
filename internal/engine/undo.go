@@ -587,32 +587,44 @@ func (e *engineImpl) ReattachAfterAbort(ctx context.Context, branch string) erro
 	return nil
 }
 
+// AbortBranchTips records live branch refs and absences that a snapshot
+// restore may need to reverse, before handing a conflict to the user.
+func (e *engineImpl) AbortBranchTips(ctx context.Context, snapshotID string) (map[string]string, error) {
+	snapshot, err := e.LoadSnapshot(snapshotID)
+	if err != nil {
+		return nil, err
+	}
+	tips, err := e.git.ListRefs(ctx, git.BranchRefPrefix)
+	if err != nil {
+		return nil, err
+	}
+	for name := range snapshot.BranchSHAs {
+		ref := git.BranchRefName(name)
+		if _, exists := tips[ref]; !exists {
+			tips[ref] = ""
+		}
+	}
+	return tips, nil
+}
+
 // PrepareAbort verifies the bound snapshot before unwinding Git. Replan
 // under the lock when applying, since Git and other worktrees can change.
-func (e *engineImpl) PrepareAbort(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves, branchTips map[string]string) (restore func(context.Context) error, tips map[string]string, err error) {
+func (e *engineImpl) PrepareAbort(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves, branchTips map[string]string) (func(context.Context) error, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	plan, err := e.planRestore(ctx, snapshot, moves)
 	if err != nil {
-		return nil, nil, err
-	}
-	if branchTips == nil {
-		branchTips = make(map[string]string)
-		for _, update := range plan.updates {
-			if strings.HasPrefix(update.RefName, git.BranchRefPrefix) && !update.VerifyOnly {
-				branchTips[update.RefName] = update.OldSHA
-			}
-		}
+		return nil, err
 	}
 	if err := plan.checkAbortBranchTips(branchTips); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := e.git.CheckRefUpdates(ctx, plan.updates); err != nil {
-		return nil, nil, fmt.Errorf("cannot prepare snapshot ref transaction: %w", err)
+		return nil, fmt.Errorf("cannot prepare snapshot ref transaction: %w", err)
 	}
 	return func(ctx context.Context) error {
 		return e.restoreSnapshot(ctx, snapshot, moves, branchTips)
-	}, branchTips, nil
+	}, nil
 }
 
 func (e *engineImpl) planRestore(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves) (*snapshotPlan, error) {

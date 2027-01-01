@@ -163,6 +163,7 @@ func checkAll() int {
 	}
 	checks := map[string]func() error{
 		progressProperty:      c.progress,
+		"AbortConflict":       c.abortConflict,
 		"AbortRetry":          c.abortRetry,
 		"UndoIgnored":         c.undoIgnored,
 		"UndoTransfer":        c.undoTransfer,

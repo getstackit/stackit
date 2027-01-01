@@ -219,7 +219,8 @@ type UndoManager interface {
 	TakeSnapshot(ctx context.Context, opts SnapshotOptions) error
 	Snapshots() ([]SnapshotInfo, error)
 	ReattachAfterAbort(ctx context.Context, branch string) error
-	PrepareAbort(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves, branchTips map[string]string) (restore func(context.Context) error, tips map[string]string, err error)
+	AbortBranchTips(ctx context.Context, snapshotID string) (map[string]string, error)
+	PrepareAbort(ctx context.Context, snapshot *Snapshot, moves git.RestackMoves, branchTips map[string]string) (func(context.Context) error, error)
 	LoadSnapshot(snapshotID string) (*Snapshot, error)
 	RestoreSnapshot(ctx context.Context, snapshotID string) error
 	RestoreWorktree(ctx context.Context, snapshotID string) (bool, error)

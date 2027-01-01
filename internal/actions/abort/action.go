@@ -26,7 +26,7 @@ type Engine interface {
 	engine.BranchLookup
 	CurrentBranchName(ctx context.Context) string
 	ReattachAfterAbort(ctx context.Context, branch string) error
-	PrepareAbort(ctx context.Context, snapshot *engine.Snapshot, moves git.RestackMoves, branchTips map[string]string) (restore func(context.Context) error, tips map[string]string, err error)
+	PrepareAbort(ctx context.Context, snapshot *engine.Snapshot, moves git.RestackMoves, branchTips map[string]string) (func(context.Context) error, error)
 	LoadSnapshot(snapshotID string) (*engine.Snapshot, error)
 }
 
@@ -58,7 +58,7 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 			out.Debug("Failed to clear stale continuation state: %v", err)
 		}
 		out.Info("No operation in progress to abort. Cleared leftover state from a conflict finished outside stackit.")
-		out.Info("Use %s to roll back to an earlier state.", output.Cyan("stackit undo"))
+		out.Info("Run %s to check for remaining changes to restack.", output.Cyan("stackit restack"))
 		return nil
 	}
 
@@ -86,37 +86,41 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 
 	// A refusal must leave both Git's conflict and the continuation intact.
 	var snapshot *engine.Snapshot
-	var restore func(context.Context) error
-	newLease := false
 	if hasContinuation && continuation.SnapshotID != "" {
 		// An expired snapshot is reported after unwinding Git, as before.
-		saved, err := eng.LoadSnapshot(continuation.SnapshotID)
-		switch {
-		case err != nil && !errors.Is(err, os.ErrNotExist):
+		var err error
+		snapshot, err = eng.LoadSnapshot(continuation.SnapshotID)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("cannot read the rollback point before abort: %w", err)
-		case err == nil:
-			snapshot = saved
-			newLease = continuation.AbortRollback == nil
-			if newLease {
-				continuation.AbortRollback = &config.AbortRollback{}
-				if !gitActive && continuation.RollbackPending {
-					// A pending abort from an older version has no record
-					// of which commits it may safely replace.
-					continuation.AbortRollback.BranchTips = map[string]string{}
-				}
+		}
+	}
+	if rebaseInProgress && hasContinuation && continuation.AbortRollback != nil {
+		if err := checkConflictHead(ctx, eng, continuation.AbortRollback.ConflictHead, snapshot); err != nil {
+			return err
+		}
+	}
+	var restore func(context.Context) error
+	recordHead := false
+	if snapshot != nil {
+		if continuation.AbortRollback == nil {
+			continuation.AbortRollback = legacyAbortRollback(continuation)
+		}
+		recordHead = !continuation.RollbackPending && continuation.AbortRollback.Head == ""
+		if !gitActive {
+			if err := checkDetachedRollbackHead(ctx, eng, continuation); err != nil {
+				return err
 			}
-			if !gitActive && (!newLease || continuation.AbortRollback.BranchTips != nil) {
-				if err := checkDetachedRollbackHead(ctx, eng, continuation); err != nil {
-					return err
-				}
+		}
+		var err error
+		restore, err = eng.PrepareAbort(ctx, snapshot, continuation.RestackMoves, continuation.AbortRollback.BranchTips)
+		if err != nil {
+			if rebaseInProgress {
+				return fmt.Errorf("rebase left in progress: %w. Resolve the conflict and run 'stackit continue' to keep the restack", err)
 			}
-			restore, continuation.AbortRollback.BranchTips, err = eng.PrepareAbort(ctx, snapshot, continuation.RestackMoves, continuation.AbortRollback.BranchTips)
-			if err != nil {
-				if rebaseInProgress {
-					return fmt.Errorf("rebase left in progress: %w. Resolve the conflict and run 'stackit continue' to keep the restack", err)
-				}
-				return fmt.Errorf("cannot abort safely: %w", err)
+			if errors.Is(err, engine.ErrAbortBranchTipChanged) && !gitActive {
+				return fmt.Errorf("cannot abort safely: %w. To keep the current commits and resume restacking, run 'stackit restack'", err)
 			}
+			return fmt.Errorf("cannot abort safely: %w", err)
 		}
 	}
 
@@ -124,13 +128,13 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 	// before marking rollback pending, so the usual stale-state checks
 	// still apply if the user later moves on to a different commit.
 	if snapshot != nil && !gitActive {
-		if newLease {
+		if recordHead {
 			if err := recordRollbackHead(ctx, eng, continuation); err != nil {
 				return err
 			}
 		}
 		if err := actions.CheckRestoreWorktree(ctx, eng, deps.RepoRoot, "abort"); err != nil {
-			if newLease {
+			if recordHead {
 				err = errors.Join(err, config.PersistContinuationState(deps.RepoRoot, continuation))
 			}
 			return err
@@ -139,7 +143,7 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 
 	// Mark the rollback as begun before unwinding Git's operation, so a retry
 	// after a failed restore is still recognized as this abort.
-	if hasContinuation && (!continuation.RollbackPending || newLease) {
+	if hasContinuation && !continuation.RollbackPending {
 		continuation.RollbackPending = true
 		if err := config.PersistContinuationState(deps.RepoRoot, continuation); err != nil {
 			return fmt.Errorf("failed to record abort in progress: %w", err)
@@ -190,6 +194,55 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 	return nil
 }
 
+// Legacy continuations have no conflict checkpoint. Only their recorded
+// restack moves and the pre-rebase tip can authorize rewrites. A pending
+// legacy rollback cannot acquire new authorization.
+func legacyAbortRollback(continuation *config.ContinuationState) *config.AbortRollback {
+	tips := make(map[string]string)
+	if !continuation.RollbackPending {
+		for name, move := range continuation.RestackMoves {
+			tips[git.BranchRefName(name)] = move.After
+		}
+		if continuation.CurrentBranchOverride != "" && continuation.ExpectedBranchRevision != "" {
+			tips[git.BranchRefName(continuation.CurrentBranchOverride)] = continuation.ExpectedBranchRevision
+		}
+	}
+	return &config.AbortRollback{BranchTips: tips}
+}
+
+// Git's abort discards the detached rebase HEAD. An ordinary Git commit
+// can advance it without changing either the named branch or REBASE_HEAD.
+func checkConflictHead(ctx context.Context, eng Engine, expected string, snapshot *engine.Snapshot) error {
+	if expected == "" {
+		return nil
+	}
+	revision, err := eng.GetBranch("HEAD").Revision(ctx)
+	if err != nil {
+		return fmt.Errorf("could not verify the checkout tip before abort: %w", err)
+	}
+	if revision == expected {
+		return nil
+	}
+	if snapshot != nil && snapshotKeepsRevision(ctx, eng, snapshot, revision) {
+		return nil
+	}
+	return errors.New("detached HEAD changed since the conflict began. Keep the commit on a branch and run 'stackit continue' to finish the rebase")
+}
+
+func snapshotKeepsRevision(ctx context.Context, eng Engine, snapshot *engine.Snapshot, revision string) bool {
+	// A saved branch pointing to this commit keeps it reachable through
+	// both Git's abort and the snapshot restore.
+	for name, saved := range snapshot.BranchSHAs {
+		if saved != revision {
+			continue
+		}
+		if current, err := eng.GetBranch(name).Revision(ctx); err == nil && current == revision {
+			return true
+		}
+	}
+	return false
+}
+
 func recordRollbackHead(ctx context.Context, eng Engine, continuation *config.ContinuationState) error {
 	revision, err := eng.GetBranch("HEAD").Revision(ctx)
 	if err != nil {
@@ -212,6 +265,15 @@ func checkDetachedRollbackHead(ctx context.Context, eng Engine, continuation *co
 		// If Git unwound but Stackit could not record HEAD, the rebase's
 		// original tip is the only detached checkout we can identify.
 		expected = continuation.ExpectedBranchRevision
+		if !continuation.RollbackPending {
+			// After a manual unwind, detaching at another checkpointed
+			// branch tip is also safe. A new commit matches none of them.
+			for _, tip := range continuation.AbortRollback.BranchTips {
+				if revision == tip {
+					return nil
+				}
+			}
+		}
 	}
 	if revision != expected {
 		return errors.New("detached HEAD changed since abort began. Keep the commit on a branch before leaving detached HEAD")
@@ -272,6 +334,9 @@ func restoreBoundSnapshot(ctx context.Context, deps Deps, continuation *config.C
 
 	out.Info("Restoring to state before %s started...", output.Cyan("stackit "+snapshot.Command))
 	if err := restore(ctx); err != nil {
+		if errors.Is(err, engine.ErrAbortBranchTipChanged) {
+			return fmt.Errorf("failed to restore snapshot: %w. To keep the current commits and resume restacking, run 'stackit restack'", err)
+		}
 		return fmt.Errorf("failed to restore snapshot: %w", err)
 	}
 	restoreUncommittedWork(ctx, eng, out, continuation.SnapshotID, snapshot.Command)

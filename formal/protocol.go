@@ -133,11 +133,19 @@ func (c checker) worktreeCleanup() error {
 	const crash = "Begin -> Start -> Crash"
 	const orphan = "TestWorktreeSessionSurvivesLauncherCrash"
 	const failure = "TestSyncCleanupRetainsCheckoutOnFailure/"
+	const hook = "RegisterHook -> RunHook"
+	const liveHook = "TestWorktreeCreateHooksProtectCheckoutFromCleanup"
+	const crashedHook = "TestWorktreeCreateHookLauncherCrash"
 	return c.protocol("WorktreeCleanup", "./internal/integration", []mutation{
 		{"lateStart", session, "Begin" + remove, "TestAutomaticCleanupDuringSetup"},
 		{"launcher", session, crash + remove, orphan},
 		{"forgetCrash", session, crash + " -> Stop" + remove, orphan},
 		{"parse", session, "Begin -> Start -> Finish -> Corrupt" + remove, "TestWorktreeSessionUnreadable"},
+		{"skipLiveHook", "KeepHook", hook + remove, liveHook},
+		{"forceLiveHook", "KeepHook", hook + " -> ForceRemoveHook", liveHook},
+		{"forgetHookCrash", "KeepInterruptedHook", hook + " -> CrashHook" + remove, crashedHook},
+		{"forgetStoppedHook", "KeepInterruptedHook", hook + " -> CrashHook -> StopHook" + remove, crashedHook},
+		{"retainCancelledHook", "CancelledHookReleased", hook + " -> CancelHook -> ReturnFromHook", "TestWorktreeCreateHookCancellation"},
 		{"skipIgnored", "KeepFiles", "Ignored" + remove, "TestSyncProtectsIgnoredEmptyManagedCheckout"},
 		{"force", "KeepFiles", "Dirty" + remove, "TestAutomaticCleanupWithDraft"},
 		{"noRestore", "Restored", "Inspect -> Prepare -> Remove -> Reject -> Restore", failure + "apply"},

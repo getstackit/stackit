@@ -199,6 +199,15 @@ Automatic cleanup must retain interrupted sessions even after the child exits.
 The [session fixtures](../internal/integration/worktree_session_test.go)
 use real processes and also check cleanup after release.
 
+Post-create hooks publish the registration with a setup record that tracks the
+launcher. While the hook runs, both automatic cleanup and forced explicit
+removal must preserve its checkout. A hook that returns after cancellation
+releases the setup record and allows cleanup to proceed. If the launcher
+crashes during the hook, automatic cleanup retains the interrupted checkout
+while the child lives and after it exits. Explicit removal may clear that
+interrupted checkout. The [hook fixtures](../internal/integration/worktree_hooks_test.go)
+exercise these cases with real Git worktrees.
+
 For a linked checkout holding a landed parent, sync prepares the child's
 new parent before removal. If applying the update fails, it must restore
 the checkout. The [Git fixtures](../internal/integration/sync_cleanup_safety_test.go)
@@ -206,7 +215,8 @@ cover inspection, preparation, application, recovery and retry.
 
 The model assumes stable files and session state from inspection through
 removal. [Checkout](../formal/Checkout.tla) separately covers a claim racing
-with cleanup. Explicit removal and writes during Git removal are out of scope.
+with cleanup. Explicit removal is modeled for managed post-create setup.
+Writes during Git removal are out of scope.
 
 ## Aborting a restack that moved a sibling
 

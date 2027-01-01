@@ -23,6 +23,7 @@ type ContinueEngine interface {
 	engine.BranchLookup
 	IsRebaseInProgress(ctx context.Context) bool
 	CurrentBranch(ctx context.Context) *engine.Branch
+	GetCurrentRevision(ctx context.Context) (string, error)
 	Trunk() engine.Branch
 	StageAll(ctx context.Context) error
 	ContinueRebase(ctx context.Context, spec engine.ContinueRebaseSpec) (engine.ContinueRebaseResult, error)
@@ -102,6 +103,12 @@ func ContinueAction(ctx context.Context, deps ContinueDeps, opts ContinueOptions
 
 	// Handle result
 	if result.Result == int(git.RebaseConflict) {
+		if continuation.AbortRollback != nil {
+			continuation.AbortRollback.ConflictHead, err = eng.GetCurrentRevision(ctx)
+			if err != nil {
+				return fmt.Errorf("failed to record the checkout at the next conflict: %w", err)
+			}
+		}
 		// Another conflict - persist state again
 		if err := config.PersistContinuationState(deps.RepoRoot, continuation); err != nil {
 			return fmt.Errorf("failed to persist continuation: %w", err)
@@ -166,6 +173,9 @@ func ContinueAction(ctx context.Context, deps ContinueDeps, opts ContinueOptions
 				continuation.RestackMoves = make(git.RestackMoves)
 			}
 			continuation.RestackMoves[result.BranchName] = *result.RestackMove
+		}
+		if continuation.AbortRollback != nil {
+			continuation.AbortRollback.AdvanceBranch(result.BranchUpdate)
 		}
 		branches := engine.BranchesFromNames(eng, continuation.BranchesToRestack)
 		plan, err := deps.Restack.Planner.Plan(ctx, branches, nil)

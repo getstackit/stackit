@@ -184,6 +184,9 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, pre
 			result = RestackBranchResult{Result: RestackUnneeded, HeldBy: snap.checkouts.HoldReason(branchName)}
 			err = nil
 		}
+		if err == nil && result.Result == RestackDone {
+			result.PreviousRev = snap.revs[branchName]
+		}
 		results[branchName] = result
 
 		if err == nil && progress != nil {
@@ -322,6 +325,7 @@ func (e *engineImpl) ContinueRebase(ctx context.Context, spec ContinueRebaseSpec
 		UnresetWorktree:     reset.HeldPath,
 		UnresetReason:       reset.HeldReason,
 		RestackMove:         published,
+		BranchUpdate:        move,
 	}, nil
 }
 

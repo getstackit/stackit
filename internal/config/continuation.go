@@ -51,11 +51,22 @@ type ContinuationState struct {
 	AbortRollback *AbortRollback `json:"abortRollback,omitempty"`
 }
 
-// AbortRollback binds a retry to the branch tips seen when abort began.
+// AbortRollback binds restoration to the branch tips at the conflict checkpoint.
 type AbortRollback struct {
 	BranchTips map[string]string `json:"branchTips"`
+	// ConflictHead is the detached tip left by the interrupted rebase.
+	ConflictHead string `json:"conflictHead,omitempty"`
 	// Head is the checkout's tip when Git finished unwinding.
 	Head string `json:"head,omitempty"`
+}
+
+// AdvanceBranch authorizes a publication made by Stackit only when the
+// published update started at the checkpointed tip.
+func (r *AbortRollback) AdvanceBranch(update git.BranchRefUpdate) {
+	ref := git.BranchRefName(update.Branch)
+	if tip, ok := r.BranchTips[ref]; ok && tip == update.ExpectedOld {
+		r.BranchTips[ref] = update.NewRevision
+	}
 }
 
 // GetContinuationState reads the continuation state from disk

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -10,6 +11,9 @@ import (
 
 	"github.com/getstackit/stackit/internal/git"
 )
+
+// ErrAbortBranchTipChanged means rollback would overwrite an unrecorded tip.
+var ErrAbortBranchTipChanged = errors.New("its tip changed since abort began or the command stopped for a conflict")
 
 type snapshotPlan struct {
 	updates []git.RefUpdate
@@ -25,7 +29,7 @@ func (p *snapshotPlan) checkAbortBranchTips(tips map[string]string) error {
 			continue
 		}
 		if tip, recorded := tips[update.RefName]; !recorded || tip != update.OldSHA {
-			return fmt.Errorf("cannot restore %s: its tip changed since abort began", name)
+			return fmt.Errorf("cannot restore %s: %w", name, ErrAbortBranchTipChanged)
 		}
 	}
 	return nil
@@ -82,8 +86,11 @@ func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot, mo
 			move.Before != snapshot.BranchSHAs[name] || move.MetadataBefore != snapshot.MetadataSHAs[name] {
 			continue
 		}
-		if heads[git.BranchRefName(name)] != move.After || current[name] != move.MetadataAfter {
-			return nil, fmt.Errorf("cannot restore %s: its tip or metadata changed after restack. Inspect the branch with 'stackit info %s' before undoing any changes manually", name, name)
+		if heads[git.BranchRefName(name)] != move.After {
+			return nil, fmt.Errorf("cannot restore %s: %w", name, ErrAbortBranchTipChanged)
+		}
+		if current[name] != move.MetadataAfter {
+			return nil, fmt.Errorf("cannot restore %s: its metadata changed after restack. Inspect the branch with 'stackit info %s' before recovering it manually", name, name)
 		}
 		verified[name] = move
 	}

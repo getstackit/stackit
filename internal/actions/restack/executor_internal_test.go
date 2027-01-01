@@ -39,11 +39,15 @@ func (f *fakeApplyEngine) RestackBranches(_ context.Context, branches engine.Bra
 	}
 	return engine.RestackBatchResult{Results: f.results}, nil
 }
-func (f *fakeApplyEngine) IsRebaseInProgress(context.Context) bool                 { return false }
-func (f *fakeApplyEngine) RebaseAbort(context.Context) error                       { return nil }
-func (f *fakeApplyEngine) CheckoutBranch(context.Context, engine.Branch) error     { return nil }
-func (f *fakeApplyEngine) Detach(context.Context, string) error                    { return nil }
-func (f *fakeApplyEngine) LastSnapshotID() string                                  { return "" }
+func (f *fakeApplyEngine) IsRebaseInProgress(context.Context) bool             { return false }
+func (f *fakeApplyEngine) RebaseAbort(context.Context) error                   { return nil }
+func (f *fakeApplyEngine) CheckoutBranch(context.Context, engine.Branch) error { return nil }
+func (f *fakeApplyEngine) Detach(context.Context, string) error                { return nil }
+func (f *fakeApplyEngine) LastSnapshotID() string                              { return "" }
+func (f *fakeApplyEngine) AbortBranchTips(context.Context, string) (map[string]string, error) {
+	return nil, nil
+}
+
 func (f *fakeApplyEngine) ListWorktrees(context.Context) (git.WorktreeList, error) { return nil, nil }
 func (f *fakeApplyEngine) WorktreeRebaseInProgress(context.Context, engine.WorktreePath) bool {
 	return false

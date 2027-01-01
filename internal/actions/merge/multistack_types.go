@@ -38,7 +38,7 @@ type MultiStackExcluded struct {
 
 // MultiStackOptions contains options specific to multi-stack merge
 type MultiStackOptions struct {
-	SelectedStacks []string // Stack roots selected by user (skips picker if provided)
+	SelectedStacks []string // Stack roots selected by the user. Empty means all eligible stacks.
 	SkipLocalCI    bool     // Skip local CI validation
 	Wait           bool     // Wait for CI and auto-merge
 }

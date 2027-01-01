@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/getstackit/stackit/internal/actions/stackview"
 	"github.com/getstackit/stackit/internal/engine"
 	sterrors "github.com/getstackit/stackit/internal/errors"
 )
@@ -57,11 +58,7 @@ func runWizard(ctx context.Context, deps Deps, handler InteractiveHandler, opts 
 
 		// Get available scopes and stacks for the prompt
 		availableScopes := GetAvailableScopes(eng)
-		availableStacks, err := DiscoverStacks(ctx, eng)
-		if err != nil {
-			out.Debug("merge wizard: failed to discover stacks: %v", err)
-			availableStacks = nil
-		}
+		availableStacks := stackview.DiscoverStacks(ctx, eng)
 		out.Debug("merge wizard: found %d scopes, %d stacks", len(availableScopes), len(availableStacks))
 
 		mergeType, err := handler.PromptMergeType(canMergeThisBranch, availableScopes, availableStacks)
@@ -99,15 +96,14 @@ func runWizard(ctx context.Context, deps Deps, handler InteractiveHandler, opts 
 				out.Info("No stacks selected")
 				return nil
 			}
-			if len(selectedStacks) == 1 {
-				// Single stack: find the tip branch
-				for _, stack := range availableStacks {
-					if stack.RootBranch == selectedStacks[0] {
-						targetBranch = stack.AllBranches[len(stack.AllBranches)-1]
-						out.Debug("merge wizard: single stack selected, using tip branch: %s", targetBranch)
-						break
-					}
-				}
+			stacks, err := SelectMultiStacks(ctx, eng, out, selectedStacks)
+			if err != nil {
+				return err
+			}
+			if len(stacks) == 1 {
+				branches := stacks[0].AllBranches
+				targetBranch = branches[len(branches)-1]
+				out.Debug("merge wizard: single stack selected, using tip branch: %s", targetBranch)
 			} else {
 				// Combining stacks can push a branch and create a PR. Review
 				// the ordered plan before any validation worktree or remote writes.

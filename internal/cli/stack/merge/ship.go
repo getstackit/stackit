@@ -56,7 +56,8 @@ Use --wait=false to return immediately after enabling automerge (fire-and-forget
 In fire-and-forget mode, run 'stackit sync --restack' after the PR merges to clean up.
 
 Use --scope to consolidate all branches within a specific scope.
-Use --stacks to combine multiple independent stacks into a single PR.`,
+Use --stacks to combine named independent stacks into a single PR.
+Use --stacks= to combine all eligible stacks, skipping worktrees that depend on unlanded branches.`,
 		SilenceUsage: true,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			if !prepareOnly && !jsonOutput {
@@ -113,7 +114,7 @@ Use --stacks to combine multiple independent stacks into a single PR.`,
 	cmd.Flags().StringVar(&method, "method", "", "Merge method (squash, merge, rebase). Uses config merge.method if not specified")
 	cmd.Flags().StringVar(&scope, shipScopeFlag, "", "Consolidate all branches within the specified scope")
 	cmd.Flags().StringVar(&branch, "branch", "", "Target branch to merge from (default: current branch)")
-	cmd.Flags().StringSliceVar(&stacks, "stacks", nil, "Combine multiple stacks (comma-separated stack roots)")
+	cmd.Flags().StringSliceVar(&stacks, "stacks", nil, "Combine stacks (comma-separated roots, or empty for all eligible stacks)")
 	cmd.Flags().BoolVar(&skipLocalCI, "skip-local-ci", false, "Skip local CI validation for multi-stack merge")
 	cmd.MarkFlagsMutuallyExclusive(shipScopeFlag, "branch")
 	cmd.MarkFlagsMutuallyExclusive("stacks", shipScopeFlag)
@@ -288,53 +289,26 @@ func promptForShipDescription(ctx *app.Context, branches []mergeAction.BranchMer
 func runMultiStackShip(ctx *app.Context, opts shipMultiStackOptions) error {
 	out := ctx.Output
 
-	// Discover available stacks
-	availableStacks, err := mergeAction.DiscoverStacks(ctx.Context, ctx.Engine)
+	selected, err := mergeAction.SelectMultiStacks(ctx.Context, ctx.Engine, out, opts.stacks)
 	if err != nil {
-		return fmt.Errorf("failed to discover stacks: %w", err)
+		return err
 	}
 
-	if len(availableStacks) == 0 {
-		return errors.New("no independent stacks found rooted at trunk")
+	if opts.dryRun {
+		out.Info("Dry-run mode: multi-stack merge plan")
+	} else if _, err := ctx.RequireGitHub(); err != nil {
+		return err
 	}
 
-	if !opts.dryRun {
-		if _, err := ctx.RequireGitHub(); err != nil {
-			return err
-		}
-	}
-
-	// Show available stacks
-	out.Info("Available stacks:")
-	for _, stack := range availableStacks {
-		label := fmt.Sprintf("  - %s (%d branches", stack.RootBranch, len(stack.AllBranches))
-		if stack.PRCount > 0 {
-			label += fmt.Sprintf(", %d PRs", stack.PRCount)
-		}
-		if stack.Scope.IsDefined() {
-			label += fmt.Sprintf(", scope: %s", stack.Scope)
-		}
-		label += ")"
-		out.Info("%s", label)
+	out.Info("Selected stacks (%d):", len(selected))
+	for _, stack := range selected {
+		out.Info("  - %s", stack.Label())
 	}
 	out.Newline()
 
 	// Dry-run mode: show the plan and exit without side effects. Evaluated
 	// before the --yes check so it is usable non-interactively without flags.
 	if opts.dryRun {
-		selected := availableStacks
-		if len(opts.stacks) > 0 {
-			selected = mergeAction.FilterStacks(availableStacks, opts.stacks)
-			if len(selected) == 0 {
-				return errors.New("none of the specified stacks were found")
-			}
-		}
-
-		out.Info("Dry-run mode: multi-stack merge plan")
-		out.Info("Combining %d stacks:", len(selected))
-		for _, stack := range selected {
-			out.Info("  - %s (%d branches)", stack.RootBranch, len(stack.AllBranches))
-		}
 		out.Info("Local CI validation: not run in dry-run")
 		if opts.wait {
 			out.Info("Automerge: would wait for CI and merge")
@@ -345,16 +319,16 @@ func runMultiStackShip(ctx *app.Context, opts shipMultiStackOptions) error {
 		return nil
 	}
 
-	// If no stacks specified, confirm proceeding with all stacks
+	// If no roots were specified, confirm proceeding with the eligible stacks.
 	if len(opts.stacks) == 0 {
 		if !ctx.Interactive {
 			// Non-interactive mode requires explicit stack selection or --yes
 			if !opts.yes {
-				return fmt.Errorf("no stacks specified. Use --stacks to select stacks or --yes to combine all %d stacks", len(availableStacks))
+				return errors.New("no stack roots specified. Name roots with --stacks or use --yes to combine all eligible stacks")
 			}
-			out.Info("Combining all %d stacks (--yes specified)", len(availableStacks))
+			out.Info("Combining all eligible stacks (--yes specified)")
 		} else {
-			confirmed, err := tui.PromptConfirm(fmt.Sprintf("Combine all %d stacks?", len(availableStacks)), true)
+			confirmed, err := tui.PromptConfirm("Combine all eligible stacks?", true)
 			if err != nil {
 				return err
 			}
@@ -365,9 +339,13 @@ func runMultiStackShip(ctx *app.Context, opts shipMultiStackOptions) error {
 		}
 	}
 
-	// Execute multi-stack merge
+	// Revalidate the roots shown above without picking up newly eligible stacks.
+	roots := make([]string, 0, len(selected))
+	for _, stack := range selected {
+		roots = append(roots, stack.RootBranch)
+	}
 	result, err := mergeAction.ExecuteMultiStack(ctx.Context, common.MergeDeps(ctx), mergeAction.MultiStackOptions{
-		SelectedStacks: opts.stacks,
+		SelectedStacks: roots,
 		SkipLocalCI:    opts.skipLocalCI,
 		Wait:           opts.wait,
 	})

@@ -27,6 +27,9 @@ var (
 	ErrAutoMergeUnsupportedForStack = errors.New("auto-merge is not supported for PRs in a native GitHub Stack")
 	// ErrPRCleanStatus is returned when a PR is already in a clean/mergeable status.
 	ErrPRCleanStatus = errors.New("PR is already in clean status")
+	// ErrPRUnstableStatus is separate from clean: merge must never turn
+	// this auto-merge refusal into a direct merge while checks are outstanding.
+	ErrPRUnstableStatus = errors.New("PR is in unstable status")
 	// ErrPRAlreadyMerged is returned when a PR was merged while waiting.
 	ErrPRAlreadyMerged = errors.New("PR was merged while waiting")
 )
@@ -459,6 +462,8 @@ func classifyEnableAutoMergeError(err error) error {
 		return fmt.Errorf("enable it in repository settings under 'Pull Requests' → 'Allow auto-merge': %w", ErrAutoMergeNotEnabled)
 	case strings.Contains(strings.ToLower(errMsg), "auto-merge is not supported for stacked pull requests"):
 		return fmt.Errorf("%w: %w", ErrAutoMergeUnsupportedForStack, err)
+	case strings.Contains(strings.ToLower(errMsg), "pull request is in unstable status"):
+		return fmt.Errorf("%w: %w", ErrPRUnstableStatus, err)
 	case strings.Contains(errMsg, "clean status"):
 		return fmt.Errorf("PR is ready for direct merge: %w", ErrPRCleanStatus)
 	case strings.Contains(errMsg, "Pull request is not in a mergeable state"):

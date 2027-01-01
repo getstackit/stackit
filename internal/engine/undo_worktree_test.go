@@ -94,6 +94,7 @@ func TestUndoSibling(t *testing.T) {
 			err = eng.RestoreSnapshot(ctx, id)
 			if change != "late" && change != "unchanged" {
 				require.ErrorContains(t, err, "another worktree")
+				require.ErrorContains(t, err, "undo the local change manually")
 				require.Equal(t, before, refs())
 				return
 			}

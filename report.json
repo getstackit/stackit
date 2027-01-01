@@ -1,1 +1,1 @@
-[{"n":5051,"time":"2027-01-01T19:47:16.11Z","kind":"noted","changes":{"queue/main":[{"at":["stacks","on","fix/abort-native-rebase-progress"],"to":"main"},{"at":["stacks","on","fix/abort-unrelated-branches"],"to":"main"}]}}]
+[{"n":5052,"time":"2027-01-01T19:47:27.771Z","kind":"work-pushed","branch":"fix/sync-independent-anchor-work","commit":"baf3dd5a87ea4d0bdd60479d9110f7d3da11123a","title":"fix: clean landed branches without discarding independent anchor work","by":"jonnii"}]

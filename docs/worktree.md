@@ -436,15 +436,41 @@ a snapshot restores are repository-wide even though the snapshot itself is not.
 See [metadata.md](metadata.md) ("Undo Snapshot Captures") for what a snapshot
 holds and how the captures are anchored.
 
----
+### Upgrade note for v0.32.0 users
 
-Before restoring refs, undo and abort check both the current and saved parent
-chains. If the restore would change a branch held by another checkout or a
-stack owned by a different managed worktree, Stackit refuses the restore.
-This includes changes to shared branch metadata. Unchanged refs stay out of
-the write, so restoring local work leaves a sibling's concurrent commit alone.
-Git applies the planned ref updates and deletions together, rejecting the
-transaction if a ref changed after inspection.
+Undo checks the current and saved parent chains before changing shared refs.
+A commit or metadata edit in another checkout can make an older snapshot
+unsafe. Removing or detaching a managed worktree can also invalidate snapshots
+that would recreate its anchor without a registration. Pick a snapshot taken
+after that activity or undo the local change manually. Switching a sibling
+away from a branch can expose its commits to rollback.
+
+Abort checks the rollback before canceling Git's rebase. It can reverse a
+restack that updated a clean sibling checkout when the recorded branch and
+metadata revisions still match. If an edit or an untracked file blocks the
+restore, save it in the affected checkout and retry `stackit abort`. If
+another commit has landed there, resolve the conflict and run
+`stackit continue` to keep the restack.
+
+### Recover an anchor left by an old detach undo
+
+In v0.32.0, undoing a detach could bring back a hidden anchor without its
+registration. Edits now stop with “worktree anchor … has no registration”.
+Let any active attach or repair finish first. From the main checkout, use the
+exact anchor name in the error. Check `git worktree list` for moved or
+missing checkouts before creating a new one.
+
+```bash
+stackit worktree repair <anchor>
+# Only if repair reports no checkout, choose a new, unused path.
+git worktree add <unused-path> <anchor>
+stackit worktree repair <anchor>
+# To keep the stack in the main repository, detach the recovered checkout.
+stackit worktree detach <anchor>
+```
+
+Targeted repair registers only a linked checkout of the anchor itself.
+Running repair without an argument leaves unregistered anchors alone.
 
 ## How Anchor Branches Work
 

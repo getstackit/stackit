@@ -197,3 +197,28 @@ func TestRestackWorktreeDependenciesInOnePass(t *testing.T) {
 		})
 	}
 }
+
+func TestRepairAfterLegacyDetachUndo(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir())
+	sh.WriteFile("api", "base").Run("create api -m api")
+	sh.Run("wt create web --from api")
+	web := sh.InWorktree(sh.GetWorktreePath("web"))
+	anchor := strings.TrimSpace(web.Git("branch --show-current").Output())
+	require.NotEmpty(t, anchor)
+	web.WriteFile("ui", "frontend").Run("create ui -m ui")
+	tip := web.revParse("HEAD")
+
+	// Reproduce the state left by v0.32.0: the anchor and child are
+	// present but the checkout and its registration are gone.
+	sh.Git("worktree remove " + web.Dir()).Git("update-ref -d refs/stackit/worktrees/" + anchor)
+	sh.Checkout("ui").RunExpectError("modify -m updated").OutputContains("stackit worktree repair " + anchor)
+	sh.Checkout("main").Run("wt repair")
+	sh.RunExpectError("wt repair " + anchor).OutputContains("git worktree add")
+	sh.Git("worktree add " + web.Dir() + " " + anchor)
+	sh.Run("wt repair " + anchor).OutputContains("registered checkout")
+	sh.Run("wt detach " + anchor)
+	sh.ExpectBranchParent("ui", "api")
+	require.Equal(t, tip, sh.revParse("ui"))
+}

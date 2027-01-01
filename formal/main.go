@@ -147,7 +147,6 @@ func main() {
 		os.Exit(75) // Trib retries unavailable tools.
 	}
 	checks := map[string]func() error{
-		"WorktreeAbort":     c.worktreeAbort,
 		"WorktreeUndo":      c.worktreeUndo,
 		"WorktreeCleanup":   c.worktreeCleanup,
 		"WorktreeLifecycle": c.worktreeLifecycle,
@@ -158,6 +157,7 @@ func main() {
 		"Checkout":          c.checkout,
 		"Ownership":         c.ownership,
 	}
+	checks["WorktreeAbort"] = c.worktreeAbort
 	names := os.Args[1:]
 	if len(names) == 0 {
 		names = slices.Sorted(maps.Keys(checks))

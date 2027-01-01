@@ -1,1 +1,1 @@
-[{"n":4025,"time":"2027-01-01T15:20:59.436Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T15:20:59.396924727Z"}]}}]
+[{"n":4026,"time":"2027-01-01T15:21:06.183Z","kind":"work-pushed","branch":"ci/homebrew-formulas","commit":"f5f7b18941b556d27693bf1f71fc90a326b06345","title":"ci: update the Homebrew formulae from release checksums","by":"jonnii"}]

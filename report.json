@@ -1,1 +1,1 @@
-[{"n":4546,"time":"2027-01-01T16:48:12.067Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T16:48:12.066914255Z"}]}}]
+[{"n":4547,"time":"2027-01-01T16:48:39.305Z","kind":"check-passed","branch":"test/abort-checkout-recovery","commit":"3b951780b692c6cb412d82402c5524a73c1b470c","title":"test: verify checkout safety across abort refusal and retry","stage":"fast","check":"lint","worker":"github","seconds":91,"try":1,"among":4,"landing":"bfb3f1eaeac3e66e3ff6bb2c6b0daf72b90ceea7","run":"2ec68c219c34"}]

@@ -226,10 +226,14 @@ The runner also tests rejection of deliberately corrupted traces.
 
 `mise run formal WorktreeConcurrency` checks [publication authority](../formal/WorktreeConcurrency.tla).
 The CLI reserves ownership before loading the engine. Content commands can
-run together on flock platforms. Attach, detach, repair, prune and remove
+run together on flock platforms and Windows. Attach, detach, repair, prune and remove
 need exclusive access. A conflicting command fails immediately so nested
 hooks cannot deadlock. [Fixtures](../internal/integration/worktree_authority_test.go)
-pause at the command callback and retry after release. This model excludes
+pause at the command callback and retry after release. One fixture exits
+with the reservation held and checks that another checkout can retry.
+The kernel releases the lock on process exit on Linux, macOS, the supported
+BSDs and Windows. Other systems serialize using a directory and require
+manual inspection of a stale lock. This model excludes
 raw Git, direct engine calls, sync and changes outside those reservations.
 
 ## Repair after interruption

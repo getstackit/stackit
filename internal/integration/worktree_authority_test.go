@@ -1,8 +1,12 @@
 package integration
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
@@ -50,4 +54,51 @@ func TestWorktreeAuthority(t *testing.T) {
 			sh.ExpectBranchParent("topic", "main")
 		})
 	}
+}
+
+// Exit inside the callback without running deferred unlocks.
+func TestCommandLockCrash(t *testing.T) {
+	t.Parallel()
+	const key = "STACKIT_TEST_CRASH_CHECKOUT"
+	if cwd := os.Getenv(key); cwd != "" {
+		cmd := &cobra.Command{Use: "stackit"}
+		undo := &cobra.Command{Use: "undo"}
+		cmd.AddCommand(undo)
+		undo.SetContext(t.Context())
+		err := common.RunWithOptions(undo, app.GlobalOptions{Cwd: cwd}, func(*app.Context) error {
+			ready := filepath.Join(cwd, "ready")
+			require.NoError(t, os.WriteFile(ready, nil, 0600))
+			require.Eventually(t, func() bool {
+				_, err := os.Stat(ready)
+				return os.IsNotExist(err)
+			}, 15*time.Second, 10*time.Millisecond)
+			os.Exit(42)
+			return nil
+		})
+		t.Fatal(err)
+	}
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir()).Run("wt create worker")
+	path := sh.GetWorktreePath("worker")
+	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCommandLockCrash$")
+	child.Env = append(os.Environ(), key+"="+path)
+	ready := filepath.Join(path, "ready")
+	require.NoError(t, child.Start())
+	defer func() {
+		if child.ProcessState == nil {
+			_ = child.Process.Kill()
+			_ = child.Wait()
+		}
+	}()
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(ready)
+		return err == nil
+	}, 10*time.Second, 10*time.Millisecond)
+	sh.RunExpectError("wt repair").OutputContains("cannot reserve worktree ownership")
+	require.NoError(t, os.Remove(ready))
+	var exit *exec.ExitError
+	require.ErrorAs(t, child.Wait(), &exit)
+	require.Equal(t, 42, exit.ExitCode())
+	sh.Run("wt detach worker")
+	require.NoDirExists(t, path)
 }

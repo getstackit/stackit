@@ -32,7 +32,7 @@ Thank you for your interest in contributing to Stackit! This document outlines t
    ```
 
 Mise supplies the Go, web and terminal recording tools. The full check installs
-the locked frontend dependencies and a [TLA+ checker](docs/formal.md) on first use.
+the locked frontend dependencies and a [TLA+ checker](https://github.com/getstackit/stackit/blob/main/docs/formal.md) on first use.
 Use `mise run check:go` for Go-only checks.
 
 ### Setting Up Your Development Environment

@@ -683,3 +683,16 @@ Closing the descriptor releases the reservation. On platforms without
 flock, the fallback uses an exclusive `stackit-ownership.lock.d` directory
 for all reservations. After an abrupt exit, confirm that no command is
 active before clearing a stale directory.
+
+### Retrying an interrupted attachment
+
+If attachment stopped after inserting the hidden anchor, repeat
+`stackit wt attach <branch>` with the original `--name`, if given.
+For a single stack under an unregistered anchor, Stackit can finish
+registration using the matching Git checkout, or create the missing
+checkout. It refuses ambiguous checkouts, mismatched paths and existing
+unregistered directories. Recovery leaves files alone and skips warm
+starts and post-create hooks. Review local setup before resuming work.
+
+After an interrupted detach, retry detach if the anchor still exists.
+If only a stale registration remains, run `stackit wt repair`.

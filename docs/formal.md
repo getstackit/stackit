@@ -237,3 +237,14 @@ after a legacy removal lost its forward ref. A restart discards the scan.
 pair between scans or reclaim a path just before deletion. Repair must read
 the reverse index first and condition deletion on the observed blob.
 The model assumes distinct registration blobs and atomic paired creates.
+
+## Restarting a worktree transfer
+
+`mise run formal WorktreeCrash` explores [two interruptions](../formal/WorktreeCrash.tla)
+starting with a new hidden anchor. Restart chooses an action from the
+remaining parent, checkout and registration. [Git fixtures](../internal/actions/worktree/recovery_test.go)
+unwind without running rollback after reparenting, checkout creation,
+checkout removal, unparenting or anchor deletion. A new engine retries
+attach or detach, then runs repair twice. They verify the original commit
+and any new draft. The model assumes a single child, atomic Git operations
+and explicit retry. It excludes host power loss and partially written files.

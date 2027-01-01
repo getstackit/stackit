@@ -127,9 +127,10 @@ func TestAbortWithoutRollbackPointRestoresNothing(t *testing.T) {
 	bBefore := sh.revParse("b")
 	cBefore := sh.revParse("c")
 
-	sh.writeRepoFile(filepath.Join(".git", ".stackit_continue"), `{"currentBranchOverride":"b"}`)
+	sh.writeRepoFile(filepath.Join(".git", ".stackit_continue"),
+		`{"currentBranchOverride":"b","expectedBranchRevision":"`+bBefore+`","rebasedBranchBase":"`+aRewritten+`"}`)
 	sh.Git("checkout --detach b")
-	sh.gitAllowError("rebase", "--onto", "a", "b~1", "b")
+	sh.gitAllowError("rebase", "--onto", aRewritten, "b~1", "b~0")
 
 	sh.Run("abort --force").
 		OutputContains("no rollback point")

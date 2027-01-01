@@ -316,7 +316,24 @@ also applies during a conflict with snapshots disabled. The checkpoint
 advances when Stackit publishes its own changes during continue. The
 [Git fixtures](../internal/integration/abort_conflict_commit_test.go) also
 check that abort can proceed after Git replayed earlier commits before
-stopping. The model assumes Git operations run between Stackit invocations.
+stopping.
+
+The [rebase progress fixtures](../internal/integration/abort_rebase_progress_test.go)
+run Git's own rebase continue and skip commands before abort, both at the next
+conflict and after Git finishes. Stackit verifies each replayed commit's
+reflog entry and its parent back to the conflict checkpoint. An ordinary
+commit or a missing entry breaks that chain even when Git replays more
+commits afterward. For a live v0.32.0 continuation, Stackit can verify the
+replay back to its base using Git's rebase state. Reversing an earlier branch
+move still needs a recorded branch tip. A finished v0.32.0 rebase has no
+conflict checkpoint to verify detached HEAD.
+
+If Stackit can't verify a detached tip, save HEAD on a branch before leaving
+it. For a live rebase, run **git rebase --abort** and retry **stackit abort**.
+If Git already finished, check out the recorded original tip printed by
+Stackit and retry. Stackit still checks that the snapshot can safely restore
+any branches it would change. The model assumes Git operations run between
+Stackit invocations.
 
 `mise run formal AbortRetry` checks [changes between abort attempts](../formal/AbortRetry.tla).
 Git can finish unwinding a rebase before Stackit records HEAD. The

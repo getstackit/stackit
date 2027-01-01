@@ -627,8 +627,12 @@ func (r *runner) RemovePaths(ctx context.Context, paths []string) error {
 	return nil
 }
 
+// GetReflog returns the HEAD reflog. A negative count reads all entries.
 func (r *runner) GetReflog(ctx context.Context, count int, format string) (string, error) {
-	args := []string{"reflog", fmt.Sprintf("-%d", count)}
+	args := []string{"reflog"}
+	if count >= 0 {
+		args = append(args, fmt.Sprintf("-%d", count))
+	}
 	if format != "" {
 		args = append(args, fmt.Sprintf("--format=%s", format))
 	}

@@ -120,6 +120,10 @@ eval "$(stackit shell zsh)"
 
 ## Upgrading from v0.32.0
 
+- **Conflicts in progress** should be resolved with `stackit continue` or
+  canceled with `stackit abort` before upgrading. The old version did not
+  record every branch tip needed to verify that rollback is safe. After
+  upgrading, abort may refuse to overwrite a branch that moved.
 - **Scripts** using `stackit merge status --json` should drop `local_ci_ok` and
   include `unknown_count` when totaling stacks. A stack can now include open
   GitHub PRs without a local branch. See [Automation & CI](#automation--ci).

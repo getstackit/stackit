@@ -124,6 +124,13 @@ after the script migration.
 > image is available, or pin a release version. Redeploy the service to pick up
 > the change, including on Railway.
 
+For the v0.32.0 baseline, also include this upgrade note.
+
+> **Finish or abort any conflict before upgrading.** Use `stackit continue`
+> after resolving conflicts or `stackit abort` to cancel the operation.
+> The new version may refuse a rollback if v0.32.0 did not record enough
+> information to verify which branch tips it can safely restore.
+
 Pick **2–5 Highlights**. A highlight is something a user will notice or care about — a new flag, a workflow improvement, a major refactor with visible impact. Skip cosmetic refactors and dependency bumps. Each highlight gets a 1–3 sentence bullet explaining *what* changed and *why it matters to the user*.
 
 ### Step 6: Confirm the Next Version

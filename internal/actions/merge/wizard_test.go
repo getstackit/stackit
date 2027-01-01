@@ -7,6 +7,7 @@ import (
 
 	"github.com/getstackit/stackit/internal/actions/merge"
 	"github.com/getstackit/stackit/internal/errors"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
@@ -53,4 +54,19 @@ func TestWizardPreviewsMultipleStacksBeforeExecution(t *testing.T) {
 	require.Equal(t, 1, h.confirmations)
 	require.Equal(t, 2, h.prompts)
 	require.NotContains(t, out.String(), "Combining")
+}
+
+func TestWizardRefusesDependentWorktreeBeforePreview(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithStack(map[string]string{"api": "main"})
+	s.CreateBranchFromQuiet("web", "api").TrackBranch("web", "main")
+	require.NoError(t, s.Engine.SetBranchType(ctx, s.Engine.GetBranch("web"), git.BranchTypeWorktreeAnchor))
+	require.NoError(t, s.Engine.SetWorktreeBase(ctx, "web", "api"))
+	out := output.NewTestOutput()
+	handler := &previewHandler{}
+	err := merge.RunWizard(ctx, merge.Deps{Engine: s.Engine, Out: out}, handler, merge.WizardOptions{DryRun: true})
+	require.ErrorContains(t, err, "worktree web depends on api")
+	require.Zero(t, handler.confirmations)
+	require.NotContains(t, out.String(), "Combine 2 stacks")
 }

@@ -116,6 +116,47 @@ func TestMergeEmptyRepo(t *testing.T) { //nolint:tparallel // subtests share one
 	})
 }
 
+func TestMergeShipDependentWorktreeSelection(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir())
+	sh.Run("config set branch.pattern '{message}'")
+	sh.WriteFile("api.txt", "backend").Run("create server -m server")
+	sh.Run("wt create web --from server")
+	web := sh.InWorktree(sh.GetWorktreePath("web"))
+	web.WriteFile("ui.txt", "frontend").Run("create ui -m ui")
+
+	requireReadOnly(sh, func() {
+		web.RunExpectError("merge ship --dry-run").OutputContains("worktree depends on server")
+		sh.Run("merge ship --stacks= --dry-run").
+			OutputContains("Skipping worktree web-wt because it depends on server").
+			OutputContains("Selected stacks (1)").
+			OutputContains("  - server (").
+			OutputNotContains("  - web-wt (")
+		sh.Run("merge ship --stacks=server --dry-run").
+			OutputContains("  - server (").OutputNotContains("Skipping worktree")
+
+		for _, mode := range []string{"--dry-run", "--yes"} {
+			sh.RunExpectError("merge ship --stacks=server,web-wt " + mode).
+				OutputContains("worktree web-wt depends on server").
+				OutputNotContains("Selected stacks")
+			sh.RunExpectError("merge ship --stacks=server,missing " + mode).
+				OutputContains("stack root missing not found").
+				OutputNotContains("Selected stacks")
+		}
+	})
+
+	sh.Checkout("main").Git("branch -D server")
+	requireReadOnly(sh, func() {
+		for _, mode := range []string{"--dry-run", "--yes"} {
+			sh.RunExpectError("merge ship --stacks= " + mode).
+				OutputContains("Skipping worktree web-wt because it depends on server").
+				OutputContains("no eligible stacks to combine").
+				OutputNotContains("Selected stacks")
+		}
+	})
+}
+
 // TestMergeSingleBranch covers merge commands on a one-branch stack: the
 // no-PR and non-interactive errors first, then flag variants once the PR exists.
 func TestMergeSingleBranch(t *testing.T) { //nolint:tparallel // subtests share one fixture and run in order

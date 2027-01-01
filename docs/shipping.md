@@ -279,7 +279,15 @@ Stackit's most powerful shipping feature: merge multiple independent stacks atom
 
 ```bash
 stackit merge ship --stacks stack1,stack2,stack3
+stackit merge ship --stacks= --dry-run
 ```
+
+With an empty `--stacks=`, Stackit selects all eligible stacks and reports any
+worktree it skips because the worktree's base branch must land first. In
+non-interactive mode, pass `--yes` to proceed with this selection. Named roots
+must all exist and be eligible, including in a dry run. Without `--stacks`,
+`merge ship` consolidates the current stack (or the target of `--branch` or
+`--scope`).
 
 **How it works:**
 1. Identifies all independent stacks rooted at trunk
@@ -470,7 +478,7 @@ Consolidate stack(s) into a single PR. Alias: `stackit merge squash`.
 | `--method` | Merge method: `squash`, `merge`, or `rebase` (uses config if not specified) |
 | `--scope` | Consolidate all branches within the specified scope |
 | `--branch` | Target branch to merge from (default: current branch) |
-| `--stacks` | Combine multiple stacks (comma-separated stack roots) |
+| `--stacks` | Combine comma-separated stack roots. Use `--stacks=` for all eligible stacks. |
 | `--skip-local-ci` | Skip local CI validation for multi-stack merge |
 
 **Mutual exclusions:** `--scope`/`--branch`, `--stacks`/`--scope`, `--stacks`/`--branch`, `--stacks`/`--force`

@@ -19,38 +19,10 @@ func ExecuteMultiStack(ctx context.Context, deps Deps, opts MultiStackOptions) (
 
 	out.Debug("multistack: starting with opts=%+v", opts)
 
-	// 1. Discover available stacks
-	out.Debug("multistack: discovering available stacks")
-	stacks, err := DiscoverStacks(ctx, eng)
+	// 1. Select eligible stacks before any validation or publishing work.
+	stacks, err := SelectMultiStacks(ctx, eng, out, opts.SelectedStacks)
 	if err != nil {
-		out.Debug("multistack: failed to discover stacks: %v", err)
-		return nil, fmt.Errorf("failed to discover stacks: %w", err)
-	}
-	out.Debug("multistack: discovered %d stacks", len(stacks))
-
-	if len(stacks) == 0 {
-		out.Debug("multistack: no stacks found")
-		return nil, errors.New("no independent stacks found rooted at trunk")
-	}
-
-	// 2. Filter to selected stacks if provided
-	if len(opts.SelectedStacks) > 0 {
-		out.Debug("multistack: filtering to selected stacks: %v", opts.SelectedStacks)
-		stacks = FilterStacks(stacks, opts.SelectedStacks)
-		if len(stacks) == 0 {
-			out.Debug("multistack: no matching stacks after filter")
-			return nil, errors.New("none of the specified stacks were found")
-		}
-		out.Debug("multistack: %d stacks after filtering", len(stacks))
-	}
-
-	// A --from anchor inherits its source commits even when its source
-	// stack was not selected. A matching remote tip cannot make it safe.
-	topology := eng.StackSnapshot(ctx, engine.SortStrategyAlphabetical)
-	for _, stack := range stacks {
-		if base := topology.WorktreeDependency(stack.RootBranch); base != "" {
-			return nil, fmt.Errorf("worktree %s depends on %s. Land %s first, then restack and submit against %s", stack.RootBranch, base, base, topology.TrunkName())
-		}
+		return nil, err
 	}
 
 	out.Info("Combining %d stacks...", len(stacks))

@@ -277,7 +277,7 @@ func TestMultiStackRefusesWorktreeDependency(t *testing.T) {
 	require.NoError(t, s.Engine.SetBranchType(ctx, s.Engine.GetBranch("web"), git.BranchTypeWorktreeAnchor))
 	require.NoError(t, s.Engine.SetWorktreeBase(ctx, "web", "api"))
 	s.CreateBranchFromQuiet("ui", "web").CommitChange("ui", "ui").TrackBranch("ui", "web").Checkout("main").Rebuild()
-	s.RunGit("push", "origin", "api", "docs", "ui")
+	s.RunGit("push", "origin", "api", "ui")
 
 	for _, published := range []bool{false, true} {
 		if published {
@@ -285,9 +285,16 @@ func TestMultiStackRefusesWorktreeDependency(t *testing.T) {
 			// would bring in api through web's ancestry.
 			s.RunGit("push", "origin", "web")
 		}
-		for _, roots := range [][]string{{"docs", "web"}, nil} {
-			_, err := ExecuteMultiStack(ctx, DepsFrom(s.Context), MultiStackOptions{SelectedStacks: roots})
-			require.ErrorContains(t, err, "web depends on api")
-		}
+		_, err := ExecuteMultiStack(ctx, DepsFrom(s.Context), MultiStackOptions{SelectedStacks: []string{"docs", "web"}})
+		require.ErrorContains(t, err, "web depends on api")
 	}
+	require.NotContains(t, s.Output.String(), "Combining")
+
+	// Automatic selection skips the dependent stack and checks remote tips for
+	// the two eligible stacks. Stop at the unpublished docs branch.
+	_, err := ExecuteMultiStack(ctx, DepsFrom(s.Context), MultiStackOptions{})
+	require.ErrorContains(t, err, "1 branch(es) differ from remote")
+	require.Contains(t, s.Output.String(), "Skipping worktree web because it depends on api")
+	require.Contains(t, s.Output.String(), "Combining 2 stacks")
+	require.Contains(t, s.Output.String(), "Branch docs differs from remote")
 }

@@ -76,9 +76,13 @@ func DiscoverStacks(ctx context.Context, eng engine.StackView) Stacks {
 // DiscoverStacksWithSort is like DiscoverStacks but allows specifying the sort
 // strategy. Use SortStrategySmart to match the ordering of `stackit tree`.
 func DiscoverStacksWithSort(ctx context.Context, eng engine.StackView, strategy engine.SortStrategy) Stacks {
-	independent := eng.StackSnapshot(ctx, strategy).IndependentStacks()
-	stacks := make(Stacks, 0, len(independent))
-	for _, stack := range independent {
+	return DescribeStacks(eng.StackSnapshot(ctx, strategy).IndependentStacks())
+}
+
+// DescribeStacks detaches stack information from the engine snapshot.
+func DescribeStacks(selection engine.Stacks) Stacks {
+	stacks := make(Stacks, 0, len(selection))
+	for _, stack := range selection {
 		stacks = append(stacks, StackInfo{
 			RootBranch:  stack.Root().Name,
 			AllBranches: stack.Branches(),

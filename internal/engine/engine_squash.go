@@ -76,8 +76,9 @@ func (e *engineImpl) SquashCurrentBranch(ctx context.Context, opts SquashOptions
 	}
 
 	if err := e.git.CommitWithOptions(ctx, commitOpts); err != nil {
-		// Try to rollback on error
-		if rollbackErr := e.git.SoftReset(ctx, branchRevision); rollbackErr != nil {
+		// The branch already points at its oldest commit, so a canceled commit
+		// must still roll back: git refuses to start on a canceled context.
+		if rollbackErr := e.git.SoftReset(context.WithoutCancel(ctx), branchRevision); rollbackErr != nil {
 			// Log rollback error but return original error
 			return fmt.Errorf("failed to commit and failed to rollback: commit error: %w, rollback error: %w", err, rollbackErr)
 		}

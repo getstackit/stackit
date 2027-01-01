@@ -24,6 +24,10 @@ import (
 // msgSubmitFailed is the completion message for a failed submit.
 const msgSubmitFailed = "Submit failed"
 
+// baseRestoreTimeout bounds putting a PR's base back after a failed update,
+// which runs even when the submit was canceled.
+const baseRestoreTimeout = 10 * time.Second
+
 // Options contains options for the submit command
 // PRTextSource says where submit takes PR titles and descriptions from.
 type PRTextSource int
@@ -900,8 +904,11 @@ func updatePullRequestQuiet(ctx context.Context, deps Deps, submissionInfo Info,
 		if retargetedToTrunk {
 			// The PR is currently targeting trunk from the base.sha refresh above; restore
 			// the real parent so a failed update doesn't strand it showing the full stack diff.
+			// A canceled submit needs this too, but must not hang on a slow connection.
+			rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), baseRestoreTimeout)
+			defer cancel()
 			rollbackOpts := github.UpdatePROptions{Base: &submissionInfo.Base}
-			if _, rollbackErr := deps.GitHub().UpdatePullRequest(ctx, *submissionInfo.PRNumber, rollbackOpts); rollbackErr != nil {
+			if _, rollbackErr := deps.GitHub().UpdatePullRequest(rollbackCtx, *submissionInfo.PRNumber, rollbackOpts); rollbackErr != nil {
 				deps.Out.Debug("Failed to restore PR base for %s after update error: %v", submissionInfo.BranchName, rollbackErr)
 			}
 		}

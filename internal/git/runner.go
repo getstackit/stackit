@@ -775,13 +775,16 @@ func (r *runner) TestRemoteRefCompatibility(ctx context.Context) error {
 		return fmt.Errorf("failed to update local test ref: %w", err)
 	}
 
+	// The probe ref sits in the metadata namespace, so a canceled probe must
+	// still remove it or it reads as a branch's metadata.
+	cleanupCtx := context.WithoutCancel(ctx)
 	if err := r.pushOriginRefSpecs(ctx, []string{"+" + testRef}); err != nil {
-		_ = r.DeleteRefs(ctx, testRef)
+		_ = r.DeleteRefs(cleanupCtx, testRef)
 		return fmt.Errorf("remote rejected metadata ref push: %w", err)
 	}
 
-	_ = r.pushOriginRefSpecs(ctx, []string{":" + testRef})
-	_ = r.DeleteRefs(ctx, testRef)
+	_ = r.pushOriginRefSpecs(cleanupCtx, []string{":" + testRef})
+	_ = r.DeleteRefs(cleanupCtx, testRef)
 
 	return nil
 }

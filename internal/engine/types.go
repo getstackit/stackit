@@ -414,6 +414,7 @@ type RestackPlanItem struct {
 	SkipResult  RestackBranchResult
 	Reparented  bool
 	OldParent   string
+	anchorGuard git.RefUpdate
 }
 
 // RestackPlan describes validation specs, pre-skipped branch results, and

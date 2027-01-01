@@ -195,7 +195,7 @@ func (e *engineImpl) SetParent(ctx context.Context, branch Branch, parentBranch 
 		if err != nil {
 			return fmt.Errorf("failed to determine divergence point for %s: %w", branchName, err)
 		}
-		return e.setParentPreservingDivergence(ctx, branch, parentBranch, div)
+		return e.setParentPreservingDivergence(ctx, branch, parentBranch, div, false)
 	case DivergenceRecompute:
 		return e.setParentRecomputingDivergence(ctx, branch, parentBranch)
 	default:
@@ -234,6 +234,7 @@ func (e *engineImpl) setParentRecomputingDivergence(ctx context.Context, branch 
 		// Only update ParentBranchRevision if it's currently nil, invalid, or if we're not
 		// in a "parent merged into trunk" situation.
 		shouldUpdateRevision := true
+		landedParent := false
 		if oldParent != "" && oldParent != parentBranchName && meta.GetParentBranchRevision() != nil && *meta.GetParentBranchRevision() != "" {
 			// Check if existing revision is still a valid ancestor of the branch
 			if isAncestor, _ := e.git.IsAncestor(ctx, *meta.GetParentBranchRevision(), branchName); isAncestor {
@@ -245,8 +246,8 @@ func (e *engineImpl) setParentRecomputingDivergence(ctx context.Context, branch 
 				// revision is still enough to compare its aggregate patch against
 				// trunk.
 				oldParentRev := *meta.GetParentBranchRevision()
-				if e.branchLanded(ctx, oldParent, parentBranchName, squashCache) ||
-					e.branchLanded(ctx, oldParentRev, parentBranchName, squashCache) {
+				landedParent = e.branchLanded(ctx, oldParent, parentBranchName, squashCache)
+				if landedParent || e.branchLanded(ctx, oldParentRev, parentBranchName, squashCache) {
 					shouldUpdateRevision = false
 				} else if merged, _ := e.git.IsMerged(ctx, oldParent, parentBranchName); merged {
 					shouldUpdateRevision = false
@@ -257,6 +258,8 @@ func (e *engineImpl) setParentRecomputingDivergence(ctx context.Context, branch 
 		meta = meta.WithParentBranchName(&parentBranchName)
 		if shouldUpdateRevision {
 			meta = meta.WithParentBranchRevision(&parentRev)
+		} else if landedParent && parentBranch.IsWorktreeAnchor() {
+			meta = meta.WithLandedParentRevision(*meta.GetParentBranchRevision())
 		}
 
 		// Use transaction for atomic update (Commit handles in-memory cache updates)
@@ -267,9 +270,8 @@ func (e *engineImpl) setParentRecomputingDivergence(ctx context.Context, branch 
 	})
 }
 
-// setParentName updates only the parent branch name in metadata without
-// modifying ParentBranchRevision.
-func (e *engineImpl) setParentName(ctx context.Context, branch Branch, parentBranch Branch) error {
+// setParentPreservingDivergence updates the parent and replay boundary together.
+func (e *engineImpl) setParentPreservingDivergence(ctx context.Context, branch Branch, parentBranch Branch, divergence string, landed bool) error {
 	branchName := branch.Name()
 	parentBranchName := parentBranch.Name()
 
@@ -278,45 +280,31 @@ func (e *engineImpl) setParentName(ctx context.Context, branch Branch, parentBra
 	}
 
 	return e.WithRetry(ctx, func() error {
-		tx := e.BeginTx(fmt.Sprintf("set parent name: %s -> %s", branchName, parentBranchName))
+		tx := e.BeginTx(fmt.Sprintf("set parent: %s -> %s", branchName, parentBranchName))
 		meta, err := tx.ReadMetadata(ctx, branchName).One()
 		if err != nil {
 			return fmt.Errorf("failed to read metadata: %w", err)
 		}
 
 		meta = meta.WithParentBranchName(&parentBranchName)
+		if divergence != "" {
+			isAncestor, err := e.git.IsAncestor(ctx, divergence, branchName)
+			if err != nil {
+				return fmt.Errorf("failed to check ancestry of divergence point %s for %s: %w", divergence, branchName, err)
+			}
+			if !isAncestor {
+				return fmt.Errorf("divergence point %s is not an ancestor of %s: cannot preserve divergence point", divergence, branchName)
+			}
+			meta = meta.WithParentBranchRevision(&divergence)
+			if landed && parentBranch.IsWorktreeAnchor() {
+				meta = meta.WithLandedParentRevision(divergence)
+			}
+		}
 		if err := tx.UpdateMeta(branchName, meta); err != nil {
 			return err
 		}
 		return tx.Commit(ctx)
 	})
-}
-
-// setParentPreservingDivergence updates a branch's parent while preserving
-// the divergence point if it remains a valid ancestor. Uses setParentName
-// (not SetParent) so the existing ParentBranchRevision is never overwritten
-// with an incorrect merge-base value.
-func (e *engineImpl) setParentPreservingDivergence(ctx context.Context, branch Branch, newParent Branch, oldDivergencePoint string) error {
-	if err := e.setParentName(ctx, branch, newParent); err != nil {
-		return err
-	}
-
-	if oldDivergencePoint == "" {
-		return nil
-	}
-
-	// Set the correct divergence point so restacking replays only this
-	// branch's commits, not commits from the old parent.
-	isAncestor, err := e.git.IsAncestor(ctx, oldDivergencePoint, branch.Name())
-	if err != nil {
-		return fmt.Errorf("failed to check ancestry of divergence point %s for %s: %w", oldDivergencePoint, branch.Name(), err)
-	}
-	if !isAncestor {
-		return fmt.Errorf("divergence point %s is not an ancestor of %s: cannot preserve divergence point", oldDivergencePoint, branch.Name())
-	}
-
-	_, err = e.updateParentRevision(ctx, branch.Name(), oldDivergencePoint)
-	return err
 }
 
 // ReparentBranch changes a branch's parent while automatically preserving its
@@ -334,7 +322,7 @@ func (e *engineImpl) ReparentBranch(ctx context.Context, branch Branch, newParen
 	if err != nil {
 		return fmt.Errorf("failed to determine divergence point for %s: %w", branch.Name(), err)
 	}
-	if err := e.setParentPreservingDivergence(ctx, branch, newParent, div); err != nil {
+	if err := e.setParentPreservingDivergence(ctx, branch, newParent, div, false); err != nil {
 		return err
 	}
 	// Fetch the post-reparent branch so syncStackIDFromParent sees the new parent.
@@ -372,6 +360,7 @@ type BranchParentUpdate struct {
 	Branch    string
 	NewParent string
 	Mode      DivergenceMode
+	Landed    bool // removed parents between Branch and NewParent have landed
 }
 
 // ApplyParentUpdatesAfterRemovals applies parent updates after validating the
@@ -434,7 +423,7 @@ func (e *engineImpl) applyParentUpdates(ctx context.Context, updates []BranchPar
 		switch update.Mode {
 		case DivergencePreserve:
 			divPoint, _ := divPoints.Rev(update.Branch)
-			if err := e.setParentPreservingDivergence(ctx, branch, parent, divPoint); err != nil {
+			if err := e.setParentPreservingDivergence(ctx, branch, parent, divPoint, update.Landed); err != nil {
 				return fmt.Errorf("failed to reparent %s to %s: %w", update.Branch, update.NewParent, err)
 			}
 			if err := e.syncStackIDFromParent(ctx, e.GetBranch(update.Branch)); err != nil {
@@ -505,7 +494,7 @@ func (e *engineImpl) reparentPreservingDivergence(ctx context.Context, moves []B
 	for _, m := range moves {
 		newParent := e.GetBranch(m.NewParent)
 		divPoint, _ := divPoints.Rev(m.Branch)
-		if err := e.setParentPreservingDivergence(ctx, e.GetBranch(m.Branch), newParent, divPoint); err != nil {
+		if err := e.setParentPreservingDivergence(ctx, e.GetBranch(m.Branch), newParent, divPoint, false); err != nil {
 			return fmt.Errorf("failed to reparent %s to %s: %w", m.Branch, m.NewParent, err)
 		}
 		if err := e.syncStackIDFromParent(ctx, e.GetBranch(m.Branch)); err != nil {

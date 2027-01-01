@@ -8,7 +8,108 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/testhelpers"
+	"github.com/getstackit/stackit/testhelpers/scenario"
 )
+
+// Only the marker is selected. Its child can move without invalidating the
+// selected tips, so the transaction clearing the marker must verify the child.
+func TestRestackAnchorAfterChildMoves(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+	s.CreateBranchFromQuiet("anchor", "main").Rebuild().TrackBranch("anchor", "main")
+	require.NoError(t, s.Engine.SetBranchType(ctx, s.Engine.GetBranch("anchor"), git.BranchTypeWorktreeAnchor))
+	s.CommitChange("local.txt", "Commit on the anchor").
+		CreateBranchFromQuiet("child", "anchor").CommitChange("child.txt", "Child work").
+		Rebuild().TrackBranch("child", "anchor").Checkout("main").Commit("Advance trunk").Rebuild()
+
+	refs := []string{"anchor", git.MetadataRefName("anchor")}
+	before := s.Git.ReadRevisions(ctx, refs...).Values()
+	branches := engine.BranchesOf(s.Engine.GetBranch("anchor"))
+	plan, err := s.Engine.PlanRestack(ctx, branches)
+	require.NoError(t, err)
+	require.True(t, plan.HasWork())
+	prepared, _, err := s.Engine.PrepareRestack(ctx, plan, engine.ValidateRebasesOpts{})
+	require.NoError(t, err)
+
+	s.RunGit("branch", "-f", "child", "main")
+	_, err = s.Engine.ApplyRestack(ctx, branches, prepared, engine.RestackOpts{})
+	require.Error(t, err)
+	require.Equal(t, before, s.Git.ReadRevisions(ctx, refs...).Values())
+}
+
+func TestRestackPreservesCommitMadeOnWorktreeAnchor(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"restack", "sync --restack"} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t, WithRemote())
+			sh.SetWorktreeBasePath(t.TempDir()).Run("worktree create my-wt")
+			anchor := findWorktreeAnchor(t, sh)
+			wt := sh.InWorktree(sh.GetWorktreePath("my-wt"))
+			wt.WriteFile("anchor.txt", "local anchor work").Git("add anchor.txt").Git("commit -m 'Commit directly on the anchor'")
+			anchorRev := sh.revParse(anchor)
+			wt.WriteFile("child.txt", "child work").Run("create child -m 'Create child'")
+			require.Equal(t, anchorRev, recordedParentRev(t, sh, "child"))
+
+			AdvanceMain(sh, "trunk.txt")
+			wt.Run(command).OutputNotContains("incomplete")
+
+			sh.CommitCount("main", "child", 2)
+			require.Equal(t, sh.revParse("main"), recordedParentRev(t, sh, "child"))
+			require.Equal(t, sh.revParse("main"), sh.revParse(anchor))
+			wt.Git("diff --name-only main..child")
+			require.Equal(t, "anchor.txt\nchild.txt", strings.TrimSpace(wt.Output()))
+		})
+	}
+}
+
+func TestRestackPreservesRecordedAnchorCommitAfterMarkerMoves(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir()).Run("worktree create my-wt")
+	anchor := findWorktreeAnchor(t, sh)
+	wt := sh.InWorktree(sh.GetWorktreePath("my-wt"))
+	wt.WriteFile("anchor.txt", "local anchor work").Git("add anchor.txt").Git("commit -m 'Commit directly on the anchor'")
+	anchorRev := sh.revParse(anchor)
+	wt.WriteFile("first.txt", "first child").Run("create first -m 'Create first'")
+	wt.Git("checkout " + anchor)
+	wt.WriteFile("second.txt", "second child").Run("create second -m 'Create second'")
+	require.Equal(t, anchorRev, recordedParentRev(t, sh, "first"))
+	require.Equal(t, anchorRev, recordedParentRev(t, sh, "second"))
+
+	sh.Commit("trunk", "Advance trunk")
+	// An older restack could move the anchor even when a sibling was outside
+	// its selection. The sibling's recorded revision then only exists in its history.
+	wt.Run("restack --only")
+	sh.Git("branch -f " + anchor + " main")
+	sh.Run("restack --all-stacks")
+
+	for _, child := range []string{"first", "second"} {
+		sh.CommitCount("main", child, 2)
+		require.Equal(t, sh.revParse("main"), recordedParentRev(t, sh, child))
+		sh.Git("diff --name-only main.." + child)
+		require.Equal(t, "anchor.txt\n"+child+".txt", strings.TrimSpace(sh.Output()))
+	}
+}
+
+func TestRestackKeepsAnchorCommitWithoutChild(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir()).Run("worktree create my-wt")
+	anchor := findWorktreeAnchor(t, sh)
+	wt := sh.InWorktree(sh.GetWorktreePath("my-wt"))
+	wt.Commit("anchor", "Commit directly on the anchor")
+	anchorRev := sh.revParse(anchor)
+	sh.Commit("trunk", "Advance trunk")
+
+	sh.Run("restack --all-stacks").OutputContains("its local commits need a child branch")
+	require.Equal(t, anchorRev, sh.revParse(anchor))
+}
 
 // TestRestackWorktreeAnchorTracksTrunk covers a stack living in a managed
 // worktree, which sits under a hidden worktree anchor.

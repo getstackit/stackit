@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/getstackit/stackit/internal/git"
 )
@@ -18,11 +19,11 @@ const (
 // all objects before moving either ref and use the pre-move checkout snapshot.
 // After the transaction commits, even a reset failure must leave the metadata
 // store aware of the new version.
-func (e *engineImpl) commitRestack(ctx context.Context, snap *restackSnapshot, move git.BranchRefUpdate, meta *git.Meta, reflog string) error {
+func (e *engineImpl) commitRestack(ctx context.Context, snap *restackSnapshot, move git.BranchRefUpdate, meta *git.Meta, reflog string, guard git.RefUpdate) error {
 	name := move.Branch
 	if err := snap.checkouts.Commit(ctx, e.metadata, git.RestackUpdate{
 		Move: move, PreviousMetadataSHA: snap.metaRefSHAs[name], Reflog: reflog,
-		Metadata: meta,
+		Metadata: meta, Guard: guard,
 	}); err != nil {
 		return err
 	}
@@ -221,6 +222,76 @@ func (e *engineImpl) anchorTarget(base string, landed func(string, string) bool)
 	return base
 }
 
+const anchorCommitHold = "its local commits need a child branch at the anchor's tip"
+
+// anchorMoveGuard permits clearing local commits from a marker when another
+// branch still carries its tip. The ref transaction verifies that protection.
+func (e *engineImpl) anchorMoveGuard(ctx context.Context, name string, meta *git.Meta, anchorRev, targetRev string) (git.RefUpdate, bool, error) {
+	if recorded := meta.GetParentBranchRevision(); recorded != nil && *recorded == anchorRev {
+		return git.RefUpdate{}, true, nil
+	}
+	if contained, err := e.git.IsAncestor(ctx, anchorRev, targetRev); err != nil || contained {
+		return git.RefUpdate{}, contained, err
+	}
+	if base := meta.GetWorktreeBase(); base != "" && base != e.trunk {
+		return git.RefUpdate{}, false, nil
+	}
+	e.mu.RLock()
+	children := slices.Clone(e.state.childrenMap[name])
+	e.mu.RUnlock()
+	revisions := e.git.ReadRevisions(ctx, children...)
+	for _, child := range children {
+		if e.GetBranch(child).IsFrozen() {
+			continue
+		}
+		childRev, err := revisions.Get(child)
+		if err != nil {
+			continue
+		}
+		if contained, err := e.git.IsAncestor(ctx, anchorRev, childRev); err != nil {
+			return git.RefUpdate{}, false, err
+		} else if contained {
+			guard := git.RefUpdate{RefName: git.BranchRefName(child), OldSHA: childRev, VerifyOnly: true}
+			return guard, true, nil
+		}
+	}
+	return git.RefUpdate{}, false, nil
+}
+
+// trunkAnchorUpstream excludes inherited trunk history. A recorded revision
+// beyond the merge base is only a replay boundary when its commits landed.
+// A plain Git commit on the anchor produces the same recorded revision, so
+// only a confirmed reparent past a landed branch can authorize dropping it.
+func (e *engineImpl) trunkAnchorUpstream(ctx context.Context, branch, recorded, trunk string, recordedLanded bool, landedSource string) (string, error) {
+	mergeBase, err := e.git.GetMergeBase(ctx, branch, trunk)
+	if err != nil || recorded == "" || recorded == mergeBase {
+		return mergeBase, err
+	}
+	if !recordedLanded && landedSource != "" {
+		recordedLanded, err = e.git.IsAncestor(ctx, recorded, landedSource)
+	}
+	if err != nil || !recordedLanded {
+		return mergeBase, err
+	}
+	beyond, err := e.git.IsAncestor(ctx, mergeBase, recorded)
+	if err == nil && beyond {
+		return recorded, nil
+	}
+	return mergeBase, err
+}
+
+func (e *engineImpl) restackedAnchorMetadata(meta *git.Meta, target, revision string) *git.Meta {
+	updated := meta.WithParentBranchRevision(&revision)
+	base := meta.GetWorktreeBase()
+	if base != "" {
+		updated = updated.WithWorktreeBase(target)
+		if consumed := meta.GetParentBranchRevision(); consumed != nil && base != target && target == e.trunk {
+			updated = updated.WithLandedParentRevision(*consumed)
+		}
+	}
+	return updated
+}
+
 // restackWorktreeAnchor moves the marker and its recorded revision together.
 func (e *engineImpl) restackWorktreeAnchor(
 	ctx context.Context,
@@ -255,11 +326,15 @@ func (e *engineImpl) restackWorktreeAnchor(
 	if err != nil {
 		return RestackBranchResult{Result: RestackConflict}, true, fmt.Errorf("failed to read anchor metadata: %w", err)
 	}
-	if base != "" {
-		meta = meta.WithWorktreeBase(target)
+	guard, canMove, err := e.anchorMoveGuard(ctx, branchName, meta, anchorRev, targetRev)
+	if err != nil {
+		return RestackBranchResult{Result: RestackConflict}, true, err
+	}
+	if !canMove {
+		return RestackBranchResult{Result: RestackUnneeded, HeldBy: anchorCommitHold}, true, nil
 	}
 	move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: anchorRev, NewRevision: targetRev}
-	if err := e.commitRestack(ctx, snap, move, meta.WithParentBranchRevision(&targetRev), reflogRestackAnchor); err != nil {
+	if err := e.commitRestack(ctx, snap, move, e.restackedAnchorMetadata(meta, target, targetRev), reflogRestackAnchor, guard); err != nil {
 		return RestackBranchResult{Result: RestackConflict}, true, err
 	}
 
@@ -349,8 +424,8 @@ func (e *engineImpl) restackBranch(
 		return RestackBranchResult{Result: RestackUnneeded, HeldBy: reason}, nil
 	}
 
-	// Worktree anchors are handled before the landed check, mirroring
-	// planRestackBranch. The anchor carries no commits of its own.
+	// Handle anchors before the landed check so markers already reachable
+	// from trunk can advance with it.
 	if anchorResult, handled, err := e.restackWorktreeAnchor(ctx, branch, snap); handled {
 		return anchorResult, err
 	}
@@ -393,7 +468,7 @@ func (e *engineImpl) restackBranch(
 				meta = meta.WithParentBranchRevision(&parentRev)
 			}
 			move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: localSha, NewRevision: remoteSha}
-			if err := e.commitRestack(ctx, snap, move, meta, reflogRestackFrozen); err != nil {
+			if err := e.commitRestack(ctx, snap, move, meta, reflogRestackFrozen, git.RefUpdate{}); err != nil {
 				return RestackBranchResult{Result: RestackConflict}, err
 			}
 
@@ -454,11 +529,13 @@ func (e *engineImpl) restackBranch(
 
 	// A root may be replayed without its marker in the selection.
 	rebaseBase := parent
+	trunkAnchor := false
+	anchorMeta := snap.meta.Get(parent)
+	landed := func(name, target string) bool { return e.branchLanded(ctx, name, target, squashCache) }
 	if e.IsWorktreeAnchor(parentBranch) {
-		base := snap.meta.Get(parent).GetWorktreeBase()
-		rebaseBase = e.anchorTarget(base, func(name, trunk string) bool {
-			return e.branchLanded(ctx, name, trunk, squashCache)
-		})
+		base := anchorMeta.GetWorktreeBase()
+		rebaseBase = e.anchorTarget(base, landed)
+		trunkAnchor = base == "" || base == e.trunk
 		parentRev, err = e.GetBranch(rebaseBase).Revision(ctx)
 		if err != nil {
 			return RestackBranchResult{Result: RestackConflict}, err
@@ -497,6 +574,13 @@ func (e *engineImpl) restackBranch(
 			oldParentRev = mergeBase
 		}
 	}
+	if trunkAnchor {
+		landedBoundary := meta.GetLandedParentRevision() == oldParentRev || (reparented && landed(oldParent, rebaseBase))
+		oldParentRev, err = e.trunkAnchorUpstream(ctx, branchName, oldParentRev, rebaseBase, landedBoundary, anchorMeta.GetLandedParentRevision())
+		if err != nil {
+			return RestackBranchResult{Result: RestackConflict}, err
+		}
+	}
 
 	// Check if branch needs restacking - parent must have changed
 	if parentRev == oldParentRev {
@@ -527,7 +611,7 @@ func (e *engineImpl) restackBranch(
 		return result, nil
 	}
 	move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: oldTip, NewRevision: tip}
-	if err := e.commitRestack(ctx, snap, move, meta.WithParentBranchRevision(&parentRev), reflogRestack); err != nil {
+	if err := e.commitRestack(ctx, snap, move, meta.WithParentBranchRevision(&parentRev), reflogRestack, git.RefUpdate{}); err != nil {
 		return result, err
 	}
 	result.Result = RestackDone
@@ -659,15 +743,15 @@ func (e *engineImpl) applyBranchAndMetadata(
 	}
 
 	updatedMeta := meta.WithParentBranchRevision(&parentRev)
-	if item.Action == RestackPlanApplyAnchor && meta.GetWorktreeBase() != "" {
-		updatedMeta = updatedMeta.WithWorktreeBase(item.NewParent)
+	if item.Action == RestackPlanApplyAnchor {
+		updatedMeta = e.restackedAnchorMetadata(meta, item.NewParent, parentRev)
 	}
 	if item.Reparented {
 		updatedMeta = updatedMeta.WithParentBranchName(&item.NewParent)
 		updatedMeta = e.withMergedDownstack(updatedMeta, item.OldParent, snap.meta)
 	}
 	move := git.BranchRefUpdate{Branch: branchName, ExpectedOld: step.expectedTip, NewRevision: newRev}
-	if err := e.commitRestack(ctx, snap, move, updatedMeta, reflogRestack); err != nil {
+	if err := e.commitRestack(ctx, snap, move, updatedMeta, reflogRestack, item.anchorGuard); err != nil {
 		return RestackBranchResult{Result: RestackConflict, RebasedBranchBase: parentRev}, err
 	}
 

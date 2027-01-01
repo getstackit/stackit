@@ -190,14 +190,11 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 		}
 	}
 
-	// Worktree anchors are handled before the landed check below. An anchor
-	// holds no commits of its own. For a trunk-based worktree the landed check
-	// would always skip it. Skipping it means it never fast-forwards, and every
-	// consumer that measures a child against its recorded parent (restack
-	// ranges, tree commit counts and diffs) drifts further from reality with
-	// each trunk advance.
+	// Handle anchors before the landed check so markers already reachable
+	// from trunk can advance with it.
 	if branch.IsWorktreeAnchor() {
-		base := p.metadata.Get(branchName).GetWorktreeBase()
+		meta := p.metadata.Get(branchName)
+		base := meta.GetWorktreeBase()
 		target := e.anchorTarget(base, p.landed)
 		targetRev, err := e.planRev(ctx, p.revisions, target)
 		if err != nil {
@@ -210,7 +207,16 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 		if anchorRev == targetRev && (base == "" || target == base) {
 			return skippedRestack(branchName, RestackBranchResult{Result: RestackUnneeded}), nil
 		}
-		return anchorRestack(branchName, target, targetRev), nil
+		guard, canMove, err := e.anchorMoveGuard(ctx, branchName, meta, anchorRev, targetRev)
+		if err != nil {
+			return item, err
+		}
+		if !canMove {
+			return skippedRestack(branchName, RestackBranchResult{Result: RestackUnneeded, HeldBy: anchorCommitHold}), nil
+		}
+		anchor := anchorRestack(branchName, target, targetRev)
+		anchor.anchorGuard = guard
+		return anchor, nil
 	}
 
 	// If this branch has already landed, do not rebase it during restack. This
@@ -268,10 +274,11 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 
 	rebaseBase := parentName
 	trunkAnchor := false
+	anchorMeta := p.metadata.Get(parentName)
 	if e.IsWorktreeAnchor(e.GetBranch(parentName)) {
-		base := p.metadata.Get(parentName).GetWorktreeBase()
+		base := anchorMeta.GetWorktreeBase()
 		rebaseBase = e.anchorTarget(base, p.landed)
-		trunkAnchor = base == ""
+		trunkAnchor = base == "" || base == e.trunk
 	}
 
 	if oldParentRev != "" {
@@ -287,24 +294,22 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 			oldParentRev = ""
 		}
 	}
-	if oldParentRev == "" || trunkAnchor {
+	if trunkAnchor {
+		landedBoundary := meta.GetLandedParentRevision() == oldParentRev
+		if item.Reparented && p.landed(item.OldParent, rebaseBase) {
+			landedBoundary = true
+		}
+		var err error
+		oldParentRev, err = e.trunkAnchorUpstream(ctx, branchName, oldParentRev, rebaseBase, landedBoundary, anchorMeta.GetLandedParentRevision())
+		if err != nil {
+			return item, err
+		}
+	} else if oldParentRev == "" {
 		mergeBase, err := e.git.GetMergeBase(ctx, branchName, rebaseBase)
 		if err != nil {
 			return item, err
 		}
-		// The merge base excludes shared trunk history when the recorded
-		// revision is stale. A recorded boundary beyond it excludes the
-		// old commits of a parent that landed with rewritten history.
-		preserveBoundary := false
-		if oldParentRev != "" && oldParentRev != mergeBase {
-			preserveBoundary, err = e.git.IsAncestor(ctx, mergeBase, oldParentRev)
-			if err != nil {
-				return item, err
-			}
-		}
-		if !preserveBoundary {
-			oldParentRev = mergeBase
-		}
+		oldParentRev = mergeBase
 	}
 	item.OldUpstream = oldParentRev
 

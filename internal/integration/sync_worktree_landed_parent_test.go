@@ -10,7 +10,8 @@ import (
 func TestSyncRestackWorktreeAfterParentLands(t *testing.T) {
 	t.Parallel()
 
-	for _, strategy := range []matrixMergeStrategy{matrixMergeCommit, matrixSquash, matrixRebase} {
+	const squashWithEdits matrixMergeStrategy = "squash-with-edits"
+	for _, strategy := range []matrixMergeStrategy{matrixMergeCommit, matrixSquash, matrixRebase, squashWithEdits} {
 		t.Run(string(strategy), func(t *testing.T) {
 			t.Parallel()
 			sh := NewTestShellInProcess(t, WithRemote())
@@ -29,8 +30,13 @@ func TestSyncRestackWorktreeAfterParentLands(t *testing.T) {
 			switch strategy {
 			case matrixMergeCommit:
 				sh.Git("merge --no-ff -m 'Merge parent' parent")
-			case matrixSquash:
-				sh.Git("merge --squash parent").Git("commit -m 'Squash parent'")
+			case matrixSquash, squashWithEdits:
+				sh.Git("merge --squash parent")
+				if strategy == squashWithEdits {
+					// A maintainer's edit in the squash invalidates both patch matches.
+					sh.WriteFile("shared.txt", "resolved during squash\n").Git("add shared.txt")
+				}
+				sh.Git("commit -m 'Squash parent'")
 			case matrixRebase:
 				// The trailer ensures that the replay creates new commit IDs.
 				sh.Git("cherry-pick -x main..parent")
@@ -42,7 +48,14 @@ func TestSyncRestackWorktreeAfterParentLands(t *testing.T) {
 				Git("push origin main").Git("reset --hard "+base).
 				SetPrState("parent", "MERGED")
 
-			wt.Run("sync --restack").OutputNotContains("conflict")
+			if strategy == squashWithEdits {
+				// Cleanup and restack can run in different processes.
+				wt.Run("sync --no-restack")
+				sh.HasBranches("main", "child")
+				wt.Run("restack").OutputNotContains("conflict")
+			} else {
+				wt.Run("sync --restack").OutputNotContains("conflict")
+			}
 
 			sh.HasBranches("main", "child").CommitCount("main", "child", 1)
 			trunkRev := sh.revParse("main")

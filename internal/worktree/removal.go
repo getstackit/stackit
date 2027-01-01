@@ -84,7 +84,9 @@ func RemoveAutomaticCheckout(ctx context.Context, eng interface {
 			return err
 		}
 		for _, wt := range list {
-			if wt.Path != canonical {
+			// Git may still list a symlinked parent or use different separators.
+			listed, err := git.CanonicalWorktreePath(wt.Path)
+			if err != nil || listed != canonical {
 				continue
 			}
 			if wt.Branch == branch {
@@ -104,7 +106,7 @@ func RemoveAutomaticCheckout(ctx context.Context, eng interface {
 			}
 			break
 		}
-		return fmt.Errorf("checkout of %s changed during cleanup", branch)
+		return fmt.Errorf("checkout of %s changed during cleanup; inspect %s with git worktree list and retry sync", branch, path)
 	})
 }
 

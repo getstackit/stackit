@@ -43,6 +43,21 @@ func writeIgnoredDraft(t *testing.T, sh *scenario.Scenario, path string) string 
 	return draft
 }
 
+func TestSyncCleansMovedLinkedCheckout(t *testing.T) {
+	t.Parallel()
+	sh, path := mergedParentCheckout(t)
+	// Git still lists the original path after the parent directory moves.
+	old := filepath.Dir(path)
+	moved := filepath.Join(t.TempDir(), "moved")
+	require.NoError(t, os.Rename(old, moved))
+	if err := os.Symlink(moved, old); err != nil {
+		t.Skipf("cannot create directory symlink: %v", err)
+	}
+	require.NoError(t, sync.Action(sh.Context.Context, common.SyncDeps(sh.Context), sync.Options{Restack: true}, &sync.NullHandler{}))
+	require.NoDirExists(t, filepath.Join(moved, filepath.Base(path)))
+	require.Equal(t, "a", sh.Engine.GetBranch("c").ParentOrTrunk())
+}
+
 func TestSyncProtectsIgnoredLinkedCheckout(t *testing.T) {
 	t.Parallel()
 	sh, path := mergedParentCheckout(t)

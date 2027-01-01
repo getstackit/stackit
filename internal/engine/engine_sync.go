@@ -205,6 +205,7 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, pre
 
 		if err != nil || result.Result == RestackConflict {
 			batch := RestackBatchResult{
+				Moves:             checkouts.Moves(),
 				ConflictBranch:    branchName,
 				RebasedBranchBase: result.RebasedBranchBase,
 				RemainingBranches: branches[i+1:].Names(),
@@ -223,7 +224,7 @@ func (e *engineImpl) restackBranches(ctx context.Context, branches Branches, pre
 		}
 	}
 
-	batch := RestackBatchResult{Results: results, RemainingBranches: remaining}
+	batch := RestackBatchResult{Results: results, RemainingBranches: remaining, Moves: checkouts.Moves()}
 	if needsRebuild {
 		if err := e.rebuild(applyCtx); err != nil {
 			return batch, fmt.Errorf("failed to rebuild after batch restack: %w", err)

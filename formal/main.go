@@ -169,6 +169,7 @@ func main() {
 		"Checkout":            c.checkout,
 		"Ownership":           c.ownership,
 	}
+	checks["WorktreeAbort"] = c.worktreeAbort
 	names := os.Args[1:]
 	if len(names) == 0 {
 		names = slices.Sorted(maps.Keys(checks))

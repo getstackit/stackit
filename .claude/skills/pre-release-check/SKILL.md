@@ -18,7 +18,7 @@ This skill only **reads and reviews**. It never tags, pushes, or edits releases 
 /pre-release-check [baseline] [--head=<ref>] [--no-tests]
 ```
 
-- `baseline` (optional) — pin the comparison to an explicit ref (tag, branch, SHA). Default: the latest GitHub release tag (falls back to the latest git tag).
+- `baseline` (optional) — pin the comparison to an explicit ref (tag, branch, SHA). Default: the latest GitHub release tag (falls back to the nearest reachable `v[0-9]*` tag).
 - `--head=<ref>` (optional) — the tip to review. Default: `HEAD`.
 - `--no-tests` (optional) — skip the build/test health gate (faster, review-only). Default: run it.
 

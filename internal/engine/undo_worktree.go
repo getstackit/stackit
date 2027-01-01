@@ -67,7 +67,7 @@ func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot, mo
 			continue
 		}
 		if heads[git.BranchRefName(name)] != move.After || current[name] != move.MetadataAfter {
-			return nil, fmt.Errorf("cannot restore %s: its tip or metadata changed after restack. Preserve those changes before retrying", name)
+			return nil, fmt.Errorf("cannot restore %s: its tip or metadata changed after restack. Inspect the branch with 'stackit info %s' before undoing any changes manually", name, name)
 		}
 		verified[name] = move
 	}
@@ -117,7 +117,7 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 		}
 		move, ok := verified[wt.Branch]
 		if !ok || move.Path != wt.Path || wt.Prunable {
-			return fmt.Errorf("cannot restore %s: checked out in another worktree at %s. This snapshot would affect that checkout", wt.Branch, path)
+			return fmt.Errorf("cannot restore %s: checked out in another worktree at %s. Choose a snapshot that preserves that checkout or undo the local change manually", wt.Branch, path)
 		}
 		if reason := e.git.WorktreeResetBlocker(ctx, path, move.Before); reason != "" {
 			return fmt.Errorf("cannot restore %s: worktree %s %s. Save your work there and retry 'stackit abort'", wt.Branch, path, reason)
@@ -154,7 +154,7 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 						return err
 					}
 					if path != local && !allowed {
-						return fmt.Errorf("cannot restore %s: belongs to another worktree at %s. Choose a snapshot that preserves its stack", name, path)
+						return fmt.Errorf("cannot restore %s: belongs to another worktree at %s. Choose a snapshot that preserves its stack or undo the local change manually", name, path)
 					}
 					break
 				}
@@ -171,7 +171,7 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 					return fmt.Errorf("cannot inspect ownership of %s: %w", branch, err)
 				}
 				if meta.GetBranchType() == git.BranchTypeWorktreeAnchor {
-					return fmt.Errorf("cannot restore %s: worktree anchor %s has no registration. Choose a snapshot from after removal or detach", name, branch)
+					return fmt.Errorf("cannot restore %s: worktree anchor %s has no registration. Choose a snapshot from after removal or detach, or undo the local change manually", name, branch)
 				}
 				parent := meta.GetParentBranchName()
 				if parent == nil {

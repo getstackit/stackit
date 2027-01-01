@@ -79,8 +79,8 @@ type commandEnvKey struct{}
 
 type noRecurseKey struct{}
 
-// WithoutSubmoduleRecursion confines recovery to the superproject. Its
-// snapshots include gitlinks, never the nested checkouts or their indexes.
+// WithoutSubmoduleRecursion keeps Git from implicitly changing nested
+// checkouts during recovery. Snapshots include only the superproject gitlinks.
 func WithoutSubmoduleRecursion(ctx context.Context) context.Context {
 	return context.WithValue(ctx, noRecurseKey{}, true)
 }

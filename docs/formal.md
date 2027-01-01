@@ -352,7 +352,7 @@ stable checkout locations and refs during restoration. The implementation
 uses a two-tree checkout to protect edits during refresh. A failed refresh
 after ref publication still needs manual inspection.
 
-## Recovering with a dirty submodule
+## Recovering with submodules
 
 `mise run formal SubmoduleRecovery` checks the shared abort and undo
 [checkout guard](../formal/SubmoduleRecovery.tla). A peer can add nested
@@ -361,13 +361,22 @@ stage a new gitlink before the guard reads status. A staged gitlink
 must keep recovery pending even with `submodule.<name>.ignore=all`.
 Unstaging the gitlink allows a retry. Changes inside the submodule,
 including staged edits to nested files, survive the rollback. Abort
-and undo disable recursion for the entire operation, including the
-initial Git abort and any subsequent hard reset.
+and undo disable implicit recursion during Git abort and snapshot restore.
+
+With `submodule.recurse=true`, undo compares the index gitlinks before and
+after restoring the snapshot. At a path whose gitlink changed, it detaches
+an initialized, clean checkout at the restored commit if its HEAD matched
+the original gitlink. The checkout uses local objects and protects ignored
+files. Undo warns if local changes, a diverged HEAD, or a checkout failure
+prevent alignment. The model checks that an eligible submodule realigns and
+that skipping an unsafe checkout produces a warning.
 
 The [Git fixtures](../internal/integration/abort_rebase_checkout_test.go)
 exercise both commands with `submodule.recurse=true` and inject edits
-after Git unwinds a conflict. The model keeps the same initialized
-submodule path in both trees and excludes writes after the status read.
+after Git unwinds a conflict. They also undo a successful recursive restack
+and verify that a subsequent `modify -a` keeps the restored gitlink. The
+model keeps the same initialized submodule path in both trees and excludes
+writes after the status read.
 
 ## Undo alongside a sibling checkout
 

@@ -877,6 +877,12 @@ last command, including uncommitted changes that command turned into a commit.
 Because it resets the working tree onto the restored commits, `undo` refuses to
 run while you have uncommitted changes of your own — commit or stash them first.
 
+When `submodule.recurse=true`, undo realigns a clean, initialized submodule
+whose checkout matched the gitlink before the restore. If local changes, a
+diverged checkout, or a checkout failure prevent realignment, undo preserves
+the submodule checkout and warns you to inspect it before staging changes in
+the superproject.
+
 ### Stack is out of sync with remote
 
 If your local stack diverged from remote (e.g., after force-pushes by collaborators):

@@ -182,6 +182,102 @@ func TestUndoNestedHardReset(t *testing.T) {
 	require.Equal(t, "draft", sh.fileContent("nested/shared"))
 }
 
+func TestUndoRecursiveSubmoduleRestack(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"clean", "attached", "diverged", "dirty", "untracked", "ignored_collision", "missing_commit", "staged_gitlink", "no_recursion"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t)
+			sh.WriteFile("shared", "base").WriteFile("retired", "original").WriteFile(".gitignore", "retired\n").Git("commit -m base")
+			sh.Git("-c protocol.file.allow=always submodule add '" + sh.Dir() + "' nested").Git("commit -m nested")
+			before := sh.revParse("HEAD:nested")
+			sh.WriteFile("child", "child").Run("create child -m child").Checkout("main")
+			child := sh.revParse("child")
+			sh.WriteUnstaged("nested/shared", "trunk version").Git("-C nested add shared").Git("-C nested rm retired")
+			sh.Git("-C nested -c user.name=Test -c user.email=test@example.org commit -m next")
+			after := strings.TrimSpace(sh.Git("-C nested rev-parse HEAD").Output())
+			sh.Git("add nested").Git("commit -m 'bump submodule'").Checkout("child")
+			sh.Git("-C nested switch -c before-restack " + before).Git("config submodule.recurse true")
+			require.Empty(t, sh.gitStatus())
+			sh.Run("restack").OnBranch("child")
+			require.NotEqual(t, child, sh.revParse("child"))
+			require.Equal(t, after, sh.revParse("child:nested"))
+			require.Equal(t, after, strings.TrimSpace(sh.Git("-C nested rev-parse HEAD").Output()))
+			require.Empty(t, sh.gitStatus())
+
+			switch state {
+			case "attached":
+				sh.Git("-C nested switch -c named-checkout")
+			case "diverged", "staged_gitlink":
+				sh.Git("-C nested -c user.name=Test -c user.email=test@example.org commit --allow-empty -m diverged")
+				sh.Git("config submodule.nested.ignore all")
+			case "dirty":
+				sh.Git("config submodule.nested.ignore dirty")
+				sh.WriteUnstaged("nested/shared", "staged").Git("-C nested add shared")
+				sh.WriteUnstaged("nested/shared", "unstaged")
+			case "untracked":
+				sh.WriteUnstaged("nested/output.log", "untracked")
+			case "ignored_collision":
+				sh.WriteUnstaged("nested/retired", "ignored output")
+			case "missing_commit":
+				gitDir := strings.TrimSpace(sh.Git("-C nested rev-parse --absolute-git-dir").Output())
+				require.NoError(t, os.Remove(filepath.Join(gitDir, "objects", before[:2], before[2:])))
+			case "no_recursion":
+				sh.Git("config submodule.recurse false")
+			}
+			head := strings.TrimSpace(sh.Git("-C nested rev-parse HEAD").Output())
+			if state == "staged_gitlink" {
+				sh.Git("add nested").RunExpectError("undo --yes").OutputContains("uncommitted changes")
+				require.Equal(t, after, sh.revParse("HEAD:nested"))
+				require.Equal(t, head, sh.revParse(":nested"))
+				sh.Git("restore --staged nested")
+			}
+
+			sh.Run("undo --yes")
+			if state == "clean" || state == "attached" || state == "no_recursion" {
+				require.NotContains(t, sh.Output(), "could not align submodule")
+			} else {
+				sh.OutputContains(`could not align submodule "nested" after undo`).
+					OutputContains("Inspect the submodule before staging changes")
+			}
+			switch state {
+			case "ignored_collision":
+				sh.OutputContains("would be overwritten").OutputContains("retired")
+			case "missing_commit":
+				sh.OutputContains("commit " + before + " is unavailable locally")
+			}
+			sh.OnBranch("child")
+			require.Equal(t, child, sh.revParse("child"))
+			require.Equal(t, before, sh.revParse(":nested"))
+			if state == "clean" || state == "attached" {
+				require.Equal(t, before, strings.TrimSpace(sh.Git("-C nested rev-parse HEAD").Output()))
+				require.Equal(t, "base", sh.fileContent("nested/shared"))
+				require.Empty(t, sh.gitStatus())
+				if state == "attached" {
+					require.Empty(t, strings.TrimSpace(sh.Git("-C nested branch --show-current").Output()))
+					require.Equal(t, after, strings.TrimSpace(sh.Git("-C nested rev-parse named-checkout").Output()))
+				}
+				sh.WriteUnstaged("child", "modify child").Run("modify -a")
+				require.Equal(t, before, sh.revParse("child:nested"))
+				return
+			}
+			require.Equal(t, head, strings.TrimSpace(sh.Git("-C nested rev-parse HEAD").Output()))
+			switch state {
+			case "dirty":
+				require.Equal(t, "staged", sh.Git("-C nested show :shared").Output())
+				require.Equal(t, "unstaged", sh.fileContent("nested/shared"))
+			case "untracked":
+				require.Equal(t, "untracked", sh.fileContent("nested/output.log"))
+			case "ignored_collision":
+				require.Equal(t, "ignored output", sh.fileContent("nested/retired"))
+			case "missing_commit":
+				require.Equal(t, "trunk version", sh.fileContent("nested/shared"))
+				require.Equal(t, "trunk version", sh.Git("-C nested show :shared").Output())
+			}
+		})
+	}
+}
+
 func TestAbortSubmodule(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"checkout drift", "staged gitlink", "tracked edit"} {

@@ -39,6 +39,7 @@ type Deps struct {
 
 // Action performs the undo operation
 func Action(ctx context.Context, deps Deps, opts Options, h Handler) error {
+	configCtx := ctx
 	ctx = git.WithoutSubmoduleRecursion(ctx)
 	eng := deps.Engine
 
@@ -157,6 +158,7 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) error {
 	if err := actions.CheckRestoreWorktree(ctx, eng, deps.RepoRoot, "undo"); err != nil {
 		return err
 	}
+	alignSubmodules, submoduleErr := git.PrepareSubmoduleUndo(configCtx, deps.RepoRoot)
 
 	// Perform the restoration
 	h.OnStep("Restoring repository state...", handler.StatusStarted)
@@ -171,6 +173,14 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) error {
 		deps.Out.Warn("Could not restore the uncommitted changes from before '%s': %v", selectedSnapshot.Command, worktreeErr)
 	} else if restored {
 		deps.Out.Info("Restored the uncommitted changes you had before '%s'.", selectedSnapshot.Command)
+	}
+	if submoduleErr != nil {
+		deps.Out.Warn("Could not prepare to align submodule checkouts after undo: %v", submoduleErr)
+	}
+	if alignSubmodules != nil {
+		for _, err := range alignSubmodules(context.WithoutCancel(ctx)) {
+			deps.Out.Warn("%v Inspect the submodule before staging changes in the superproject.", err)
+		}
 	}
 	actions.WarnIfNonLinearRestore(ctx, eng, deps.Out, deps.LinearStacks, "Undo")
 

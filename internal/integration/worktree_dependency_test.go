@@ -248,6 +248,59 @@ func TestRestackWorktreeDependenciesInOnePass(t *testing.T) {
 	}
 }
 
+func TestRestackPreservesLocalCommitOnDependentAnchor(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"restack", "sync --restack"} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t, WithRemote())
+			sh.SetWorktreeBasePath(t.TempDir())
+			sh.WriteFile("api", "original source\n").Run("create api -m api")
+			sh.Run("wt create web --from api")
+			anchor := findWorktreeAnchor(t, sh)
+			web := sh.InWorktree(sh.GetWorktreePath("web"))
+			web.WriteFile("local", "anchor work\n").Git("commit -m 'Commit directly on the anchor'")
+			localRev := sh.revParse(anchor)
+			web.WriteFile("ui", "frontend\n").Run("create ui -m ui")
+			require.Equal(t, localRev, recordedParentRev(t, sh, "ui"))
+
+			web.Run(command)
+			require.Equal(t, sh.revParse("api"), sh.revParse(anchor))
+			sh.CommitCount("api", "ui", 2)
+			require.Equal(t, "local\nui", strings.TrimSpace(sh.Git("diff --name-only api..ui").Output()))
+
+			sh.WriteFile("api", "rewritten source\n").Run("modify")
+			web.Run(command)
+			sh.CommitCount("api", "ui", 2)
+			require.Equal(t, "local\nui", strings.TrimSpace(sh.Git("diff --name-only api..ui").Output()))
+			tip := sh.revParse("ui")
+			web.Run(command)
+			require.Equal(t, tip, sh.revParse("ui"))
+		})
+	}
+}
+
+func TestRestackPreservesLocalCommitAfterDependentAnchorSwitchesToTrunk(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t, WithRemote())
+	sh.SetWorktreeBasePath(t.TempDir())
+	sh.WriteFile("api", "source work\n").Run("create api -m api")
+	sh.Run("wt create web --from api")
+	anchor := findWorktreeAnchor(t, sh)
+	web := sh.InWorktree(sh.GetWorktreePath("web"))
+	web.WriteFile("local", "anchor work\n").Git("commit -m 'Commit directly on the anchor'")
+	web.WriteFile("ui", "frontend\n").Run("create ui -m ui")
+
+	sh.Checkout("main").Git("merge --squash api").Git("commit -m 'Squash API'").
+		WriteFile("api", "later trunk edit\n").Git("commit -m 'Edit API on trunk'").
+		Git("push origin main").SetPrState("api", "MERGED")
+	web.Run("restack --branch " + anchor + " --only")
+	require.Equal(t, sh.revParse("main"), sh.revParse(anchor))
+	web.Run("restack --only")
+	sh.CommitCount("main", "ui", 2)
+	require.Equal(t, "local\nui", strings.TrimSpace(sh.Git("diff --name-only main..ui").Output()))
+}
+
 func TestRestackWorktreeAfterAnchorSwitchesToTrunk(t *testing.T) {
 	t.Parallel()
 	sh := NewTestShellInProcess(t, WithRemote())

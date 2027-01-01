@@ -273,12 +273,11 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 	}
 
 	rebaseBase := parentName
-	trunkAnchor := false
+	isAnchor := e.IsWorktreeAnchor(e.GetBranch(parentName))
 	anchorMeta := p.metadata.Get(parentName)
-	if e.IsWorktreeAnchor(e.GetBranch(parentName)) {
-		base := anchorMeta.GetWorktreeBase()
-		rebaseBase = e.anchorTarget(base, p.landed)
-		trunkAnchor = base == "" || base == e.trunk
+	if isAnchor {
+		rebaseBase = e.anchorTarget(anchorMeta.GetWorktreeBase(), p.landed)
+		item.dependentAnchorParent = rebaseBase != e.trunk
 	}
 
 	if oldParentRev != "" {
@@ -294,13 +293,9 @@ func (p *restackPlanner) branch(ctx context.Context, branch Branch) (RestackPlan
 			oldParentRev = ""
 		}
 	}
-	if trunkAnchor {
-		landedBoundary := meta.GetLandedParentRevision() == oldParentRev
-		if item.Reparented && p.landed(item.OldParent, rebaseBase) {
-			landedBoundary = true
-		}
+	if isAnchor {
 		var err error
-		oldParentRev, err = e.trunkAnchorUpstream(ctx, branchName, oldParentRev, rebaseBase, landedBoundary, anchorMeta.GetLandedParentRevision())
+		oldParentRev, err = e.anchorUpstream(ctx, branchName, rebaseBase, meta, anchorMeta, oldParentRev, item.Reparented && p.landed(item.OldParent, rebaseBase))
 		if err != nil {
 			return item, err
 		}

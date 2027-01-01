@@ -44,11 +44,12 @@ type Meta struct {
 	lockReason           LockReason
 
 	// Fields for remote sync
-	worktreeBase   string
-	branchType     BranchType
-	lastModifiedBy *ModifiedBy
-	lastModifiedAt *time.Time
-	localOnlyHash  *string
+	worktreeBase        string
+	worktreeBaseHistory []string
+	branchType          BranchType
+	lastModifiedBy      *ModifiedBy
+	lastModifiedAt      *time.Time
+	localOnlyHash       *string
 
 	// mergedDownstack preserves historical parent relationships when branches are reparented
 	// due to merge/deletion. Ordered oldest to newest, limited to 5 entries max.

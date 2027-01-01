@@ -405,16 +405,17 @@ const (
 
 // RestackPlanItem describes how a branch should be handled during restack.
 type RestackPlanItem struct {
-	Branch      string
-	NewParent   string
-	ParentRev   string
-	OldUpstream string
-	TargetRev   string
-	Action      RestackPlanAction
-	SkipResult  RestackBranchResult
-	Reparented  bool
-	OldParent   string
-	anchorGuard git.RefUpdate
+	Branch                string
+	NewParent             string
+	ParentRev             string
+	OldUpstream           string
+	TargetRev             string
+	Action                RestackPlanAction
+	SkipResult            RestackBranchResult
+	Reparented            bool
+	OldParent             string
+	anchorGuard           git.RefUpdate
+	dependentAnchorParent bool
 }
 
 // RestackPlan describes validation specs, pre-skipped branch results, and

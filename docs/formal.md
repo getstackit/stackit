@@ -138,6 +138,8 @@ its child, then preserves a new local commit on the same marker.
 | Fault | Expected violation |
 | --- | --- |
 | `trustFork` | `KeepLocal` catches dropping a local commit recorded as a child's fork, including on older branches. |
+| `trustDependent` | `KeepLocal` catches dropping a Git commit made on top of a `--from` source. |
+| `loseSource` | `ExactReplay` catches replaying the source along with the local change after the source lands. |
 | `moveAlone` | `KeepLocal` catches clearing the only ref carrying a local commit. |
 | `staleChild` | `KeepLocal` catches relying on a child that another writer replaced after planning. |
 | `forgetParent` | `ExactReplay` catches replaying a landed parent after cleanup and restack run separately. |

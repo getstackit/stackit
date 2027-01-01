@@ -184,6 +184,7 @@ Branch metadata stores the relationship between branches and associated PR infor
 | `parentBranchName` | `*string` | Name of the parent branch |
 | `parentBranchRevision` | `*string` | Git SHA of parent at time of divergence (for detecting when restack is needed) |
 | `landedParentRevision` | `string` | On a child reparented to a worktree anchor, records the fork point it can skip because the old parent landed. Cleared when the parent or fork point changes. On an anchor that switched to trunk, preserves the landed source tip for siblings that still need to restack. |
+| `worktreeBaseHistory` | `[]string` | Inherited source commits needed to restack a `--from` worktree after the source changes. An anchor retains the boundaries its children still need. A child restacked separately records its own source revision. |
 | `prInfo` | `*PrInfoPersistence` | PR information (number, title, body, state, etc.) |
 | `scope` | `*string` | Branch scope for inherited PR prefix (e.g., `"PROJ-123"`) |
 | `lockReason` | `LockReason` | Why the branch is locked: `""`, `"user"`, or `"consolidating"` |

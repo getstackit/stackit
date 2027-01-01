@@ -1,1 +1,1 @@
-[{"n":2878,"time":"2027-01-01T01:13:25.217Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T01:13:25.215375003Z"}]}}]
+[{"n":2879,"time":"2027-01-01T01:13:26.163Z","kind":"check-passed","branch":"verify/wt-lock-recovery","commit":"e429a6416c9bf12a89b5ab58100a349d9e6029d0","title":"fix: release worktree command locks on process exit on Windows","stage":"fast","check":"test-fast","worker":"github","seconds":21,"try":1,"among":1,"landing":"6d8b18b25790b7db1fe5821330f7d09d37463663","run":"20496bc7e7b5"}]

@@ -358,3 +358,59 @@ func recordedParentRev(t *testing.T, sh *TestShell, branch string) string {
 	require.NoError(t, json.Unmarshal([]byte(sh.Output()), &meta))
 	return meta.ParentBranchRevision
 }
+
+func TestDetachPreservesCommitMadeOnWorktreeAnchor(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, parent string
+		rewrite      bool
+	}{
+		{name: "main", parent: "main"},
+		{name: "api", parent: "api"},
+		{name: "api-rewritten", parent: "api", rewrite: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parent := tc.parent
+			t.Parallel()
+			sh := NewTestShellInProcess(t)
+			create := "worktree create my-wt"
+			if parent == "api" {
+				sh.WriteFile("api.txt", "source").Run("create api -m api")
+				create += " --from api"
+			}
+			inherited := sh.revParse(parent)
+			sh.SetWorktreeBasePath(t.TempDir()).Run(create)
+			anchor := findWorktreeAnchor(t, sh)
+			path := sh.GetWorktreePath("my-wt")
+			wt := sh.InWorktree(path)
+			wt.WriteFile("anchor.txt", "local work").Git("add anchor.txt").Git("commit -m 'Commit directly on the anchor'")
+			local := sh.revParse(anchor)
+			wt.WriteFile("child.txt", "child work").Run("create child -m 'Create child'")
+			original := sh.revParse("child")
+			require.Equal(t, local, recordedParentRev(t, sh, "child"))
+
+			if parent == "main" {
+				sh.Commit("trunk.txt", "Advance trunk")
+			} else if tc.rewrite {
+				sh.WriteFile("api.txt", "rewritten source").Run("modify")
+			}
+			sh.Run("worktree detach my-wt")
+			require.NoDirExists(t, path)
+			sh.ExpectBranchParent("child", parent)
+			require.Equal(t, original, sh.revParse("child"))
+			detachedBase := recordedParentRev(t, sh, "child")
+
+			sh.Run("restack --branch child")
+			sh.CommitCount(parent, "child", 2)
+			require.Equal(t, inherited, detachedBase)
+			if parent == "api" && !tc.rewrite {
+				require.Equal(t, original, sh.revParse("child"))
+			} else {
+				require.NotEqual(t, original, sh.revParse("child"))
+			}
+			require.Equal(t, sh.revParse(parent), recordedParentRev(t, sh, "child"))
+			sh.Git("diff --name-only " + parent + "..child")
+			require.Equal(t, "anchor.txt\nchild.txt", strings.TrimSpace(sh.Output()))
+		})
+	}
+}

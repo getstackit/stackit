@@ -56,8 +56,16 @@ func DetachAction(ctx context.Context, deps Deps, opts DetachOptions) error {
 		parent = dep.Branch
 	}
 	updates := make([]engine.BranchParentUpdate, 0, len(snapshot.ChildNames))
+	originalParents := make([]engine.BranchParentUpdate, 0, len(snapshot.ChildNames))
 	for _, child := range snapshot.ChildNames {
-		updates = append(updates, engine.BranchParentUpdate{Branch: child, NewParent: parent, Mode: engine.DivergencePreserve})
+		updates = append(updates, engine.BranchParentUpdate{
+			Branch: child, NewParent: parent, FromWorktreeAnchor: entry.AnchorBranch,
+		})
+		originalParents = append(originalParents, engine.BranchParentUpdate{Branch: child, NewParent: entry.AnchorBranch})
+	}
+	snapshot.restoreParents, err = deps.Engine.PrepareParentUpdatesAfterRemovals(ctx, originalParents, nil)
+	if err != nil {
+		return fmt.Errorf("cannot prepare child rollback: %w", err)
 	}
 	reparent, err := deps.Engine.PrepareParentUpdatesAfterRemovals(ctx, updates, []string{entry.AnchorBranch})
 	if err != nil {

@@ -42,6 +42,22 @@ Create ==
     /\ recorded' = anchor /\ child' = anchor \cup {"own"}
     /\ UNCHANGED <<anchor, parentProof, sourceProof, local>>
 
+(* Detach makes the effective base the direct parent. Later ordinary
+   restack only has the child's stored replay boundary. *)
+Detach ==
+    /\ pc = "created" /\ pc' = "detached"
+    /\ recorded' = IF (Fault = "detachTrunkFork" /\ sourceProof = {})
+                      \/ (Fault = "detachSourceFork" /\ sourceProof # {})
+                   THEN recorded
+                   ELSE recorded \cap sourceProof
+    /\ anchor' = {}
+    /\ UNCHANGED <<child, parentProof, sourceProof, local>>
+ReplayDetached ==
+    /\ pc = "detached" /\ pc' = "detachedDone"
+    /\ child' = child \ recorded
+    /\ recorded' = {}
+    /\ UNCHANGED <<anchor, parentProof, sourceProof, local>>
+
 Plan ==
     /\ pc \in {"committed", "created"}
     /\ pc' = IF anchor \subseteq child \/ Fault = "moveAlone" THEN "planned" ELSE "held"
@@ -73,8 +89,9 @@ Replay ==
     /\ UNCHANGED <<anchor, sourceProof, local>>
 
 Next == Reparent \/ LandSource \/ Commit \/ CommitOnSource \/ Create \/ Plan \/ ReplaceChild
-        \/ Move \/ Replay \/ (pc \in {"held","done"} /\ UNCHANGED vars)
+        \/ Detach \/ ReplayDetached \/ Move \/ Replay
+        \/ (pc \in {"held","done","detachedDone"} /\ UNCHANGED vars)
 KeepLocal == local => "local" \in (anchor \cup child)
-ExactReplay == pc = "done" => child = (IF local THEN {"local","own"} ELSE {"own"})
+ExactReplay == pc \in {"done","detachedDone"} => child = (IF local THEN {"local","own"} ELSE {"own"})
 NoSuccessYet == ~(pc = "done" /\ local /\ sourceProof # {})
 =============================================================================

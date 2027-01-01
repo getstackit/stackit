@@ -384,7 +384,9 @@ stackit worktree detach my-feature
 Detach keeps each branch on its existing PR base, unregisters the worktree,
 and deletes the hidden anchor. For a dependent worktree, the source chosen
 with `--from` becomes the direct parent of the stack roots. Restore a missing
-source branch before detaching a stack.
+source branch before detaching a stack. A root that contains commits made
+directly on the hidden anchor keeps those commits in its replay range after
+detach.
 
 **Options:**
 - `--force`: Detach even with uncommitted changes

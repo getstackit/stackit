@@ -79,6 +79,32 @@ func (s *StackSnapshot) CheckWorktreeBaseRemoval(branch string) error {
 	return nil
 }
 
+// worktreeDetachBoundary keeps the inherited source outside the replay
+// range while including commits made directly on the anchor.
+func (e *engineImpl) worktreeDetachBoundary(ctx context.Context, branch, anchor, target string) (string, error) {
+	metadata := e.metadata.ReadMetadata(ctx, branch, anchor)
+	child, err := metadata.Get(branch)
+	if err != nil {
+		return "", err
+	}
+	marker, err := metadata.Get(anchor)
+	if err != nil {
+		return "", err
+	}
+	if child.GetParentBranchName() == nil || *child.GetParentBranchName() != anchor ||
+		marker.GetBranchType() != git.BranchTypeWorktreeAnchor {
+		return "", fmt.Errorf("branch %s is no longer a child of worktree anchor %s", branch, anchor)
+	}
+	recorded := getStringValue(child.GetParentBranchRevision())
+	if recorded != "" && child.GetLandedParentRevision() == recorded {
+		valid, err := e.git.IsAncestor(ctx, recorded, branch)
+		if err != nil || !valid {
+			recorded = ""
+		}
+	}
+	return e.anchorUpstream(ctx, branch, target, child, marker, recorded, false)
+}
+
 // WorktreeAnchorDeletion holds the exact refs checked before worktree removal.
 type WorktreeAnchorDeletion struct {
 	Delete  func(context.Context) error

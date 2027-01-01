@@ -1,1 +1,1 @@
-[{"n":2710,"time":"2027-01-01T00:56:25.224Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-01T00:56:25.217720409Z"}]}}]
+[{"n":2711,"time":"2027-01-01T00:56:36.693Z","kind":"check-passed","branch":"verify/wt-authority","commit":"1fff393624209e97b4c9961f85cea79b9b9cc7a9","title":"fix: protect CLI mutations from overlapping worktree transfers","stage":"fast","check":"test-git","worker":"github","seconds":110,"try":1,"among":3,"landing":"79135fa35908a1057a206630c58b29735efe3550","run":"73efea3f0429"}]

@@ -1,1 +1,1 @@
-[{"n":3939,"time":"2027-01-01T15:04:14.55Z","kind":"noted","changes":{"queue/main":[{"at":["stacks","on","fix/abort-local-edits"],"to":"main"},{"at":["stacks","on","fix/ownership-progress"],"to":"main"},{"at":["stacks","on","fix/sync-fresh-worktree"],"to":"main"}]}}]
+[{"n":3940,"time":"2027-01-01T15:04:26.994Z","kind":"work-pushed","branch":"fix/protect-worktree-setup","commit":"03fca44165663d60d2825dcce62c3f832dbf522d","title":"fix: protect worktrees while post-create hooks run","by":"jonnii"}]

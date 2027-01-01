@@ -274,3 +274,12 @@ updates only the immediate pin. Detaching either dependent converts its pin
 to an ordinary parent edge and leaves the other edge intact. Git fixtures
 compare all three tips and check both detach orders. Worktree separately
 covers fan-out, landing and dirty peers.
+
+## Ownership changes during undo
+
+UndoTransfer models changes to the registration or parent metadata of an
+unchanged ancestor between inspection and publication. Undo verifies those
+refs (including absence) inside the same Git transaction as the restore.
+The CLI reserves exclusive ownership for undo and abort. Git checkout state
+is checked separately. A direct Git checkout or filesystem edit racing the
+transaction remains outside the guarantee.

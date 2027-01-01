@@ -15,7 +15,7 @@ import (
 // invocation uses a different checkout of the same common Git directory.
 func TestWorktreeAuthority(t *testing.T) {
 	t.Parallel()
-	for _, outer := range []string{"modify", "create", "worktree attach", "worktree repair", "worktree detach"} {
+	for _, outer := range []string{"modify", "create", "worktree attach", "worktree repair", "worktree detach", "undo", "abort"} {
 		t.Run(outer, func(t *testing.T) {
 			t.Parallel()
 			sh := NewTestShellInProcess(t)
@@ -29,7 +29,7 @@ func TestWorktreeAuthority(t *testing.T) {
 				cmd = sub
 			}
 			cmd.SetContext(t.Context())
-			transfer := strings.HasPrefix(outer, "worktree ")
+			transfer := strings.HasPrefix(outer, "worktree ") || outer == "undo" || outer == "abort"
 			here, other := peer, sh
 			if transfer {
 				here, other = sh, peer

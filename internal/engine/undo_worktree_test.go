@@ -158,3 +158,51 @@ func TestUndoCreateInLinkedCheckout(t *testing.T) {
 	require.Equal(t, "topic", head)
 	require.False(t, eng.BranchNames().Contains("child"))
 }
+
+// An unchanged ancestor is part of the decision to restore a descendant.
+// Change only that input immediately before the ref transaction.
+func TestUndoOwnershipConflict(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{"claim", "replace", "parent"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := scenario.NewScenario(t, testhelpers.BasicSceneSetup)
+			s.WithInitialCommit().CreateBranch("base").Commit("base").TrackBranch("base", "main")
+			s.CreateBranch("child").Commit("child").TrackBranch("child", "base")
+			register := func(path string) {
+				t.Helper()
+				require.NoError(t, s.Engine.RegisterWorktree(ctx, engine.WorktreeRegistration{
+					AnchorBranch: "base", Path: engine.WorktreePath(path),
+				}))
+			}
+			if change == "replace" {
+				register(s.Scene.Dir)
+			}
+			require.NoError(t, s.Engine.TakeSnapshot(ctx, snapshotOpts("modify")))
+			id := s.Engine.LastSnapshotID()
+			s.Commit("new tip")
+			tip, err := s.Scene.Repo.GetRevision("child")
+			require.NoError(t, err)
+			writer := &undoWriter{Runner: s.Git}
+			eng, err := engine.NewEngine(ctx, engine.Options{RepoRoot: s.Scene.Dir, Trunk: "main", Git: writer})
+			require.NoError(t, err)
+			writer.beforeWrite = func() {
+				switch change {
+				case "parent":
+					s.RunGit("update-ref", "-d", git.MetadataRefName("base"))
+				case "claim":
+					register(t.TempDir())
+				case "replace":
+					require.NoError(t, s.Engine.UnregisterWorktree(ctx, "base"))
+					register(t.TempDir())
+				}
+			}
+			require.ErrorContains(t, eng.RestoreSnapshot(ctx, id), "atomic")
+			require.Nil(t, writer.beforeWrite)
+			got, err := s.Scene.Repo.GetRevision("child")
+			require.NoError(t, err)
+			require.Equal(t, tip, got)
+		})
+	}
+}

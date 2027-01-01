@@ -166,7 +166,7 @@ func (c checker) worktreeConcurrency() error {
 		{"earlyUnlock", "Authority", "Read -> Begin -> Publish", fixture + "modify"},
 		{"lateLock", "Authority", "Begin -> Read -> Publish", fixture + "worktree_attach"},
 		{"twoTransfers", "Exclusive", "Begin -> Compete", fixture + "worktree_repair"},
-	}, fixture+"create", fixture+"worktree_detach")
+	}, fixture+"create", fixture+"worktree_detach", fixture+"undo", fixture+"abort")
 }
 
 func (c checker) pathRepair() error {
@@ -223,4 +223,14 @@ func (c checker) worktreeGraph() error {
 		{"flatten", parents, web + " -> DetachDocs", chain + "web"},
 		{"moveChild", parents, "Rename -> DetachDocs -> DetachWeb", chain + "docs"},
 	}, "TestMissingWorktreeBaseHoldsOnlyDependentStack", "TestDependentWorktreeHoldsActiveSession")
+}
+
+func (c checker) undoTransfer() error {
+	const fixture = "TestUndoOwnershipConflict/"
+	const authority = "StillAuthorized"
+	return c.protocol("UndoTransfer", "./internal/engine", []mutation{
+		{"ignoreAbsent", authority, "Inspect -> Claim -> Publish", fixture + "claim"},
+		{"ignorePresent", authority, "Inspect -> Replace -> Publish", fixture + "replace"},
+		{"ignoreEdge", authority, "Inspect -> Untrack -> Publish", fixture + "parent"},
+	})
 }

@@ -51,13 +51,22 @@ func (e *engineImpl) snapshotUpdates(ctx context.Context, snapshot *Snapshot) ([
 	for name, sha := range snapshot.MetadataSHAs {
 		compare(name, git.MetadataRefName(name), current[name], sha)
 	}
-	if err := e.checkSnapshotOwners(ctx, touched, current, snapshot.MetadataSHAs); err != nil {
+	leases := make(map[string]string)
+	if err := e.checkSnapshotOwners(ctx, touched, leases, current, snapshot.MetadataSHAs); err != nil {
 		return nil, err
+	}
+	// Changed metadata already has a lease. Git rejects two operations
+	// on the same ref in one transaction.
+	for _, update := range updates {
+		delete(leases, update.RefName)
+	}
+	for ref, sha := range leases {
+		updates = append(updates, git.RefUpdate{RefName: ref, OldSHA: sha, VerifyOnly: true})
 	}
 	return updates, nil
 }
 
-func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string]bool, graphs ...MetadataSHAMap) error {
+func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string]bool, leases map[string]string, current, saved MetadataSHAMap) error {
 	checkouts, err := e.git.ListWorktrees(ctx)
 	if err != nil {
 		return err
@@ -85,11 +94,15 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 	}
 	// A sibling may have switched branches. Check descendants in both graphs
 	// so a delete or a restore cannot cross the ownership boundary either way.
-	for _, graph := range graphs {
+	for _, graph := range []MetadataSHAMap{current, saved} {
 		seen := map[string]bool{}
 		for name := range touched {
 			for branch := name; branch != "" && !seen[branch]; {
 				seen[branch] = true
+				// Both walks depend on the current registration, including
+				// its absence. A missing parent can also gain metadata.
+				leases[git.WorktreeRefName(branch)] = owners[branch].RegistrationSHA
+				leases[git.MetadataRefName(branch)] = current[branch]
 				if owner, ok := owners[branch]; ok {
 					if owner.Err != nil {
 						return owner.Err

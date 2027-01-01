@@ -56,6 +56,7 @@ func (r *runner) VerifyRef(ctx context.Context, refName string) error {
 
 // RefUpdate represents a single reference update operation.
 type RefUpdate struct {
+	VerifyOnly   bool // Require OldSHA (empty means absent) without writing the ref.
 	RefName      string
 	NewSHA       string
 	OldSHA       string // Optional: for optimistic locking verification
@@ -73,6 +74,15 @@ func (r *runner) UpdateRefs(ctx context.Context, updates []RefUpdate, reflogMess
 	var stdin strings.Builder
 	for _, update := range updates {
 		switch {
+		case update.VerifyOnly:
+			if strings.ContainsAny(update.RefName, " \t\r\n") {
+				return fmt.Errorf("invalid ref to verify: %q", update.RefName)
+			}
+			fmt.Fprintf(&stdin, "verify %s", update.RefName)
+			if update.OldSHA != "" {
+				fmt.Fprintf(&stdin, " %s", update.OldSHA)
+			}
+			stdin.WriteByte('\n')
 		case update.IsDelete && update.OldSHA != "":
 			fmt.Fprintf(&stdin, "delete %s %s\n", update.RefName, update.OldSHA)
 		case update.IsDelete:
@@ -95,7 +105,9 @@ func (r *runner) UpdateRefs(ctx context.Context, updates []RefUpdate, reflogMess
 		return fmt.Errorf("atomic ref update failed: %w", err)
 	}
 	for _, update := range updates {
-		r.markRefChanged(update.RefName)
+		if !update.VerifyOnly {
+			r.markRefChanged(update.RefName)
+		}
 	}
 	return nil
 }

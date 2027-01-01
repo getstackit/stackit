@@ -590,6 +590,7 @@ func (r *runner) GetWorktreeCurrentBranch(ctx context.Context, worktreePath Work
 // WorktreeRegistration is one entry under WorktreeRefPrefix. Err is set when
 // the entry cannot be read or parsed; Meta is nil then.
 type WorktreeRegistration struct {
+	SHA  string // Object read while checking ownership.
 	Meta *WorktreeMeta
 	Err  error
 }
@@ -621,7 +622,7 @@ func (r *runner) ListWorktreeRegistrations(ctx context.Context) (map[string]Work
 			result[stackRoot] = WorktreeRegistration{Err: fmt.Errorf("failed to unmarshal worktree metadata for %s: %w", stackRoot, err)}
 			continue
 		}
-		result[stackRoot] = WorktreeRegistration{Meta: &meta}
+		result[stackRoot] = WorktreeRegistration{SHA: sha, Meta: &meta}
 	}
 
 	return result, nil

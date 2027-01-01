@@ -228,6 +228,5 @@ func reportUnresetWorktree(out output.Output, result engine.ContinueRebaseResult
 	}
 	out.Warn("Worktree %s still has %s checked out at the pre-rebase content because %s.",
 		result.UnresetWorktree, result.BranchName, result.UnresetReason)
-	out.Warn("Commit or discard the changes there, then run 'git reset --hard %s' in that worktree.",
-		result.BranchName)
+	out.Warn("The staged diff may include a reversal of the rebase. Inspect 'git status' and 'git diff --cached' there and save your edits separately before updating the checkout.")
 }

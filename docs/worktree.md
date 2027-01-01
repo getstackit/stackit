@@ -462,6 +462,13 @@ restore, save it in the affected checkout and retry `stackit abort`. If
 another commit has landed there, resolve the conflict and run
 `stackit continue` to keep the restack.
 
+If a sibling has edits when you run `stackit continue`, Stackit can move
+its branch while leaving the index and files untouched. If a later conflict
+stops the restack, `stackit abort` can reverse that move without changing
+the edits. The same checkout must still hold the branch with the same
+index and tracked files. If you keep the restack, inspect the staged diff
+before committing in the sibling. It may reverse the resolved changes.
+
 ### Recover an anchor left by an old detach undo
 
 In v0.32.0, undoing a detach could bring back a hidden anchor without its

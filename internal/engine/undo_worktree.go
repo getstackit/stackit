@@ -94,6 +94,22 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 	if err != nil {
 		return err
 	}
+	for name, move := range verified {
+		if move.Held == nil {
+			continue
+		}
+		path := checkouts.PathForBranch(name)
+		if path == "" || path != move.Held.Path {
+			return fmt.Errorf("cannot restore %s: its checkout changed after continue", name)
+		}
+		now, err := git.InspectHeldCheckout(ctx, path, name, move.After)
+		if err != nil {
+			return fmt.Errorf("cannot verify held checkout of %s: %w", name, err)
+		}
+		if *now != *move.Held {
+			return fmt.Errorf("cannot restore %s: the index or tracked files in %s changed after continue", name, path)
+		}
+	}
 	local, err := git.CanonicalWorktreePath(e.worktreeRoot())
 	if err != nil {
 		return err
@@ -118,6 +134,11 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 			continue
 		}
 		move, ok := verified[wt.Branch]
+		if move.Held != nil && move.Held.Path == wt.Path && !wt.Prunable {
+			// The index still belongs to the original tip. Undo the ref
+			// publication alone, preserving both layers of local edits.
+			continue
+		}
 		if !ok || move.Path != wt.Path || wt.Prunable {
 			return fmt.Errorf("cannot restore %s: checked out in another worktree at %s. Choose a snapshot that preserves that checkout or undo the local change manually", wt.Branch, path)
 		}

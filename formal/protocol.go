@@ -148,6 +148,7 @@ func (c checker) worktreeAbort() error {
 	const fixture = "TestAbortRestackedWorktree/"
 	const unwind = " -> Inspect -> Unwind"
 	const safe = "SafeAbort"
+	const restored = "Restored"
 	return c.protocol("WorktreeAbort", "./internal/integration", []mutation{
 		{"earlyAbort", "Retryable", "Peer(commit) -> Inspect", fixture + "commit"},
 		{"ignoreEdit", safe, "Peer(edit)" + unwind, fixture + "edit"},
@@ -155,7 +156,9 @@ func (c checker) worktreeAbort() error {
 		{"blindMetadata", safe, "Peer(metadata)" + unwind, fixture + "metadata"},
 		{"trackedOnly", safe, "Peer(collision)" + unwind, fixture + "collision"},
 		{"skipPrepare", safe, "Peer(refLock)" + unwind, "TestAbortRefPreflight"},
-		{"refsOnly", "Restored", "Inspect -> Unwind -> Restore", fixture + "clean"},
+		{"refsOnly", restored, "Inspect -> Unwind -> Restore", fixture + "clean"},
+		{"overwriteHeld", restored, "ContinueHeld -> Inspect -> Unwind -> Restore", "TestAbortAfterContinueHeldSibling/unchanged"},
+		{"ignoreHeldIndex", safe, "ContinueHeld -> Restage" + unwind, "TestAbortAfterContinueHeldSibling/restaged"},
 	}, "TestRollbackAfterPrefixRename/feat", "TestRollbackAfterPrefixRename/feat/one")
 }
 

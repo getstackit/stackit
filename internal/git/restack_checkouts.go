@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -133,6 +134,31 @@ type RestackMove struct {
 	Before, After                 string
 	MetadataBefore, MetadataAfter string
 	Path                          WorktreePath
+	// Held identifies a checkout whose index and files continue left alone.
+	// Abort can reverse the refs without writing to this checkout.
+	Held *HeldCheckout `json:",omitempty"`
+}
+
+type HeldCheckout struct {
+	Path            WorktreePath
+	Staged, Working string
+}
+
+// InspectHeldCheckout fingerprints tracked contents using a private index
+// and object directory. No drafts are written into the repository.
+func InspectHeldCheckout(ctx context.Context, path WorktreePath, branch, tip string) (*HeldCheckout, error) {
+	c, err := NewWorktreeComparison(path.String())
+	if err != nil {
+		return nil, err
+	}
+	state, err := c.capture(ctx, path, "-u")
+	if err := errors.Join(err, c.Close()); err != nil {
+		return nil, err
+	}
+	if state.Branch != branch || state.Head != tip {
+		return nil, fmt.Errorf("checkout at %s no longer holds the expected tip of %s", path, branch)
+	}
+	return &HeldCheckout{Path: path, Staged: state.Staged, Working: state.Working}, nil
 }
 
 // Moves returns completed moves for the interrupted command's continuation.

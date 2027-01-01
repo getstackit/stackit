@@ -1,7 +1,7 @@
 -------------------------- MODULE WorktreeAbort --------------------------
 CONSTANT Fault
-\* A successful publication refreshed a sibling before a later rebase
-\* stopped. The continuation binds both ref pairs to this operation.
+\* A publication moved a sibling before a later rebase stopped. Continue
+\* may have left the sibling's drafts in place instead of refreshing it.
 VARIABLES pc, change, live, tip, files, attached
 vars == <<pc, change, live, tip, files, attached>>
 Init ==
@@ -14,7 +14,15 @@ Peer(t) ==
     /\ files' = IF t \in {"edit","collision"} THEN "draft" ELSE files
     /\ UNCHANGED <<pc, live, attached>>
 
-Allowed == CASE change = "none" -> TRUE
+ContinueHeld ==
+    /\ pc = "conflict" /\ change = "none" /\ change' = "held"
+    /\ files' = "draft" /\ UNCHANGED <<pc, live, tip, attached>>
+Restage ==
+    /\ pc = "conflict" /\ change = "held" /\ change' = "restaged"
+    /\ files' = "newDraft" /\ UNCHANGED <<pc, live, tip, attached>>
+
+Allowed == CASE change \in {"none", "held"} -> TRUE
+             [] change = "restaged" -> Fault = "ignoreHeldIndex"
              [] change = "commit" -> Fault = "blindTip"
              [] change = "metadata" -> Fault = "blindMetadata"
              [] change = "collision" -> Fault = "trackedOnly"
@@ -31,14 +39,15 @@ Unwind ==
 Restore ==
     /\ pc = "aborted" /\ pc' = "done" /\ attached' = TRUE
     /\ tip' = "original"
-    /\ files' = IF Fault = "refsOnly" THEN files ELSE "original"
+    /\ files' = IF Fault = "refsOnly" \/ (change = "held" /\ Fault # "overwriteHeld")
+                THEN files ELSE "original"
     /\ UNCHANGED <<change, live>>
 
 Next == (\E t \in {"edit", "collision", "commit", "metadata", "refLock"} : Peer(t))
-        \/ Inspect \/ Unwind \/ Restore
+        \/ ContinueHeld \/ Restage \/ Inspect \/ Unwind \/ Restore
         \/ (pc \in {"done","refused"} /\ UNCHANGED vars)
 Retryable == pc = "refused" => live
-SafeAbort == ~live => change = "none"
-Restored == pc = "done" => (attached /\ tip = "original" /\ files = tip)
+SafeAbort == ~live => change \in {"none", "held"}
+Restored == pc = "done" => (attached /\ tip = "original" /\ files = (IF change = "held" THEN "draft" ELSE tip))
 NoSuccessYet == pc # "done"
 =========================================================================

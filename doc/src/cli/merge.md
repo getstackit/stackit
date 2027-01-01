@@ -13,6 +13,10 @@ stackit merge status
 stackit merge next --dry-run
 ```
 
-`merge next` returns after enabling automerge. Add `--wait` to wait for the merge and restack the remaining branches.
+Use `merge status --all` to browse the team's stacks, `--no-interactive` for
+a text snapshot or `--json` for scripts. In the terminal, press `r` to refresh
+and `q` to quit.
 
-[Related guide](/start/submit.md) · [Global flags](/cli/reference.md#global-flags) · [All commands](/cli/reference.md)
+`merge next` returns after enabling auto-merge. Add `--wait` to wait for the merge and restack the remaining branches.
+
+[Check readiness and choose a merge strategy](/workflows/merge.md) · [Global flags](/cli/reference.md#global-flags) · [All commands](/cli/reference.md)

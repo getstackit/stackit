@@ -72,6 +72,9 @@ stackit worktree attach my-feature
 
 This creates a worktree for an existing stack that wasn't originally created with `-w`. Useful when you want to work on an existing stack in isolation.
 
+If the command stops partway through, [resume the attachment](../guide/troubleshooting.md#interrupted-worktree-attachment)
+with the same branch and worktree name.
+
 ## Detaching a Worktree
 
 Stop working in a worktree while keeping all of its branches:
@@ -110,7 +113,14 @@ goes with it.
 
 ## Automatic Cleanup
 
-During $$stackit sync$$, worktrees for merged stacks are automatically cleaned up when `worktree.autoClean` is enabled (the default).
+With `worktree.autoClean` enabled (the default), $$stackit sync$$ can remove
+clean, empty worktrees after their branches land. It keeps the linked
+checkout you're running it from. Return to the main checkout and run
+`stackit sync` again to finish cleanup.
+
+Automatic cleanup also keeps worktrees with ignored files. Inspect them
+with `git status --short --ignored -uall` in the affected checkout and
+move anything you want to keep before pruning manually.
 
 ## Configuration Options
 

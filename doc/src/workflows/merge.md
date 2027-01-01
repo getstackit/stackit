@@ -17,19 +17,35 @@ stackit merge status
 stackit merge next --dry-run
 ```
 
-Check the target branch, approvals and required checks. These workflows use
-GitHub automerge. Confirm your repository allows it and that you have permission
-to merge. Resolve failing checks before proceeding.
+`stackit merge status` groups open GitHub PRs by their base branches, even
+when you haven't checked them out. You see the whole stack if it contains
+one of your PRs or an unpublished local branch. Use `--all` for the team.
+
+In a terminal, select a PR with ↑/↓ or `j`/`k` to see its base, checks,
+unresolved threads and URL. Press `r` to refresh and `q` to quit. Stackit
+shows suggested commands for you to run separately.
+
+**Ready** means GitHub reports the PR can merge into its current base.
+A ready `cart-api` can still have a blocked `cart-ui`. The suggested drain
+count estimates how many PRs could land in order from trunk. GitHub may
+run checks again when the UI starts targeting trunk.
+
+Use `--no-interactive` for a text snapshot or `--json` for scripts.
+If GitHub is unavailable, Stackit warns and shows only local stacks.
+Cached PRs have unknown readiness.
+
+To request auto-merge when publishing a PR, see
+[auto-merge on submit](../start/submit.md#request-auto-merge).
 
 ## Choose one merge strategy
 
 === "One PR"
 
-    `stackit merge next --wait` enables automerge for the bottom PR, waits
+    `stackit merge next --wait` requests auto-merge for the bottom PR, waits
     for it to land, then updates trunk and restacks the remaining branches.
     Use this when the API is approved but the UI is still under review.
 
-    Without `--wait`, `stackit merge next` returns after enabling automerge.
+    Without `--wait`, `stackit merge next` returns after enabling auto-merge.
     Run `stackit sync --restack` after GitHub merges the PR.
 
 === "In order"
@@ -43,8 +59,14 @@ to merge. Resolve failing checks before proceeding.
 
     `stackit merge ship --dry-run` previews consolidation. Run
     `stackit merge ship` to open a new PR containing the stack and enable
-    automerge. Check the new PR's required reviews and CI. The combined
+    auto-merge. Check the new PR's required reviews and CI. The combined
     change reaches trunk in one merge.
+
+If the repository disables auto-merge or the PR belongs to a
+[native GitHub Stack](../integrations/github-stacks.md), `merge next --wait`
+and `merge drain` can wait for GitHub to report the PR as mergeable and
+then merge it directly. Without `--wait`, `merge next` stops if it can't
+enable auto-merge.
 
 ## Verify what remains
 

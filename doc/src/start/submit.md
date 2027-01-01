@@ -64,6 +64,26 @@ For the full stack, use `--stack` or its shorthand alias.
 stackit ss  # Equivalent to: stackit submit --stack
 ```
 
+### Request auto-merge
+
+To ask GitHub to merge eligible PRs once required reviews and checks pass, run
+
+```bash
+stackit submit --stack --merge-when-ready
+```
+
+Stackit requests auto-merge for every submitted PR targeting trunk, including
+unchanged PRs. For example, if `cart-ui` targets `cart-api`, enabling auto-merge
+on the UI would merge it into the API branch. Stackit skips it and warns you.
+After the API lands, run `stackit sync --restack`, check the UI's new base
+with `stackit submit --stack --dry-run`, then repeat the command above.
+
+Check the warnings even when submission succeeds. GitHub can decline
+auto-merge if the PR is already mergeable, has unstable checks, belongs
+to a native GitHub Stack or the repository disables auto-merge. Stackit
+leaves the PR open in these cases. Other errors can fail the command after
+publishing the PRs. Once you've resolved the error, repeat the submission.
+
 ## Submission ordering
 
 When submitting PRs, stackit optimizes for both speed and PR number ordering:
@@ -157,7 +177,9 @@ Launches an interactive wizard to guide you through merging options.
 stackit merge next --wait
 ```
 
-Merges the bottom-most unmerged PR using GitHub automerge, then restacks remaining branches.
+Waits for the bottom PR to merge, then restacks the remaining branches.
+See [merge strategies](../workflows/merge.md#choose-one-merge-strategy)
+for what happens when GitHub disables auto-merge.
 
 ### Consolidate and merge
 

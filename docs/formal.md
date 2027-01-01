@@ -14,6 +14,7 @@ mise run formal Checkout
 mise run formal Ownership
 mise run formal WorktreeLifecycle
 mise run formal WorktreeCleanup
+mise run formal AnchorRemoval
 mise run formal WorktreeUndo
 mise run formal WorktreeConcurrency PathRepair WorktreeCrash
 mise run formal Handoff ArchiveRecovery WorktreeGraph UndoTransfer
@@ -215,6 +216,15 @@ process death during rollback or a second transfer after authorization.
 and parent respectively.
 
 ## Automatic cleanup and sessions
+
+[AnchorRemoval.tla](../formal/AnchorRemoval.tla) checks that retiring a
+worktree marker leaves a local commit reachable from another branch.
+The checker lets either ref change after inspection. Ignoring the local
+commit or omitting either ref check must violate `KeepWork`. The model
+covers one protecting branch and assumes atomic Git ref updates.
+[Removal fixtures](../internal/actions/worktree/actions_test.go) cover
+detach, force, prune and ref races. The [sync fixture](../internal/actions/sync/worktree_cleanup_test.go)
+checks automatic cleanup.
 
 `mise run formal WorktreeCleanup` checks [sync cleanup](../formal/WorktreeCleanup.tla).
 The checkout running sync must survive automatic cleanup. The Git fixture

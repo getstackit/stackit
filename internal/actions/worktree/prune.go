@@ -42,6 +42,10 @@ func PruneAction(ctx context.Context, deps Deps, opts PruneOptions) (*PruneResul
 			continue
 		}
 		if opts.DryRun {
+			if _, err := snapshotWorktree(ctx, deps, &wt); err != nil {
+				result.Skipped = append(result.Skipped, SkippedEntry{Name: name, Reason: err.Error()})
+				continue
+			}
 			result.Pruned = append(result.Pruned, name)
 			continue
 		}

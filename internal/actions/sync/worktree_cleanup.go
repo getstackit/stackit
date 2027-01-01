@@ -100,6 +100,15 @@ func cleanOrphanedWorktrees(ctx context.Context, deps Deps, dirtyAnchors dirtyAn
 			deps.Out.Info("Keeping worktree %s: %s", wt.DisplayName(), reason)
 			continue
 		}
+		var deletion *engine.WorktreeAnchorDeletion
+		if anchorExists {
+			var err error
+			deletion, err = deps.Engine.PrepareWorktreeAnchorDeletion(ctx, wt.AnchorBranch)
+			if err != nil {
+				result.Errors = append(result.Errors, err.Error())
+				continue
+			}
+		}
 		deps.Out.Info("Removing empty worktree %s", wt.AnchorBranch)
 
 		_, removeErr := os.Stat(wt.Path.String())
@@ -125,8 +134,8 @@ func cleanOrphanedWorktrees(ctx context.Context, deps Deps, dirtyAnchors dirtyAn
 			continue
 		}
 
-		if anchorExists {
-			if deleteErr := deps.Engine.DeleteBranch(ctx, anchorBranch); deleteErr != nil {
+		if deletion != nil {
+			if deleteErr := deletion.Delete(ctx); deleteErr != nil {
 				result.Errors = append(result.Errors,
 					"failed to delete anchor branch "+wt.AnchorBranch+": "+deleteErr.Error())
 				deps.Out.Debug("Failed to delete anchor branch %s: %v", wt.AnchorBranch, deleteErr)

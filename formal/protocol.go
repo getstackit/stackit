@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/getstackit/stackit/formal/internal/replay"
 )
@@ -33,11 +34,16 @@ func (c checker) protocol(model, pkg string, mutations []mutation, extra ...stri
 		}
 		cases = append(cases, m.fixture)
 	}
+	slices.Sort(cases)
+	cases = slices.Compact(cases)
 	rows, err := replay.Run(pkg, cases)
 	if err != nil {
 		return err
 	}
-	if model == "Ownership" {
+	switch model {
+	case "Handoff":
+		return c.replayWorktrees(model+"Replay", rows, cases)
+	case "Ownership":
 		return c.replayWorktrees(model+"Replay", rows, []string{"TestCompetingWorktreeRegistrations/anchor", "TestCompetingWorktreeRegistrations/path"})
 	}
 	return nil
@@ -182,4 +188,18 @@ func (c checker) worktreeCrash() error {
 		{"skipParent", "Reachable", detach + retry + " -> Delete", fixture + "remove"},
 		{"skipRepair", "Finished", detach + " -> Unparent -> Delete" + retry, fixture + "delete"},
 	}, fixture+"unparent")
+}
+
+func (c checker) handoff() error {
+	const fixture = "TestCleanupAfterScan/"
+	const claim = "Scan -> Claim -> Stale("
+	const keep = "KeepCheckout"
+	return c.protocol("Handoff", "./internal/integration", []mutation{
+		{"release", "PreserveSuccessor", claim + "release)", fixture + "release"},
+		{"renew", "PreserveSuccessor", claim + "renew)", fixture + "renew"},
+		{"ignoreClaim", keep, claim + "renew) -> Check", fixture + "renew"},
+		{"branch", keep, "Scan -> Edit(branch) -> Check", fixture + "branch"},
+		{"detached", keep, "Scan -> Edit(detached) -> Check", fixture + "detached"},
+		{"ignored", keep, "Scan -> Edit(ignored) -> Check", fixture + "ignored"},
+	})
 }

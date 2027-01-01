@@ -2,6 +2,8 @@ package sync
 
 import (
 	"context"
+	"errors"
+	"os"
 	"time"
 
 	"github.com/getstackit/stackit/internal/engine"
@@ -91,7 +93,12 @@ func cleanOrphanedWorktrees(ctx context.Context, deps Deps, dirtyAnchors dirtyAn
 		}
 		deps.Out.Info("Removing empty worktree %s", wt.AnchorBranch)
 
-		_, removeErr := worktreeutil.RemovePath(ctx, deps.Engine, wt.Path, worktreeutil.RemovalAutomatic)
+		_, removeErr := os.Stat(wt.Path.String())
+		if errors.Is(removeErr, os.ErrNotExist) {
+			removeErr = nil // retain the existing missing-registration cleanup
+		} else if removeErr == nil {
+			removeErr = worktreeutil.RemoveAutomaticCheckout(ctx, deps.Engine, wt.Path, wt.AnchorBranch, deps.Engine.Trunk().Name())
+		}
 		if removeErr != nil {
 			result.Errors = append(result.Errors,
 				"failed to remove worktree at "+wt.Path.String()+": "+removeErr.Error())

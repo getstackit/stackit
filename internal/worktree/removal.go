@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/worktree/session"
 )
 
@@ -45,14 +46,15 @@ func RemovePath(ctx context.Context, eng WorktreeRemover, path engine.WorktreePa
 		return false, fmt.Errorf("inspect worktree path %s: %w", path, err)
 	}
 
-	if policy == RemovalAutomatic {
+	switch policy {
+	case RemovalAutomatic:
 		if err := CheckAutomaticRemoval(ctx, eng, path); err != nil {
 			return false, err
 		}
-	}
-	if policy == RemovalAutomatic || policy == RemovalCleanup {
+		err = removeAfterScan(ctx, eng, path, nil)
+	case RemovalCleanup:
 		err = RemoveInactive(ctx, eng, path)
-	} else {
+	default:
 		err = session.WithCheckoutLock(path, func() error {
 			if reason := session.Read(path).RemovalBlocker(); reason != "" {
 				return fmt.Errorf("worktree %s: %s", path, reason)
@@ -64,6 +66,60 @@ func RemovePath(ctx context.Context, eng WorktreeRemover, path engine.WorktreePa
 		})
 	}
 	return err == nil, err
+}
+
+// RemoveAutomaticCheckout rechecks the candidate selected by sync. A new
+// branch can be clean and Git would happily remove its checkout.
+func RemoveAutomaticCheckout(ctx context.Context, eng interface {
+	WorktreeRemover
+	ListWorktrees(context.Context) (git.WorktreeList, error)
+}, path engine.WorktreePath, branch, mergedInto string) error {
+	return removeAfterScan(ctx, eng, path, func() error {
+		list, err := eng.ListWorktrees(ctx)
+		if err != nil {
+			return err
+		}
+		canonical, err := git.CanonicalWorktreePath(path)
+		if err != nil {
+			return err
+		}
+		for _, wt := range list {
+			if wt.Path != canonical {
+				continue
+			}
+			if wt.Branch == branch {
+				return nil
+			}
+			// An empty managed worktree can be detached at a landed
+			// tip. Preserve detached commits not reachable from trunk.
+			if wt.Branch == "" && mergedInto != "" {
+				r := git.NewRunnerWithPath(path.String(), nil)
+				merged, err := r.IsAncestor(ctx, "HEAD", git.BranchRefName(mergedInto))
+				if err != nil {
+					return err
+				}
+				if merged {
+					return nil
+				}
+			}
+			break
+		}
+		return fmt.Errorf("checkout of %s changed during cleanup", branch)
+	})
+}
+
+func removeAfterScan(ctx context.Context, eng WorktreeRemover, path engine.WorktreePath, validate func() error) error {
+	return session.WithCheckoutLock(path, func() error {
+		if validate != nil {
+			if err := validate(); err != nil {
+				return err
+			}
+		}
+		if err := CheckAutomaticRemoval(ctx, eng, path); err != nil {
+			return err
+		}
+		return eng.RemoveWorktree(ctx, path)
+	})
 }
 
 // RemoveInactive rechecks the session after preflight and holds the same

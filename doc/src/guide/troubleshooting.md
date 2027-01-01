@@ -55,6 +55,11 @@ If you already ran `git rebase --abort`, Stackit may still need to roll
 back earlier steps. Save any new tracked edits with `git stash` before
 retrying `stackit abort`. Even `--force` leaves those edits in place.
 
+If Git reapplies an autostash during abort, Stackit tries to return to
+the original branch before asking you to save those edits. A submodule
+checked out at a different commit alone won't block rollback. A staged
+submodule update still counts as a change to the parent repository.
+
 **If the operation finished**, save your current edits and run `stackit undo`
 to choose a snapshot. Stackit can refuse an older snapshot if another
 checkout changed a branch or its metadata, or if restoring a detached

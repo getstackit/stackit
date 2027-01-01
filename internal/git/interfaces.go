@@ -207,6 +207,7 @@ type WorktreeOperations interface {
 	GetWorktreeCurrentBranch(ctx context.Context, worktreePath WorktreePath) (string, error)
 	ResetWorktreeWorkingDir(ctx context.Context, worktreePath WorktreePath) error
 	WorktreeHasUncommittedChanges(ctx context.Context, worktreePath WorktreePath) (bool, error)
+	WorktreeHasEditsBlockingRestore(ctx context.Context, worktreePath WorktreePath) (bool, error)
 	WorktreeHasTrackedChanges(ctx context.Context, worktreePath WorktreePath) (bool, error)
 	// WorktreeResetBlocker reports why resetting worktreePath to incomingRev
 	// would destroy work, or "" when it is safe.

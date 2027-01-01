@@ -480,6 +480,25 @@ func (r *runner) WorktreeHasUncommittedChanges(ctx context.Context, worktreePath
 	return strings.TrimSpace(out) != "", nil
 }
 
+// WorktreeHasEditsBlockingRestore checks for edits a snapshot restore could overwrite.
+// After rebase --abort, a submodule checkout can still be at the other
+// commit. A superproject stash cannot save that difference. Ignore only
+// that unstaged mismatch, keeping staged gitlinks and other edits protected.
+func (r *runner) WorktreeHasEditsBlockingRestore(ctx context.Context, path WorktreePath) (bool, error) {
+	status, err := r.RunRaw(ctx, "-C", path.String(), "status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=none")
+	if err != nil {
+		return false, err
+	}
+	for entry := range strings.SplitSeq(status, "\x00") {
+		// Ordinary entry, unchanged index, modified checkout, submodule
+		// commit changed with no modified or untracked nested files.
+		if entry != "" && !strings.HasPrefix(entry, "1 .M SC.. ") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // WorktreeHasTrackedChanges reports whether a worktree has staged or unstaged
 // changes to tracked files, ignoring untracked ones — equivalent to
 // `git status --porcelain --untracked-files=no` returning empty output.

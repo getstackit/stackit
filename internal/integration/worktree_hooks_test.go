@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/getstackit/stackit/testhelpers"
 )
 
 // normalizeDir resolves symlinks in the directory path.
@@ -233,4 +236,42 @@ func TestWorktreePostCreateHooks(t *testing.T) {
 		_, err = os.Stat(markerPath)
 		require.NoError(t, err, "Second hook should have run after first hook failed")
 	})
+}
+
+func TestWorktreeTransferHooksCanCreateBranches(t *testing.T) {
+	t.Parallel()
+	sh := NewTestShellInProcess(t)
+	sh.SetWorktreeBasePath(t.TempDir())
+	binary := testhelpers.GetSharedBinaryPath()
+	require.NoError(t, testhelpers.GetBinaryError())
+	var cfg strings.Builder
+	cfg.WriteString("hooks:\n")
+	for _, hook := range []struct{ phase, branch string }{
+		{"pre-worktree-attach", "before-attach"},
+		{"post-worktree-create", "inside-attach"},
+		{"post-worktree-attach", "after-attach"},
+		{"pre-worktree-detach", "before-detach"},
+		{"post-worktree-detach", "after-detach"},
+	} {
+		command := fmt.Sprintf("%q --no-interactive create %s", filepath.ToSlash(binary), hook.branch)
+		_, _ = fmt.Fprintf(&cfg, "  %s:\n    - %q\n", hook.phase, command)
+		cmd := exec.CommandContext(t.Context(), "git", "config", "--local", "--add", "stackit.hooks.approved."+hook.phase, command)
+		cmd.Dir = sh.Dir()
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+	}
+	writeProjectConfig(t, sh.Dir(), cfg.String())
+	sh.Git("add .stackit.yaml").Git("commit -m 'add worktree hooks'")
+	sh.WriteFile("work", "draft").Run("create topic -m topic")
+	sh.Run("wt attach topic")
+	sh.ExpectBranchParent("before-attach", "topic")
+	sh.ExpectBranchParent("inside-attach", "topic")
+	sh.ExpectBranchParent("after-attach", "main")
+	peer := sh.InWorktree(sh.GetWorktreePath("topic"))
+	peer.OnBranch("inside-attach")
+
+	sh.Run("wt detach topic")
+	sh.ExpectBranchParent("topic", "main")
+	sh.ExpectBranchParent("before-detach", "after-attach")
+	sh.ExpectBranchParent("after-detach", "before-detach")
 }

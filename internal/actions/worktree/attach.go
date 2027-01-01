@@ -83,6 +83,6 @@ func AttachAction(ctx context.Context, deps Deps, opts AttachOptions) (*Worktree
 
 	out.Success("Attached stack %s to worktree", output.BranchName(stackRootName))
 	out.Info("  Name: %s", output.BranchName(name))
-	reportCreatedWorktree(ctx, deps, created, "")
+	reportCreatedWorktree(out, created, "")
 	return created, nil
 }

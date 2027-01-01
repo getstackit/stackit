@@ -39,19 +39,80 @@ func Run(cmd *cobra.Command, fn func(ctx *app.Context) error) error {
 
 // RunWithOptions is like Run but allows commands to tune context construction.
 func RunWithOptions(cmd *cobra.Command, opts app.GlobalOptions, fn func(ctx *app.Context) error) error {
-	release, err := guardOwnership(commandPath(cmd), opts.Cwd)
+	return runWithPostAction(cmd, opts, func(ctx *app.Context) (func(), error) {
+		return nil, fn(ctx)
+	})
+}
+
+// RunWithPostAction allows an action to return work that runs after its
+// repository reservation has been released, before the command's post-hooks.
+func RunWithPostAction(cmd *cobra.Command, fn func(ctx *app.Context) (func(), error)) error {
+	return runWithPostAction(cmd, GetGlobalOptions(cmd), fn)
+}
+
+func runWithPostAction(cmd *cobra.Command, opts app.GlobalOptions, fn func(ctx *app.Context) (func(), error)) error {
+	lock := func() (func(), error) {
+		return guardOwnership(cmd.Context(), commandPath(cmd), opts.Cwd)
+	}
+	release, err := lock()
 	if err != nil {
 		return err
 	}
-	if release != nil {
-		defer release()
+	unlock := func() {
+		if release != nil {
+			release()
+			release = nil
+		}
 	}
+	defer unlock()
+
+	ctx, err := newCommandContext(cmd, opts)
+	if err != nil {
+		return err
+	}
+	held := release != nil
+	if err := runCommandHooks(ctx, cmd, PhasePre, unlock); err != nil {
+		return HandleCommandError(err)
+	}
+	if held && release == nil {
+		// A pre-hook may run a Stackit command and change the checkout or
+		// ownership graph. Acquire the lock again before reading either.
+		release, err = lock()
+		if err != nil {
+			return err
+		}
+		ctx, err = newCommandContext(cmd, opts)
+		if err != nil {
+			return err
+		}
+	}
+
+	after, err := fn(ctx)
+	unlock()
+	if after != nil {
+		after()
+	}
+	// Post-hooks fire regardless of fn outcome so users can observe success
+	// and failure both. Their errors are surfaced as warnings (non-blocking).
+	_ = runCommandHooks(ctx, cmd, PhasePost, nil)
+	if err != nil {
+		// The conflict workflow already printed full resolution instructions;
+		// silence cobra's "Error: ..." reprint but keep the non-zero exit.
+		if errors.Is(err, errors.ErrConflictWorkflow) {
+			cmd.SilenceErrors = true
+		}
+		return HandleCommandError(err)
+	}
+	return nil
+}
+
+func newCommandContext(cmd *cobra.Command, opts app.GlobalOptions) (*app.Context, error) {
 	ctx, err := app.GetContextWithWriter(cmd.Context(), opts, cmd.OutOrStdout())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if ctx.RepoRoot != "" && archive.Exists(git.WorktreePath(ctx.RepoRoot)) {
-		return fmt.Errorf("checkout is archived, run stackit wt restore from another checkout")
+		return nil, fmt.Errorf("checkout is archived, run stackit wt restore from another checkout")
 	}
 	ctx.Prompter = TUIPrompter{}
 
@@ -63,23 +124,7 @@ func RunWithOptions(cmd *cobra.Command, opts app.GlobalOptions, fn func(ctx *app
 		}
 	}
 
-	if err := RunCommandHooks(ctx, cmd, PhasePre); err != nil {
-		return HandleCommandError(err)
-	}
-
-	err = fn(ctx)
-	// Post-hooks fire regardless of fn outcome so users can observe success
-	// and failure both. Their errors are surfaced as warnings (non-blocking).
-	_ = RunCommandHooks(ctx, cmd, PhasePost)
-	if err != nil {
-		// The conflict workflow already printed full resolution instructions;
-		// silence cobra's "Error: ..." reprint but keep the non-zero exit.
-		if errors.Is(err, errors.ErrConflictWorkflow) {
-			cmd.SilenceErrors = true
-		}
-		return HandleCommandError(err)
-	}
-	return nil
+	return ctx, nil
 }
 
 // ApplyReadOnlyCurrentBranch tunes opts for commands that only inspect the

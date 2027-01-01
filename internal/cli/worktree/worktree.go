@@ -693,24 +693,29 @@ Use --no-open to skip the automatic directory change.`,
 		SilenceUsage: true,
 		Args:         cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return common.Run(cmd, func(ctx *app.Context) error {
-				result, err := worktree.AttachAction(ctx.Context, DepsFrom(ctx), worktree.AttachOptions{
+			return common.RunWithPostAction(cmd, func(ctx *app.Context) (func(), error) {
+				deps := DepsFrom(ctx)
+				result, err := worktree.AttachAction(ctx.Context, deps, worktree.AttachOptions{
 					Branch: args[0],
 					Name:   name,
 				})
 				if err != nil {
-					return err
+					return nil, err
 				}
 
-				// Auto-cd to worktree by default when shell integration is available
-				if !noOpen && result.Path != "" && common.HasShellIntegration() {
-					ctx.Output.DirectiveCD(result.Path.String())
-				} else if result.Path != "" {
-					// User opted out or no shell integration
-					ctx.Output.Tip("cd %s", result.Path)
-				}
-
-				return nil
+				return func() {
+					if !result.Resumed {
+						if err := worktree.RunPostCreateHooks(ctx.Context, deps, result.Path); err != nil {
+							ctx.Output.Warn("Post-create hooks failed: %v", err)
+						}
+					}
+					// Auto-cd to worktree by default when shell integration is available
+					if !noOpen && result.Path != "" && common.HasShellIntegration() {
+						ctx.Output.DirectiveCD(result.Path.String())
+					} else if result.Path != "" {
+						ctx.Output.Tip("cd %s", result.Path)
+					}
+				}, nil
 			})
 		},
 	}

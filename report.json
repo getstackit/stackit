@@ -1,1 +1,1 @@
-[{"n":5223,"time":"2027-01-02T10:36:32.156Z","kind":"noted","writers":{"disproved/published":{"id":"6bf01f9fe07c","began":"2027-01-02T10:36:19.57663164Z"}}}]
+[{"n":5224,"time":"2027-01-02T10:53:27.31Z","kind":"work-pushed","branch":"perf/batch-topology-reads","commit":"2bf15cd250fb5d2c40500d571ff76cbdc266a845","title":"perf: batch commit ancestry and count reads in one Git process","by":"jonnii"}]

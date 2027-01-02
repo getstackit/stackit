@@ -21,26 +21,6 @@ func (r *runner) StashPush(ctx context.Context, message string) (string, error) 
 	return output, nil
 }
 
-// StashPushStaged stashes only the currently staged changes, leaving unstaged changes in the working tree.
-// This is useful for temporarily saving staged work while keeping other modifications.
-// Note: The --staged flag requires Git 2.35 or later.
-func (r *runner) StashPushStaged(ctx context.Context, message string) (string, error) {
-	// Check Git version first - --staged requires Git 2.35+
-	if err := r.requireGitVersion(ctx, Version{Major: 2, Minor: 35}, "git stash --staged"); err != nil {
-		return "", err
-	}
-
-	args := []string{gitCmdStash, gitCmdPush, "--staged"}
-	if message != "" {
-		args = append(args, "-m", message)
-	}
-	output, err := r.Run(ctx, args...)
-	if err != nil {
-		return "", fmt.Errorf("stash push --staged failed: %w", err)
-	}
-	return output, nil
-}
-
 // StashDrop drops the stash entry at ref. It refuses an empty ref: bare
 // `git stash drop` would silently target stash@{0}, which may be an
 // unrelated user stash.
@@ -58,20 +38,6 @@ func (r *runner) StashDrop(ctx context.Context, ref string) error {
 func (r *runner) StashPop(ctx context.Context) error {
 	_, err := r.Run(ctx, gitCmdStash, "pop")
 	if err != nil {
-		return fmt.Errorf("stash pop failed: %w", err)
-	}
-	return nil
-}
-
-// StashPopRef pops the stash entry at ref. It refuses an empty ref: bare
-// `git stash pop` would silently target stash@{0}, which may be an
-// unrelated user stash.
-func (r *runner) StashPopRef(ctx context.Context, ref string) error {
-	ref = strings.TrimSpace(ref)
-	if ref == "" {
-		return errors.New("stash pop requires an explicit stash ref")
-	}
-	if _, err := r.Run(ctx, gitCmdStash, "pop", ref); err != nil {
 		return fmt.Errorf("stash pop failed: %w", err)
 	}
 	return nil

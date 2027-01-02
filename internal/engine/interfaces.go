@@ -313,9 +313,9 @@ type gitStaging interface {
 	ApplyPatchToWorktree(ctx context.Context, patch string) error
 	StageChanges(ctx context.Context, opts git.StagingOptions) error
 	StashPush(ctx context.Context, message string) (string, error)
-	StashPushStaged(ctx context.Context, message string) (string, error)
+	SaveSplit(ctx context.Context, marker string) (git.SplitSelection, error)
 	StashDrop(ctx context.Context, ref string) error
-	StashPopRef(ctx context.Context, ref string) error
+	RestoreSplit(ctx context.Context, saved git.SplitSelection) error
 }
 
 // WorktreeOperations handles worktree management

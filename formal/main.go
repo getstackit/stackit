@@ -189,6 +189,7 @@ func checkAll() int {
 		"Checkout":            c.checkout,
 		"Ownership":           c.ownership,
 	}
+	checks["SplitSelection"] = c.splitSelection
 	checks["WorktreeAbort"] = c.worktreeAbort
 	checks["SubmoduleRecovery"] = c.submoduleRecovery
 	names := os.Args[1:]

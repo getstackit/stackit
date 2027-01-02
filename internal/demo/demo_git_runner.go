@@ -244,8 +244,8 @@ func (d *demoGitRunner) StashPush(_ context.Context, _ string) (string, error) {
 	return "stashed", nil
 }
 
-func (d *demoGitRunner) StashPushStaged(_ context.Context, _ string) (string, error) {
-	return "stashed staged", nil
+func (d *demoGitRunner) SaveSplit(_ context.Context, _ string) (git.SplitSelection, error) {
+	return git.SplitSelection{}, nil
 }
 
 func (d *demoGitRunner) StashDrop(_ context.Context, _ string) error {
@@ -256,7 +256,7 @@ func (d *demoGitRunner) StashPop(_ context.Context) error {
 	return nil
 }
 
-func (d *demoGitRunner) StashPopRef(_ context.Context, _ string) error {
+func (d *demoGitRunner) RestoreSplit(_ context.Context, _ git.SplitSelection) error {
 	return nil
 }
 

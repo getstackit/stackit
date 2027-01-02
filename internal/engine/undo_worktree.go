@@ -155,11 +155,9 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 	// Git lists the main checkout first, sometimes under its administrative
 	// directory (submodules and --separate-git-dir). Only the main checkout
 	// uses the common directory as its own Git directory.
-	main := git.GetGitDir(e.repoRoot) == git.GetGitCommonDir(e.repoRoot)
+	common := git.GetGitCommonDir(e.repoRoot)
+	main := git.GetGitDir(e.repoRoot) == common
 	for i, wt := range checkouts {
-		if wt.Branch == "" || !touched[wt.Branch] {
-			continue
-		}
 		path, err := git.CanonicalWorktreePath(wt.Path)
 		if err != nil {
 			return err
@@ -169,6 +167,22 @@ func (e *engineImpl) checkSnapshotOwners(ctx context.Context, touched map[string
 			isLocal = main
 		}
 		if isLocal {
+			continue
+		}
+		dir := common
+		if i != 0 {
+			dir = git.GetGitDir(path.String())
+		}
+		reserved, err := git.WorktreeOperationBranches(dir)
+		if err != nil {
+			return fmt.Errorf("cannot inspect Git operations in %s: %w", path, err)
+		}
+		for _, branch := range reserved {
+			if touched[branch] {
+				return fmt.Errorf("cannot restore %s: in use by a rebase or bisect in another worktree at %s. Choose a snapshot that preserves that branch or undo the local change manually", branch, path)
+			}
+		}
+		if wt.Branch == "" || !touched[wt.Branch] {
 			continue
 		}
 		move, ok := verified[wt.Branch]

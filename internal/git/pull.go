@@ -67,12 +67,6 @@ func (r *runner) UpdateBranchFromRemote(ctx context.Context, remote, branchName 
 	// Check if it's a fast-forward (remote is ahead of local)
 	isRemoteAhead, err := r.IsAncestor(ctx, oldRev, remoteRev)
 	if err == nil && isRemoteAhead {
-		// Save current branch/detached HEAD immediately before mutating refs.
-		currentBranch, err := r.GetCurrentBranch(ctx)
-		if err != nil {
-			currentBranch = ""
-		}
-
 		// A ref update is global, but the checked-out worktree's index and
 		// working directory are local. Never move a checked-out branch unless
 		// its holder is known clean and can be reset immediately afterwards.
@@ -89,37 +83,9 @@ func (r *runner) UpdateBranchFromRemote(ctx context.Context, remote, branchName 
 			}
 		}
 
-		// Once the ref moves, cancellation must not strand its checkout.
-		if err := ctx.Err(); err != nil {
+		move := BranchRefUpdate{Branch: branchName, ExpectedOld: oldRev, NewRevision: remoteRev}
+		if err := PublishBranchCheckout(ctx, r, worktreePath, move); err != nil {
 			return PullConflict, err
-		}
-		ctx = context.WithoutCancel(ctx)
-
-		// Update the local branch reference to the remote commit (fast-forward)
-		if err := r.UpdateBranchRef(ctx, branchName, remoteRev); err != nil {
-			return PullConflict, fmt.Errorf("failed to update local branch %s to %s: %w", branchName, remoteRev, err)
-		}
-
-		// If we are currently ON this branch in this worktree, we need to sync
-		// the index and working tree with the new HEAD. After update-ref, HEAD
-		// (via symbolic ref) already points to the new commit, but the index
-		// still has old content. Using git checkout doesn't reliably update
-		// the index when we're "already on" the branch.
-		// Use hard reset to ensure index and working tree match the new HEAD.
-		// NOTE: st sync checks for uncommitted changes before calling this,
-		// so hard reset is safe here.
-		if currentBranch == branchName {
-			if err := r.HardReset(ctx, "HEAD"); err != nil {
-				return PullConflict, fmt.Errorf("updated %s but failed to reset current worktree: %w", branchName, err)
-			}
-		}
-
-		// If this branch is checked out in another clean worktree, reset it to
-		// match the ref we just moved. The clean check above makes this safe.
-		if worktreePath != "" && currentBranch != branchName {
-			if err := r.ResetWorktreeWorkingDir(ctx, worktreePath); err != nil {
-				return PullConflict, fmt.Errorf("updated %s but failed to reset clean worktree %s: %w", branchName, worktreePath, err)
-			}
 		}
 
 		return PullDone, nil

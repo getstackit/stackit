@@ -71,7 +71,8 @@ func (e *engineImpl) ApplyAbsorb(ctx context.Context, plans []AbsorbBranch) (boo
 	for i, plan := range plans {
 		if path := worktrees.PathForBranch(plan.Branch.Name()); path != "" {
 			// Two-tree checkout also protects tracked edits made since the clean check.
-			if _, err := e.git.Run(cleanupCtx, "-C", path.String(), "read-tree", "-u", "-m", updates[i].OldSHA, updates[i].NewSHA); err != nil {
+			move := git.BranchRefUpdate{Branch: plan.Branch.Name(), ExpectedOld: updates[i].OldSHA, NewRevision: updates[i].NewSHA}
+			if err := git.RefreshRestackCheckout(cleanupCtx, e.git, path, move); err != nil {
 				return true, fmt.Errorf("absorbed changes but could not refresh worktree %s: %w", path, err)
 			}
 		}

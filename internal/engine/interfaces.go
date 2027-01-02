@@ -472,6 +472,6 @@ type GitConfig interface {
 type Absorber interface {
 	PendingAbsorb(ctx context.Context) (AbsorbStash, error)
 	SaveAbsorb(ctx context.Context, branch, outputPath string) (AbsorbStash, error)
-	RestoreAbsorb(ctx context.Context, saved AbsorbStash, applied git.Hunks) error
-	ApplyAbsorb(ctx context.Context, plans []AbsorbBranch) (published bool, err error)
+	RestoreAbsorb(ctx context.Context, saved AbsorbStash) error
+	ApplyAbsorb(ctx context.Context, plans []AbsorbBranch, saved *AbsorbStash, applied git.Hunks) (bool, error)
 }

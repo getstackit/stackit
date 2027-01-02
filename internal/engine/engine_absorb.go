@@ -22,7 +22,7 @@ type AbsorbBranch struct {
 // ApplyAbsorb prepares every replacement before moving any branch. A patch
 // assigned to an incompatible destination must not leave earlier fixes
 // half-applied. Publication and the follow-up restack are separate steps.
-func (e *engineImpl) ApplyAbsorb(ctx context.Context, plans []AbsorbBranch) (bool, error) {
+func (e *engineImpl) ApplyAbsorb(ctx context.Context, plans []AbsorbBranch, saved *AbsorbStash, applied git.Hunks) (bool, error) {
 	// The recovery stash excludes ignored files. A parent or intermediate
 	// commit may track one even if no final tree does. Keep the entire
 	// replay off the user's checkout, including failed cherry-picks.
@@ -35,7 +35,8 @@ func (e *engineImpl) ApplyAbsorb(ctx context.Context, plans []AbsorbBranch) (boo
 	defer func() { _ = e.git.ForceRemoveWorktree(cleanupCtx, scratchPath) }()
 	scratch := git.NewRunnerWithPath(scratchPath.String(), nil)
 
-	updates := make([]git.RefUpdate, 0, len(plans))
+	updates := make([]git.RefUpdate, 0, len(plans)+1)
+	var refreshTip string
 	for _, plan := range plans {
 		name := plan.Branch.Name()
 		if len(plan.Commits) == 0 {
@@ -44,6 +45,9 @@ func (e *engineImpl) ApplyAbsorb(ctx context.Context, plans []AbsorbBranch) (boo
 		tip, err := e.prepareAbsorb(ctx, scratch, plan)
 		if err != nil {
 			return false, fmt.Errorf("failed to apply hunks to branch %s: %w", name, err)
+		}
+		if name == saved.Branch {
+			refreshTip = tip
 		}
 		updates = append(updates, git.RefUpdate{RefName: git.BranchRefName(name), OldSHA: plan.Commits[0].SHA, NewSHA: tip})
 	}
@@ -62,12 +66,20 @@ func (e *engineImpl) ApplyAbsorb(ctx context.Context, plans []AbsorbBranch) (boo
 			}
 		}
 	}
+	// Publish the remaining stash in the same transaction, so a restart
+	// always observes the right patch for the visible branch tips.
+	pending, err := e.remainingStash(ctx, *saved, applied, refreshTip)
+	if err != nil {
+		return false, err
+	}
+	updates = append(updates, git.RefUpdate{RefName: saved.ref, OldSHA: saved.SHA, NewSHA: pending.SHA})
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
 	if err := e.git.UpdateRefs(cleanupCtx, updates, "stackit absorb"); err != nil {
 		return false, err
 	}
+	*saved = pending
 	for i, plan := range plans {
 		if path := worktrees.PathForBranch(plan.Branch.Name()); path != "" {
 			// Two-tree checkout also protects tracked edits made since the clean check.

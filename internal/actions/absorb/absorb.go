@@ -271,9 +271,8 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 	if err != nil {
 		return err
 	}
-	var applied git.Hunks
 	defer func() {
-		if err := eng.RestoreAbsorb(context.WithoutCancel(ctx), saved, applied); err != nil {
+		if err := eng.RestoreAbsorb(context.WithoutCancel(ctx), saved); err != nil {
 			resultErr = errors.Join(resultErr, fmt.Errorf("absorb recovery stash %s retained: %w", saved.SHA, err))
 		}
 	}()
@@ -296,13 +295,11 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		return errors.New("absorb target outside the reviewed stack")
 	}
 	oldestModifiedBranch := modifiedBranches[0]
-	published, err := eng.ApplyAbsorb(ctx, plans)
-	if published {
-		for _, target := range absorbedTargets {
-			applied = append(applied, target.Hunk)
-		}
+	var applied git.Hunks
+	for _, target := range absorbedTargets {
+		applied = append(applied, target.Hunk)
 	}
-	if err != nil {
+	if _, err := eng.ApplyAbsorb(ctx, plans, &saved, applied); err != nil {
 		return err
 	}
 	for _, plan := range plans {

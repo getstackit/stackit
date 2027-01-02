@@ -43,7 +43,7 @@ func TestAbsorbStashIdentity(t *testing.T) {
 			if kind == "replace" {
 				ref := gitOutput(t, s, "for-each-ref", "--format=%(refname)", "refs/stackit/absorb/")
 				s.RunGit("update-ref", ref, "refs/stash")
-				require.Error(t, s.Engine.RestoreAbsorb(ctx, saved, nil))
+				require.Error(t, s.Engine.RestoreAbsorb(ctx, saved))
 				require.Equal(t, list, gitOutput(t, s, "rev-parse", ref))
 			} else {
 				require.NoError(t, Abort(ctx, deps(s)))

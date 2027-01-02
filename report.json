@@ -1,1 +1,1 @@
-[{"n":5483,"time":"2027-01-02T13:24:46.287Z","kind":"noted","changes":{"queue/main":[{"at":["stacks","on","perf/batch-squash-patches"],"gone":true},{"at":["stacks","on","perf/filter-absorb-patches"],"gone":true},{"at":["stacks","on","perf/reuse-absorb-owners"],"gone":true}]}}]
+[{"n":5484,"time":"2027-01-02T13:24:47.432Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-02T13:24:47.432231608Z"}]}}]

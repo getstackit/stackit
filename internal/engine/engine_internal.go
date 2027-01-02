@@ -118,6 +118,10 @@ func metaHasSubmittedPR(meta *git.Meta) bool {
 // replaying the collaborator's commits. Callers that delete branches must add
 // their own metadata/confirmation gate before using this predicate.
 func (e *engineImpl) branchLanded(ctx context.Context, branchName, target string, squashCache *git.SquashMergeCache) bool {
+	return e.branchLandedWithPlan(ctx, branchName, target, squashCache, nil)
+}
+
+func (e *engineImpl) branchLandedWithPlan(ctx context.Context, branchName, target string, squashCache *git.SquashMergeCache, plan *RestackPlan) bool {
 	if branchName == e.trunk {
 		return false
 	}
@@ -130,6 +134,11 @@ func (e *engineImpl) branchLanded(ctx context.Context, branchName, target string
 	// IsMerged covers ancestry and per-commit (rebase) merges cheaply.
 	if merged, err := e.git.IsMerged(ctx, branchName, target); err == nil && merged {
 		return true
+	}
+	// When the current trunk tip is the merge base, there are no commits
+	// on trunk since divergence to compare against a squashed patch.
+	if plan != nil && plan.ProvesAncestry(git.RevRange{Base: plan.tips[target], Head: plan.tips[branchName]}) {
+		return false
 	}
 	// Squash merges need the aggregate patch-id scan, which is expensive and
 	// intentionally stays out of the hot IsMerged primitive. Only explicit

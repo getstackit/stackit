@@ -190,6 +190,16 @@ When a schedule changes, compare the trace with the Go calls before updating
 the mapping in [replay.go](../formal/internal/replay/replay.go). Add an injection point if the
 fixture cannot reproduce the order. Keep the failing schedule as a Go test.
 
+## Concurrent checkout changes
+
+[CheckoutRace](../formal/CheckoutRace.tla) lets a peer commit after a clean
+inspection or save files after publication. A changed tip must block the
+ref transaction. A conflicting save must stop the refresh with the file
+intact, while an unrelated file can coexist with the new checkout.
+[Git tests](../internal/git/checkout_race_test.go) inject writes at both
+boundaries. The model excludes writes during the final filesystem scan
+or the Git checkout itself. Neither operation locks out editors.
+
 ## Worktree ownership
 
 `mise run formal Ownership` checks [two competing registrations](../formal/Ownership.tla)

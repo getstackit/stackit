@@ -248,6 +248,22 @@ func (c RestackCheckouts) Commit(ctx context.Context, store *MetadataStore, upda
 	return nil
 }
 
+// PublishBranchCheckout moves a previously inspected branch and refreshes
+// its holder. Once the ref moves, cancellation must not strand its checkout.
+func PublishBranchCheckout(ctx context.Context, r Runner, path WorktreePath, move BranchRefUpdate) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
+	if err := r.UpdateBranchRefCAS(ctx, move); err != nil {
+		return fmt.Errorf("failed to update local branch %s: %w", move.Branch, err)
+	}
+	if path == "" {
+		return nil
+	}
+	return RefreshRestackCheckout(ctx, r, path, move)
+}
+
 // RefreshRestackCheckout updates the index and files after publication. A
 // two-tree checkout carries unrelated edits forward and refuses to overwrite
 // conflicting saves made even after the final inspection. Never hard-reset
@@ -258,6 +274,11 @@ func RefreshRestackCheckout(ctx context.Context, r Runner, path WorktreePath, mo
 		return fmt.Errorf("updated %s but HEAD changed in worktree %s; inspect the index and files before staging", move.Branch, path)
 	}
 	if err == nil {
+		// read-tree protects tracked edits but can overwrite ignored files
+		// created during publication. The index still describes the old tree.
+		if blocker := untrackedBlocker(ctx, r, path, move.NewRevision); blocker != "" {
+			return fmt.Errorf("updated %s but could not refresh worktree %s: %s; inspect the index and files before staging", move.Branch, path, blocker)
+		}
 		_, err = r.Run(ctx, "-C", path.String(), "read-tree", "-u", "-m", move.ExpectedOld, move.NewRevision)
 	}
 	if err != nil {

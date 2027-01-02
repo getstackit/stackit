@@ -129,32 +129,14 @@ func (e *engineImpl) ResetTrunkToRemote(ctx context.Context) error {
 		}
 	}
 
-	// Once the ref moves, cancellation must not strand its checkout.
-	if err := ctx.Err(); err != nil {
-		return err
+	move := git.BranchRefUpdate{Branch: trunk, ExpectedOld: oldTrunk, NewRevision: remoteSha}
+	if err := git.PublishBranchCheckout(ctx, e.git, trunkWorktree, move); err != nil {
+		return fmt.Errorf("failed to reset trunk: %w", err)
 	}
 	ctx = context.WithoutCancel(ctx)
-
-	// Never check out the shared trunk in an analysis worktree. Move the ref
-	// with a CAS, then synchronize its clean holder; if this engine is itself
-	// detached, advance only its detached HEAD to the same remote revision.
-	if err := e.git.UpdateBranchRefCAS(ctx, git.BranchRefUpdate{Branch: trunk, NewRevision: remoteSha, ExpectedOld: oldTrunk}); err != nil {
-		return fmt.Errorf("failed to reset trunk ref: %w", err)
-	}
-	if currentBranch == trunk {
-		if err := e.git.HardReset(ctx, "HEAD"); err != nil {
-			return fmt.Errorf("reset trunk ref but failed to reset current worktree: %w", err)
-		}
-	} else {
-		if trunkWorktree != "" {
-			if err := e.git.ResetWorktreeWorkingDir(ctx, trunkWorktree); err != nil {
-				return fmt.Errorf("reset trunk ref but failed to reset clean worktree %s: %w", trunkWorktree, err)
-			}
-		}
-		if currentBranch == "" {
-			if err := e.git.HardReset(ctx, remoteSha); err != nil {
-				return fmt.Errorf("reset trunk ref but failed to advance detached worktree: %w", err)
-			}
+	if currentBranch == "" {
+		if err := e.git.HardReset(ctx, remoteSha); err != nil {
+			return fmt.Errorf("reset trunk ref but failed to advance detached worktree: %w", err)
 		}
 	}
 

@@ -563,6 +563,10 @@ func (r *runner) WorktreeResetBlocker(ctx context.Context, worktreePath Worktree
 		return "has uncommitted changes"
 	}
 
+	return untrackedBlocker(ctx, r, worktreePath, incomingRev)
+}
+
+func untrackedBlocker(ctx context.Context, r Runner, worktreePath WorktreePath, incomingRev string) string {
 	untracked, err := r.GetUntrackedFilesIn(ctx, worktreePath)
 	if err != nil {
 		return fmt.Sprintf("its untracked files could not be inspected: %v", err)

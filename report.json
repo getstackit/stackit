@@ -1,1 +1,1 @@
-[{"n":5197,"time":"2027-01-01T23:41:02.955Z","kind":"noted","changes":{"live/published":[{"at":["state"],"to":"passed"},{"at":["updated"],"to":"2027-01-01T23:41:02.951818802Z"}]}},{"n":5198,"time":"2027-01-01T23:41:04.487Z","kind":"stage-passed","commit":"24711e88a26dff7a02daf12f95428fdce9172838","stage":"published","stage_attempt":5191}]
+[{"n":5199,"time":"2027-01-02T00:04:07.837Z","kind":"noted","writers":{"observing":{"id":"8064a5a48a5c","began":"2027-01-02T00:04:07.818724561Z"}}}]

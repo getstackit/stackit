@@ -105,6 +105,7 @@ type DiffOperations interface {
 	// GetDiffBetween returns the raw diff between two refs, without color codes.
 	// This is suitable for parsing into hunks.
 	GetDiffBetween(ctx context.Context, rr RevRange, files ...string) (string, error)
+	ReadCommitPatches(ctx context.Context, commits ...CommitNode) (map[string]string, error)
 }
 
 // StagingOperations handles staging area operations.

@@ -97,6 +97,61 @@ func TestReadDiffs(t *testing.T) {
 	}
 }
 
+func TestReadCommitPatches(t *testing.T) {
+	t.Parallel()
+	scene := testhelpers.NewSceneParallel(t, testhelpers.InitialCommitSceneSetup)
+	logger := &traceCaptureLogger{}
+	runner := git.NewRunnerWithPath(scene.Dir, logger)
+	ctx := t.Context()
+	tip := func() string {
+		t.Helper()
+		sha, err := runner.ReadRevisions(ctx, "HEAD").One()
+		require.NoError(t, err)
+		return sha
+	}
+	base := tip()
+	require.NoError(t, scene.Repo.RunGitCommand("commit", "--allow-empty", "-m", "empty"))
+	empty := tip()
+	require.NoError(t, os.WriteFile(filepath.Join(scene.Dir, "a file"), []byte("first\r\nlast"), 0600))
+	require.NoError(t, scene.Repo.RunGitCommand("add", "-A"))
+	require.NoError(t, scene.Repo.RunGitCommand("commit", "-m", "first"))
+	first := tip()
+	require.NoError(t, scene.Repo.RunGitCommand("mv", "a file", "renamed"))
+	require.NoError(t, scene.Repo.RunGitCommand("commit", "-m", "rename"))
+	renamed := tip()
+	commits := []git.CommitNode{
+		{SHA: first, Parents: []string{empty}},
+		{SHA: empty, Parents: []string{base}},
+		{SHA: renamed, Parents: []string{first}},
+	}
+	for _, renames := range []string{"true", "false"} {
+		require.NoError(t, scene.Repo.RunGitCommand("config", "diff.renames", renames))
+		logger.calls = 0
+		patches, err := runner.ReadCommitPatches(ctx, commits...)
+		require.NoError(t, err)
+		require.Equal(t, 1, logger.calls)
+		for _, c := range commits {
+			want, err := runner.GetDiffBetween(ctx, git.RevRange{Base: c.Parents[0], Head: c.SHA})
+			require.NoError(t, err)
+			require.Contains(t, patches, c.SHA)
+			require.Equal(t, want, patches[c.SHA])
+		}
+	}
+	for _, parents := range [][]string{nil, {base}, {first, empty}} {
+		patches, err := runner.ReadCommitPatches(ctx, git.CommitNode{SHA: renamed, Parents: parents})
+		require.Error(t, err)
+		require.Nil(t, patches)
+	}
+
+	// Forced-text patches can contain the record separator.
+	require.NoError(t, os.WriteFile(filepath.Join(scene.Dir, ".gitattributes"), []byte("renamed diff\n"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(scene.Dir, "renamed"), []byte("a\x00b"), 0600))
+	require.NoError(t, scene.Repo.RunGitCommand("commit", "-am", "nul"))
+	patches, err := runner.ReadCommitPatches(ctx, commits[0], git.CommitNode{SHA: tip(), Parents: []string{renamed}})
+	require.Error(t, err)
+	require.Nil(t, patches)
+}
+
 func TestReadDiffsEmptyInvalidAndCanceled(t *testing.T) {
 	t.Parallel()
 	scene := testhelpers.NewSceneParallel(t, testhelpers.InitialCommitSceneSetup)

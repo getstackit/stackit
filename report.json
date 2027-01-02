@@ -1,1 +1,1 @@
-[{"n":5381,"time":"2027-01-02T11:14:47.431Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-02T11:14:47.431283204Z"}]}}]
+[{"n":5382,"time":"2027-01-02T11:15:24.061Z","kind":"work-pushed","branch":"claude/great-noether-6ibvp1","commit":"c87ea2d06950253fec497211b0277026e7464f6a","title":"fix: keep a branch's commits when pop fails","by":"Claude"}]

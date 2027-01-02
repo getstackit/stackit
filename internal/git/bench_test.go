@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/getstackit/stackit/internal/git"
@@ -104,6 +105,33 @@ func BenchmarkGetRevision(b *testing.B) {
 		if _, err := br.runner.ReadRevisions(b.Context(), "branch-0").One(); err != nil {
 			b.Fatalf("GetRevision: %v", err)
 		}
+	}
+}
+
+// BenchmarkReadAncestry models restack planning with resolved branch tips.
+func BenchmarkReadAncestry(b *testing.B) {
+	const branches = 20
+	br := newBenchRepo(b, branches*4+1, 0)
+	out, err := br.runner.Run(b.Context(), "rev-list", "HEAD")
+	if err != nil {
+		b.Fatal(err)
+	}
+	tips := strings.Fields(out)
+	for _, depth := range []int{1, 4} {
+		b.Run(fmt.Sprintf("depth=%d", depth), func(b *testing.B) {
+			ranges := make([]git.RevRange, branches)
+			for i := range ranges {
+				ranges[i] = git.RevRange{Base: tips[(i+1)*depth], Head: tips[i*depth]}
+			}
+			for b.Loop() {
+				results := br.runner.ReadAncestry(b.Context(), ranges...)
+				for _, rr := range ranges {
+					if ok, err := results.Get(rr.String()); err != nil || !ok {
+						b.Fatalf("%s: ancestor=%t, err=%v", rr, ok, err)
+					}
+				}
+			}
+		})
 	}
 }
 

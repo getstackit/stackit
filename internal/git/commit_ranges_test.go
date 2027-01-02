@@ -3,6 +3,9 @@ package git_test
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -49,7 +52,8 @@ func TestReadCommitRangesBatch(t *testing.T) {
 		logger.calls = 0
 		nodes := runner.ReadCommitNodes(ctx, ranges...)
 		require.Empty(t, nodes.Failures())
-		require.LessOrEqual(t, logger.calls, width+1)
+		require.Equal(t, 1, logger.calls)
+		require.Equal(t, "git.cat-file", logger.op)
 		for _, rr := range ranges {
 			want, err := runner.ReadCommitNodes(ctx, rr).One()
 			require.NoError(t, err)
@@ -60,7 +64,8 @@ func TestReadCommitRangesBatch(t *testing.T) {
 		logger.calls = 0
 		counts := runner.ReadCommitCounts(ctx, ranges...)
 		require.Empty(t, counts.Failures())
-		require.LessOrEqual(t, logger.calls, width+1)
+		require.Equal(t, 1, logger.calls)
+		require.Equal(t, "git.cat-file", logger.op)
 		for _, rr := range ranges {
 			count, err := counts.Get(rr.String())
 			require.NoError(t, err)
@@ -69,7 +74,8 @@ func TestReadCommitRangesBatch(t *testing.T) {
 		logger.calls = 0
 		ancestry := runner.ReadAncestry(ctx, ranges...)
 		require.Empty(t, ancestry.Failures())
-		require.LessOrEqual(t, logger.calls, width+1)
+		require.Equal(t, 1, logger.calls)
+		require.Equal(t, "git.cat-file", logger.op)
 		for _, rr := range ranges {
 			value, err := ancestry.Get(rr.String())
 			require.NoError(t, err)
@@ -156,4 +162,76 @@ func TestCommitBatchMergeAndAliases(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "side wrapped subject", side.Subject)
 	require.Len(t, refs.Failures(), 2)
+}
+
+// A raw parent can still be present locally after a shallow fetch. Ancestry
+// must follow Git's visible history, including edits between calls.
+func TestReadAncestryHistoryOverrides(t *testing.T) {
+	t.Parallel()
+	scene := testhelpers.NewSceneParallel(t, testhelpers.InitialCommitSceneSetup)
+	runner := git.NewRunnerWithPath(scene.Dir, nil)
+	ctx := t.Context()
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := runner.Run(ctx, args...)
+		require.NoError(t, err)
+		return out
+	}
+	base := run("rev-parse", "HEAD")
+	middle := run("commit-tree", "HEAD^{tree}", "-p", base, "-m", "middle")
+	tip := run("commit-tree", "HEAD^{tree}", "-p", middle, "-m", "tip")
+	ranges := []git.RevRange{{Base: base, Head: tip}, {Base: middle, Head: tip}}
+	check := func() {
+		t.Helper()
+		ancestry := runner.ReadAncestry(ctx, ranges...)
+		counts := runner.ReadCommitCounts(ctx, ranges...)
+		nodes := runner.ReadCommitNodes(ctx, ranges...)
+		for _, rr := range ranges {
+			want, err := runner.IsAncestor(ctx, rr.Base, rr.Head)
+			require.NoError(t, err)
+			actual, err := ancestry.Get(rr.String())
+			require.NoError(t, err)
+			require.Equal(t, want, actual)
+			expected, err := runner.ReadCommitNodes(ctx, rr).One()
+			require.NoError(t, err)
+			got, err := nodes.Get(rr.String())
+			require.NoError(t, err)
+			require.Equal(t, expected, got)
+			count, err := counts.Get(rr.String())
+			require.NoError(t, err)
+			require.Equal(t, len(expected), count)
+		}
+	}
+	check()
+	run("replace", "--graft", tip, base)
+	check()
+	run("replace", "-d", tip)
+	check()
+	dir := git.GetGitCommonDir(scene.Dir)
+	for _, path := range []string{"shallow", "info/grafts"} {
+		file := filepath.Join(dir, path)
+		require.NoError(t, os.WriteFile(file, []byte(middle+"\n"), 0o600))
+		check()
+		require.NoError(t, os.Remove(file))
+	}
+}
+
+func TestReadAncestryValidatesObjectIDs(t *testing.T) {
+	t.Parallel()
+	scene := testhelpers.NewSceneParallel(t, testhelpers.InitialCommitSceneSetup)
+	runner := git.NewRunnerWithPath(scene.Dir, nil)
+	ctx := t.Context()
+	base, err := runner.Run(ctx, "rev-parse", "HEAD")
+	require.NoError(t, err)
+	tip, err := runner.Run(ctx, "commit-tree", "HEAD^{tree}", "-p", base, "-m", "tip")
+	require.NoError(t, err)
+	tree, err := runner.Run(ctx, "rev-parse", "HEAD^{tree}")
+	require.NoError(t, err)
+	missing := strings.Repeat("a", len(tip))
+	ranges := []git.RevRange{{Base: base, Head: tip}, {Base: missing, Head: missing}, {Base: tree, Head: tree}}
+	results := runner.ReadAncestry(ctx, ranges...)
+	ok, err := results.Get(ranges[0].String())
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Len(t, results.Failures(), 2)
 }

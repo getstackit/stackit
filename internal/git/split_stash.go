@@ -60,8 +60,11 @@ func (r *runner) RestoreSplit(ctx context.Context, saved SplitSelection) error {
 	if saved.Ref == "" || saved.SHA == "" {
 		return errors.New("missing split selection")
 	}
-	if err := r.StashApplyRef(ctx, saved.SHA, StashApplyWorktreeOnly); err != nil {
-		return err
-	}
+	return r.StashApplyRef(ctx, saved.SHA, StashApplyWorktreeOnly)
+}
+
+// FinishSplit drops the recovery ref only after the selection is reachable
+// from a branch. Applying it into a worktree alone is not durable.
+func (r *runner) FinishSplit(ctx context.Context, saved SplitSelection) error {
 	return r.UpdateRefs(ctx, []RefUpdate{{RefName: saved.Ref, OldSHA: saved.SHA, IsDelete: true}}, "finish split")
 }

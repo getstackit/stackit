@@ -83,6 +83,17 @@ before retrying. The model assumes stable file contents and no external
 Git commands during a restore. It does not model ZIP contents or file
 system durability.
 
+## Interrupted splits
+
+[SplitSelection](../formal/SplitSelection.tla) checks that a peer stash
+push cannot change the selected patch. An interruption between applying
+the selection and publishing its commit leaves a recovery ref under
+`refs/stackit/split/`. Inspect it with `git for-each-ref refs/stackit/split/`
+and `git stash show -p <ref>` before recovering missing changes with
+`git stash apply <ref>` in a clean checkout. A successful split removes
+only its own ref. [Git tests](../internal/actions/split/interrupt_test.go)
+also fail a commit in both directions and move the source during rollback.
+
 ## Metadata transactions
 
 [Metadata.tla](../formal/Metadata.tla) follows a single transaction changing

@@ -37,13 +37,19 @@ func TestSplitSelectionIdentity(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(other, "peer.txt"), []byte("peer"), 0600))
 			run("-C", other, "stash", "push", "-u", "-m", "peer")
 			peer := run("rev-parse", "refs/stash")
+			require.NoError(t, r.RestoreSplit(ctx, saved))
+			// Simulate interruption after apply. A fresh reader can still
+			// recover the selection even if the worktree is discarded.
+			require.Equal(t, "selection", run("show", saved.Ref+":selected"))
+			run("add", "selected")
+			run("commit", "-m", "publish selection")
 			switch change {
 			case "replace":
 				run("update-ref", saved.Ref, peer)
 			case "missing":
 				run("update-ref", "-d", saved.Ref)
 			}
-			err = r.RestoreSplit(ctx, saved)
+			err = r.FinishSplit(ctx, saved)
 			if change == "push" {
 				require.NoError(t, err)
 				require.Empty(t, run("for-each-ref", saved.Ref))

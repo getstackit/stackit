@@ -6,13 +6,14 @@ import (
 	"slices"
 
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 )
 
 // rewriteGuardEngine is the narrow engine surface RewriteGuard needs to put a
 // branch back after a failed rewrite.
 type rewriteGuardEngine interface {
 	ForceCheckoutBranch(ctx context.Context, branch engine.Branch) error
-	UpdateBranchRef(ctx context.Context, branchName, revision string) error
+	UpdateBranchRefCAS(ctx context.Context, update git.BranchRefUpdate) error
 }
 
 // detachForRewriteEngine adds the detach step used to start a rewrite.
@@ -42,11 +43,11 @@ type detachForRewriteEngine interface {
 // Canceling the operation does not cancel the restore. Hooks capture their own
 // context, so they must detach it with context.WithoutCancel too.
 type RewriteGuard struct {
-	eng         rewriteGuardEngine
-	branch      engine.Branch
-	originalSHA string
-	hooks       []func()
-	released    bool
+	eng                       rewriteGuardEngine
+	branch                    engine.Branch
+	originalSHA, publishedSHA string
+	hooks                     []func()
+	released                  bool
 }
 
 // DetachForRewrite detaches HEAD and resets the branch's changes into the
@@ -73,7 +74,8 @@ func (g *RewriteGuard) OnRestore(hook func()) {
 
 // RestoreRefTo records the SHA the branch ref must be reset to on restore. Call
 // it once the operation has moved the branch ref.
-func (g *RewriteGuard) RestoreRefTo(sha string) {
+func (g *RewriteGuard) RestoreRefTo(sha, published string) {
+	g.publishedSHA = published
 	g.originalSHA = sha
 }
 
@@ -98,8 +100,8 @@ func (g *RewriteGuard) Restore(ctx context.Context, opErr error) error {
 
 	name := g.branch.Name()
 	if g.originalSHA != "" {
-		if err := g.eng.UpdateBranchRef(ctx, name, g.originalSHA); err != nil {
-			return withRecoveryWarning(opErr, fmt.Sprintf("failed to restore branch ref: %s; run 'git branch -f %s %s' to recover",
+		if err := g.eng.UpdateBranchRefCAS(ctx, git.BranchRefUpdate{Branch: name, ExpectedOld: g.publishedSHA, NewRevision: g.originalSHA}); err != nil {
+			return withRecoveryWarning(opErr, fmt.Sprintf("failed to restore branch ref: %s; inspect %s and run 'git branch recovered-split %s' to recover",
 				err.Error(), name, g.originalSHA))
 		}
 	}

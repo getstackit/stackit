@@ -636,13 +636,7 @@ func (e *engineImpl) planRestore(ctx context.Context, snapshot *Snapshot, moves 
 		if err != nil {
 			return nil, fmt.Errorf("failed to inspect untracked files before restoring snapshot: %w", err)
 		}
-		// A hard reset ignores .gitignore. Keep unrelated ignored files in
-		// place, but refuse an incoming file or directory that obstructs one.
-		ignored, err := e.git.ListIgnoredFiles(ctx, e.worktreeRoot())
-		if err != nil {
-			return nil, fmt.Errorf("failed to inspect ignored files before restoring snapshot: %w", err)
-		}
-		switch collides, known := e.git.TreeContainsAnyPath(ctx, target, append(untracked, ignored...)); {
+		switch collides, known := git.CheckoutCollision(ctx, e.git, e.worktreeRoot(), target, untracked); {
 		case !known:
 			return nil, errors.New("could not compare untracked files against the snapshot; repository state was not restored")
 		case collides:

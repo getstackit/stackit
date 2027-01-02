@@ -499,5 +499,5 @@ func (e *engineImpl) UntrackedCollision(ctx context.Context, branchName string, 
 	if err != nil || baseRev == "" {
 		return false, false
 	}
-	return e.git.TreeContainsAnyPath(ctx, baseRev, untracked)
+	return git.CheckoutCollision(ctx, e.git, worktreePath, baseRev, untracked)
 }

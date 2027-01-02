@@ -187,6 +187,7 @@ func checkAll() int {
 		"Metadata":            c.metadata,
 		"Worktree":            c.worktree,
 		"Checkout":            c.checkout,
+		"CheckoutPaths":       c.checkoutPaths,
 		"Ownership":           c.ownership,
 	}
 	checks["SplitSelection"] = c.splitSelection

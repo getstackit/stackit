@@ -74,7 +74,7 @@ func TestWorktreeResetBlocker(t *testing.T) {
 	require.NoError(t, os.Remove(scratch))
 
 	require.NoError(t, os.WriteFile(collider, []byte("mine"), 0o600))
-	require.Equal(t, "an untracked file there would be overwritten",
+	require.Equal(t, "an untracked file there would be overwritten (check ignored files too)",
 		runner.WorktreeResetBlocker(ctx, git.WorktreePath(repo.Dir), incomingRev),
 		"an untracked file the incoming commit writes is the one case reset destroys")
 	require.NoError(t, os.Remove(collider))

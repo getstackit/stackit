@@ -89,7 +89,7 @@ func (c RestackCheckouts) CheckIncoming(ctx context.Context, name, revision stri
 	}
 	var collides, known bool
 	if revision != "" {
-		collides, known = c.runner.TreeContainsAnyPath(ctx, revision, checkout.untracked)
+		collides, known = CheckoutCollision(ctx, c.runner, checkout.path, revision, checkout.untracked)
 	}
 	switch {
 	case !known:

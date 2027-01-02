@@ -567,11 +567,11 @@ func (r *runner) WorktreeResetBlocker(ctx context.Context, worktreePath Worktree
 	if err != nil {
 		return fmt.Sprintf("its untracked files could not be inspected: %v", err)
 	}
-	switch collides, known := r.TreeContainsAnyPath(ctx, incomingRev, untracked); {
+	switch collides, known := CheckoutCollision(ctx, r, worktreePath, incomingRev, untracked); {
 	case !known:
 		return "its untracked files could not be compared against the incoming commit"
 	case collides:
-		return "an untracked file there would be overwritten"
+		return "an untracked file there would be overwritten (check ignored files too)"
 	}
 	return ""
 }
@@ -668,6 +668,22 @@ func (r *runner) ListWorktreeMetas(ctx context.Context) (map[string]*WorktreeMet
 	return result, nil
 }
 
+// CheckoutCollision checks the inventory from GetUntrackedFilesIn. Treat
+// collapsed directories as files for a cheap first pass. If one could
+// overlap, compare actual files: local cache/draft and incoming cache/new
+// can coexist even when the entire cache directory is ignored.
+func CheckoutCollision(ctx context.Context, r Runner, root WorktreePath, rev string, paths []string) (collides, known bool) {
+	collides, known = r.TreeContainsAnyPath(ctx, rev, paths)
+	if !known || !collides || !slices.ContainsFunc(paths, func(p string) bool { return strings.HasSuffix(p, "/") }) {
+		return collides, known
+	}
+	out, err := r.RunRaw(ctx, "-C", root.String(), "ls-files", "--others", "-z")
+	if err != nil {
+		return false, false
+	}
+	return r.TreeContainsAnyPath(ctx, rev, splitNulTerminated(out))
+}
+
 // TreeContainsAnyPath reports whether rev's tree contains any of paths.
 //
 // This answers the only question that makes an untracked file unsafe during a
@@ -692,6 +708,7 @@ func (r *runner) TreeContainsAnyPath(ctx context.Context, rev string, paths []st
 	// untracked file can obstruct a directory in the incoming tree.
 	directories := make(map[string]struct{})
 	for _, path := range paths {
+		path = strings.TrimSuffix(path, "/")
 		wanted[path] = struct{}{}
 		for parent := path; strings.Contains(parent, "/"); {
 			parent = parent[:strings.LastIndexByte(parent, '/')]

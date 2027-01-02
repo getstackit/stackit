@@ -51,6 +51,10 @@ CASES = [
     Case("restack-upstack", ["restack", "--upstack"], fresh_copy=True),
 ]
 
+EXTRA_CASES = [
+    Case("restack-diverged", ["restack"], fresh_copy=True),
+]
+
 
 def run(command: list[str], *, cwd: Path | None = None, capture: bool = False) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
@@ -136,6 +140,16 @@ def measure_case(binary: Path, fixture: Path, case: Case, runs: int, warmup: int
     durations: list[float] = []
     command = [str(binary), *COMMON_FLAGS, *case.command]
 
+    if case.name == "restack-diverged":
+        # Populate the target history once, outside all timed trials.
+        fixture = shutil.copytree(fixture, work / "diverged")
+        git(fixture, "checkout", "main")
+        for i in range(200):
+            (fixture / "unrelated").write_text(f"unrelated {i}\n")
+            git(fixture, "add", "unrelated")
+            git(fixture, "commit", "-m", f"unrelated {i}")
+        git(fixture, "checkout", "-")
+
     for iteration in range(warmup + runs):
         trial = fixture
         if case.fresh_copy:
@@ -186,7 +200,7 @@ def main() -> int:
     parser.add_argument("--warmup", type=int, default=2, help="Warmup runs per case (default: 2)")
     parser.add_argument("--branches", type=int, default=10, help="Linear stack depth (default: 10)")
     parser.add_argument("--commits-per-branch", type=int, default=1, help="Commits on each branch (default: 1)")
-    parser.add_argument("--cases", nargs="+", choices=[case.name for case in CASES], help="Run only these cases")
+    parser.add_argument("--cases", nargs="+", choices=[case.name for case in CASES + EXTRA_CASES], help="Run only these cases")
     parser.add_argument("--output", type=Path, default=Path("benchmark-results.json"), help="JSON result path")
     parser.add_argument(
         "--cache-dir",
@@ -244,8 +258,8 @@ def main() -> int:
             fixture = create_fixture(binary, revision_dir, args.branches, args.commits_per_branch)
             work = revision_dir / "work"
             work.mkdir()
-            cases = [measure_case(binary, fixture, case, args.runs, args.warmup, work)
-                     for case in CASES if args.cases is None or case.name in args.cases]
+            selected = CASES if args.cases is None else [c for c in CASES + EXTRA_CASES if c.name in args.cases]
+            cases = [measure_case(binary, fixture, case, args.runs, args.warmup, work) for case in selected]
             result["results"].append({"ref": ref, "commit": commit, "cases": cases})  # type: ignore[index]
             output.write_text(json.dumps(result, indent=2) + "\n")
 

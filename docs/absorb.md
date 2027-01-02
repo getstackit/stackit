@@ -92,8 +92,9 @@ to restore a tracked path. Absorb checks the original tree before saving
 or cleaning anything. If the paths overlap, move the ignored file aside
 or commit the deletion first.
 
-To restore after a successful rewrite, Stackit applies the accepted patch to
-the original HEAD in a temporary index. A binary-capable diff from that tree
+Before publishing a rewrite, Stackit applies the accepted patch to the
+original HEAD in a temporary index. The branch updates and the private
+stash's new base take effect together. A binary-capable diff from that tree
 to the saved index captures everything left staged, including mode changes,
 renames, empty files and binary deletions. Stackit applies that diff to the
 index and disk, then restores the original unstaged diff and untracked files.
@@ -138,8 +139,9 @@ When absorb conflicts or is interrupted:
 
 Abort requires a pending absorb stash for this worktree. It returns to the
 saved branch from a detached checkout, refuses to overwrite new work, and
-restores the original staged and unstaged changes. It leaves unrelated
-stashes alone. Use `stackit undo` to roll back previously rewritten branches.
+resumes restoration of the remaining staged, unstaged and untracked changes.
+Published hunks stay committed. Abort checks each restored layer against
+the saved changes before skipping it on retry. It leaves unrelated stashes alone. Use `stackit undo` to roll back previously rewritten branches.
 
 Implementation: `internal/actions/absorb/conflict.go`
 

@@ -134,7 +134,7 @@ func Abort(ctx context.Context, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	if !status.Clean() {
+	if !status.Clean() && (saved.Legacy || eng.CurrentBranch(ctx) == nil) {
 		return fmt.Errorf("save your local changes before aborting. Absorb stash %s is intact", saved.SHA)
 	}
 	if eng.CurrentBranch(ctx) == nil {
@@ -142,7 +142,7 @@ func Abort(ctx context.Context, deps Deps) error {
 			return err
 		}
 	}
-	if err := eng.RestoreAbsorb(ctx, saved, nil); err != nil {
+	if err := eng.RestoreAbsorb(ctx, saved); err != nil {
 		return err
 	}
 	deps.Out.Info("Restored absorb changes on %s.", saved.Branch)

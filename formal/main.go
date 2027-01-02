@@ -166,6 +166,7 @@ func checkAll() int {
 		"AbortConflict":       c.abortConflict,
 		"AbortRetry":          c.abortRetry,
 		"AbortBranches":       c.abortBranches,
+		"AbsorbIgnored":       c.absorbIgnored,
 		"UndoIgnored":         c.undoIgnored,
 		"UndoTransfer":        c.undoTransfer,
 		"WorktreeGraph":       c.worktreeGraph,

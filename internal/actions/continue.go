@@ -21,9 +21,9 @@ type ContinueOptions struct {
 // ContinueEngine lists exactly the engine methods continue calls.
 type ContinueEngine interface {
 	engine.BranchLookup
+	git.ReflogReader
 	IsRebaseInProgress(ctx context.Context) bool
 	CurrentBranch(ctx context.Context) *engine.Branch
-	GetCurrentRevision(ctx context.Context) (string, error)
 	Trunk() engine.Branch
 	StageAll(ctx context.Context) error
 	ContinueRebase(ctx context.Context, spec engine.ContinueRebaseSpec) (engine.ContinueRebaseResult, error)
@@ -103,13 +103,8 @@ func ContinueAction(ctx context.Context, deps ContinueDeps, opts ContinueOptions
 
 	// Handle result
 	if result.Result == int(git.RebaseConflict) {
-		if continuation.AbortRollback != nil {
-			continuation.AbortRollback.ConflictHead, err = eng.GetCurrentRevision(ctx)
-			if err != nil {
-				return fmt.Errorf("failed to record the checkout at the next conflict: %w", err)
-			}
-		}
-		// Another conflict - persist state again
+		// Keep the original conflict checkpoint. Even a failed retry can
+		// see a new HEAD containing ordinary commits made during resolution.
 		if err := config.PersistContinuationState(deps.RepoRoot, continuation); err != nil {
 			return fmt.Errorf("failed to persist continuation: %w", err)
 		}
@@ -131,6 +126,14 @@ func ContinueAction(ctx context.Context, deps ContinueDeps, opts ContinueOptions
 		// PrintConflictStatus already told the user what to do; return the
 		// silenced conflict-workflow error so cobra doesn't reprint it.
 		return errors.NewConflictWorkflowError(branchName)
+	}
+
+	// Another branch can conflict after we publish this one. Only allow
+	// abort to undo the publication when Git replayed the entire range.
+	// Check before checkout adds a new HEAD reflog entry.
+	if rollback := continuation.AbortRollback; rollback != nil && len(continuation.BranchesToRestack) > 0 &&
+		git.ReplayedHEAD(ctx, eng, result.BranchUpdate.NewRevision, rollback.ConflictHead) {
+		rollback.AdvanceBranch(result.BranchUpdate)
 	}
 
 	// Success - checkout the branch (rebase leaves us in detached HEAD).
@@ -173,9 +176,6 @@ func ContinueAction(ctx context.Context, deps ContinueDeps, opts ContinueOptions
 				continuation.RestackMoves = make(git.RestackMoves)
 			}
 			continuation.RestackMoves[result.BranchName] = *result.RestackMove
-		}
-		if continuation.AbortRollback != nil {
-			continuation.AbortRollback.AdvanceBranch(result.BranchUpdate)
 		}
 		branches := engine.BranchesFromNames(eng, continuation.BranchesToRestack)
 		plan, err := deps.Restack.Planner.Plan(ctx, branches, nil)

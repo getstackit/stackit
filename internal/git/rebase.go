@@ -269,6 +269,45 @@ func (r *runner) IsRebaseInProgress(ctx context.Context) bool {
 	return false
 }
 
+// ReflogReader reads the history of the current checkout.
+type ReflogReader interface {
+	GetReflog(ctx context.Context, count int, format string) (string, error)
+}
+
+// ReplayedHEAD reports whether Git's sequencer accounts for every commit
+// between the conflict checkpoint and the detached tip.
+// Start at the current HEAD and walk back to the checkpoint. Require each
+// replayed commit's parent to match the previous reflog entry, so a missing
+// reflog entry cannot hide an ordinary commit. Missing or unfamiliar entries
+// cause refusal. A finished detached rebase may have no finish entry.
+func ReplayedHEAD(ctx context.Context, reader ReflogReader, revision, checkpoint string) bool {
+	if checkpoint == "" {
+		return false
+	}
+	if revision == checkpoint {
+		return true
+	}
+	log, err := reader.GetReflog(ctx, -1, "%H%x09%P%x09%gs")
+	if err != nil {
+		return false
+	}
+	for line := range strings.SplitSeq(log, "\n") {
+		fields := strings.SplitN(line, "\t", 3)
+		if len(fields) != 3 || fields[0] != revision {
+			return false
+		}
+		if revision == checkpoint {
+			return true
+		}
+		action, _, ok := strings.Cut(fields[2], ":")
+		if !ok || (action != "rebase (continue)" && action != "rebase (pick)") {
+			return false
+		}
+		revision = fields[1]
+	}
+	return false
+}
+
 // MatchesDetachedRebase reports whether Git is replaying the recorded tip
 // onto the recorded base without a branch of its own to update.
 func MatchesDetachedRebase(repoRoot, original, onto string) bool {

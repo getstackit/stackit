@@ -10,6 +10,7 @@ func (c checker) abortConflict() error {
 	const progress = "TestAbortAfterGitRebaseProgress/"
 	const live = "GitAdvance(gitLive) -> Abort"
 	const finish = "GitFinish -> Abort"
+	const resumed = "TestAbortAfterStackitContinue/"
 	const allowRestore = "AllowRestore"
 	return c.protocol("AbortConflict", "./internal/integration", []mutation{
 		{"adoptLiveTip", keepBranch, branch, fixture + "live_branch"},
@@ -18,6 +19,11 @@ func (c checker) abortConflict() error {
 		{"skipWithoutSnapshot", keepDetached, detached, fixture + "no_snapshot"},
 		{"skipManualHead", keepDetached, manual + detached, fixture + "unwound_detached"},
 		{"recapture", keepBranch, "CommitBranch -> Continue -> Abort", fixture + "continued"},
+		{"rejectContinue", allowRestore, "StopAgain -> Abort", resumed + "same_branch"},
+		{"rejectPublication", allowRestore, "Publish -> Abort", resumed + "next_branch"},
+		{"trustContinue", keepDetached, "CommitDetached -> StopAgain -> Abort", resumed + "manual"},
+		{"trustRetry", keepDetached, "CommitDetached -> GitAdvance(gitLive) -> StopAgain -> Abort", resumed + "failed_retry"},
+		{"trustPublication", keepBranch, "CommitDetached -> Publish -> Abort", resumed + "manual_next_branch"},
 		{"rejectLiveReplay", allowRestore, live, progress + "continue_live"},
 		{"rejectFinishedReplay", allowRestore, finish, progress + "continue_finished"},
 		{"rejectLegacyReplay", allowRestore, live, progress + "legacy_live"},

@@ -135,3 +135,63 @@ func TestAbortAfterGitRebaseProgress(t *testing.T) {
 		})
 	}
 }
+
+// A later conflict must not make earlier ordinary commits disposable, whether
+// they're still on detached HEAD or have reached the completed branch.
+func TestAbortAfterStackitContinue(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                      string
+		manual, retry, nextBranch bool
+	}{
+		{name: "same branch"},
+		{name: "manual", manual: true},
+		{name: "failed retry", manual: true, retry: true},
+		{name: "next branch", nextBranch: true},
+		{name: "manual next branch", manual: true, nextBranch: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t)
+			sh.WriteFile("first", "base\n").WriteFile("second", "base\n").Git("commit -m base")
+			sh.WriteFile("first", "child\n").Run("create child -m first")
+			sh.WriteFile("middle", "clean replay\n").Git("commit -m clean-replay")
+			sh.WriteFile("second", "child\n")
+			if tc.nextBranch {
+				sh.Run("create top -m second")
+			} else {
+				sh.Git("commit -m second")
+			}
+			child := sh.revParse("child")
+			sh.Checkout("main").WriteFile("first", "trunk\n").WriteFile("second", "trunk\n").Git("commit -m trunk")
+			sh.RunExpectError("restack --all-stacks").OutputContains("Conflicted files")
+			sh.WriteFile("first", "resolved\n")
+			var extra string
+			if tc.manual {
+				sh.Git("commit -m resolution").WriteFile("extra", "new work\n").Git("commit -m unrelated")
+				extra = sh.revParse("HEAD")
+			}
+			if tc.retry {
+				sh.gitAllowError("-c", "core.editor=true", "rebase", "--continue")
+				sh.OutputContains("CONFLICT")
+			}
+			sh.RunExpectError("continue").OutputContains("Conflicted files")
+			sh.Git("diff --name-only --diff-filter=U").OutputContains("second")
+			if !tc.manual {
+				sh.Run("abort --force").OnBranch("main")
+				require.Equal(t, child, sh.revParse("child"))
+				return
+			}
+			ref := "HEAD"
+			if tc.nextBranch {
+				ref = "child"
+			}
+			saved := sh.revParse(ref)
+			sh.Git("merge-base --is-ancestor " + extra + " " + saved)
+			sh.RunExpectError("abort --force").OutputContains("stackit continue")
+			require.Equal(t, saved, sh.revParse(ref))
+			sh.WriteFile("second", "resolved\n").Run("continue")
+			sh.Git("merge-base --is-ancestor " + extra + " child")
+		})
+	}
+}

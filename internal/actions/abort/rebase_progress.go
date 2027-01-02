@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/getstackit/stackit/internal/config"
 	"github.com/getstackit/stackit/internal/engine"
@@ -27,40 +26,11 @@ func checkConflictHead(ctx context.Context, eng Engine, repoRoot string, state *
 	if checkpoint == "" && git.MatchesDetachedRebase(repoRoot, state.ExpectedBranchRevision, state.RebasedBranchBase) {
 		checkpoint = state.RebasedBranchBase
 	}
-	if checkpoint != "" && gitReplayedHEAD(ctx, eng, revision, checkpoint) {
+	if git.ReplayedHEAD(ctx, eng, revision, checkpoint) {
 		return nil
 	}
 	if snapshot != nil && snapshotKeepsRevision(ctx, eng, snapshot, revision) {
 		return nil
 	}
 	return errors.New("detached HEAD changed since the conflict began or Stackit cannot verify its rebase progress. Keep the commit on a branch, then run 'git rebase --abort' followed by 'stackit abort' to cancel, or run 'stackit continue' to finish the rebase")
-}
-
-// Start at the current HEAD and walk back to the checkpoint. Require each
-// replayed commit's parent to match the previous reflog entry, so a missing
-// reflog entry cannot hide an ordinary commit. Missing or unfamiliar entries
-// cause refusal. A finished detached rebase may have no finish entry.
-func gitReplayedHEAD(ctx context.Context, eng Engine, revision, checkpoint string) bool {
-	if revision == checkpoint {
-		return true
-	}
-	log, err := eng.GetReflog(ctx, -1, "%H%x09%P%x09%gs")
-	if err != nil {
-		return false
-	}
-	for line := range strings.SplitSeq(log, "\n") {
-		fields := strings.SplitN(line, "\t", 3)
-		if len(fields) != 3 || fields[0] != revision {
-			return false
-		}
-		if revision == checkpoint {
-			return true
-		}
-		action, _, ok := strings.Cut(fields[2], ":")
-		if !ok || (action != "rebase (continue)" && action != "rebase (pick)") {
-			return false
-		}
-		revision = fields[1]
-	}
-	return false
 }

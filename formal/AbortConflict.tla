@@ -31,6 +31,31 @@ Continue ==
     /\ lease' = IF Fault = "recapture" THEN tip ELSE lease
     /\ UNCHANGED <<tip, saved, pending, snapshot, legacy, proof>>
 
+\* A Stackit continue may replay another commit or retry a still-unresolved
+\* conflict after a Git continue. Keep the first checkpoint for this rebase.
+StopAgain ==
+    /\ pc \in {"live", "gitLive"} /\ ~legacy
+    /\ saved \in {"none", "detached"}
+    /\ pc' = "nextConflict"
+    /\ head' = IF saved = "detached" THEN "mixed" ELSE "gitReplay"
+    /\ proof' = IF (pc = "live" /\ Fault = "trustContinue")
+                    \/ (pc = "gitLive" /\ Fault = "trustRetry")
+                THEN "recaptured" ELSE IF saved = "detached" THEN proof ELSE "replay"
+    /\ UNCHANGED <<tip, lease, saved, pending, snapshot, legacy>>
+
+\* A completed branch now holds the prior detached history. Another branch
+\* conflicts. We can roll back the completed branch only for a pure replay.
+Publish ==
+    /\ pc \in {"live", "gitLive"} /\ snapshot /\ ~legacy
+    /\ saved \in {"none", "detached"}
+    /\ pc' = "nextConflict" /\ head' = "nextReplay"
+    /\ tip' = IF saved = "detached" THEN "new" ELSE "rebased"
+    /\ saved' = IF saved = "detached" THEN "published" ELSE "none"
+    /\ lease' = IF (proof \in {"checkpoint", "replay"} /\ Fault # "rejectPublication")
+                    \/ Fault = "trustPublication"
+                THEN tip' ELSE lease
+    /\ UNCHANGED <<pending, snapshot, legacy, proof>>
+
 \* Manual Git continue/skip can replay commits and stop again or finish.
 \* A pick on top of an ordinary commit does not authorize the latter.
 GitAdvance(t) ==
@@ -54,7 +79,9 @@ Abort ==
     /\ LET expectedHead == CASE pc = "live" -> "replayed"
                              [] pc = "manual" -> "child"
                              [] OTHER -> "nextReplay"
-           replayOK == \/ (pc = "gitLive" /\ proof = "replay" /\ Fault # "rejectLiveReplay"
+           replayOK == \/ (pc = "nextConflict" /\ proof = "recaptured")
+                       \/ (pc = "nextConflict" /\ proof = "replay" /\ Fault # "rejectContinue")
+                       \/ (pc = "gitLive" /\ proof = "replay" /\ Fault # "rejectLiveReplay"
                            /\ (~legacy \/ Fault # "rejectLegacyReplay"))
                        \/ (pc = "gitFinished" /\ proof = "replay" /\ Fault # "rejectFinishedReplay")
                        \/ (pc = "gitFinished" /\ proof = "legacyFinished" /\ Fault = "trustFinishedLegacy")
@@ -77,10 +104,10 @@ Abort ==
     /\ UNCHANGED <<lease, saved, snapshot, legacy, proof>>
 
 Next == ManualUnwind \/ CommitBranch \/ CommitDetached \/ Continue
-        \/ GitContinue \/ GitFinish \/ DropReflogEntry \/ Abort
+        \/ StopAgain \/ Publish \/ GitContinue \/ GitFinish \/ DropReflogEntry \/ Abort
         \/ (pc \in {"refused", "done"} /\ UNCHANGED vars)
 
-KeepBranch == saved \in {"live", "manual"} => tip = "new" /\ ~pending
+KeepBranch == saved \in {"live", "manual", "published"} => tip = "new" /\ ~pending
 KeepDetached == saved = "detached" => head \in {"new", "mixed"} /\ ~pending
 AllowRestore == (saved = "none" /\ lease # "unrecorded" /\ proof # "legacyFinished") => pc # "refused"
 NeedBranchLease == lease = "unrecorded" => ~pending

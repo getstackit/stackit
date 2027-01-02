@@ -24,8 +24,8 @@ type Engine interface {
 	actions.RecoveryEngine
 	actions.TopologyEngine
 	engine.BranchLookup
+	git.ReflogReader
 	CurrentBranchName(ctx context.Context) string
-	GetReflog(ctx context.Context, count int, format string) (string, error)
 	ReattachAfterAbort(ctx context.Context, branch string) error
 	PrepareAbort(ctx context.Context, snapshot *engine.Snapshot, moves git.RestackMoves, branchTips map[string]string) (func(context.Context) error, error)
 	LoadSnapshot(snapshotID string) (*engine.Snapshot, error)
@@ -260,7 +260,7 @@ func checkDetachedRollbackHead(ctx context.Context, eng Engine, continuation *co
 					return nil
 				}
 			}
-			if checkpoint := continuation.AbortRollback.ConflictHead; checkpoint != "" && gitReplayedHEAD(ctx, eng, revision, checkpoint) {
+			if git.ReplayedHEAD(ctx, eng, revision, continuation.AbortRollback.ConflictHead) {
 				return nil
 			}
 		}

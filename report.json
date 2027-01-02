@@ -1,1 +1,1 @@
-[{"n":5224,"time":"2027-01-02T10:53:27.31Z","kind":"work-pushed","branch":"perf/batch-topology-reads","commit":"2bf15cd250fb5d2c40500d571ff76cbdc266a845","title":"perf: batch commit ancestry and count reads in one Git process","by":"jonnii"}]
+[{"n":5225,"time":"2027-01-02T10:53:37.799Z","kind":"noted","changes":{"queue/main":[{"at":["stacks","on","perf/batch-topology-reads"],"to":"main"}]}}]

@@ -51,6 +51,14 @@ CASES = [
     Case("restack-upstack", ["restack", "--upstack"], fresh_copy=True),
 ]
 
+EXTRA_CASES = [
+    Case("restack-diverged", ["restack"], fresh_copy=True),
+    Case("absorb-tip", ["absorb", "--dry-run"], fresh_copy=True),
+    Case("absorb-near-tip", ["absorb", "--dry-run"], fresh_copy=True),
+    Case("absorb-multi", ["absorb", "--dry-run"], fresh_copy=True),
+    Case("absorb-dense", ["absorb", "--dry-run"], fresh_copy=True),
+]
+
 
 def run(command: list[str], *, cwd: Path | None = None, capture: bool = False) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
@@ -94,7 +102,7 @@ def build(repo: Path, ref: str, directory: Path, go_binary: str, environment: di
     return binary, commit
 
 
-def create_fixture(binary: Path, directory: Path, branches: int, commits_per_branch: int = 1) -> Path:
+def create_fixture(binary: Path, directory: Path, branches: int, commits_per_branch: int = 1, *, dense: bool = False) -> Path:
     fixture = directory / "fixture"
     fixture.mkdir()
     git(fixture, "init", "--initial-branch=main")
@@ -108,7 +116,9 @@ def create_fixture(binary: Path, directory: Path, branches: int, commits_per_bra
     git(fixture, "commit", "-m", "chore: fixture root")
     run([str(binary), *COMMON_FLAGS, "init"], cwd=fixture)
     for number in range(1, branches + 1):
-        (fixture / f"branch-{number:02}.txt").write_text(f"fixture branch {number}\n")
+        target = fixture / ("branch-01.txt" if dense else f"branch-{number:02}.txt")
+        with target.open("a") as content:
+            content.write(f"fixture branch {number}\n")
         git(fixture, "add", ".")
         command = [str(binary), *COMMON_FLAGS, "create", f"branch-{number:02}", "-m", f"perf: branch {number}"]
         completed = subprocess.run(command, cwd=fixture, text=True, capture_output=True)
@@ -118,7 +128,7 @@ def create_fixture(binary: Path, directory: Path, branches: int, commits_per_bra
                 f"{completed.stderr.strip() or completed.stdout.strip()}"
             )
         for commit in range(2, commits_per_branch + 1):
-            with (fixture / f"branch-{number:02}.txt").open("a") as content:
+            with target.open("a") as content:
                 content.write(f"additional commit {commit}\n")
             git(fixture, "add", ".")
             git(fixture, "commit", "-m", f"perf: branch {number} commit {commit}")
@@ -132,9 +142,35 @@ def percentile(values: list[float], percentile_: float) -> float:
     return ordered[low] + (ordered[high] - ordered[low]) * (rank - low)
 
 
+def stage_absorb(trial: Path, name: str) -> None:
+    files = sorted(trial.glob("branch-*.txt"), key=lambda path: int(path.stem.split("-")[1]))
+    if name in {"absorb-tip", "absorb-near-tip"}:
+        targets = [files[-1]]
+    elif name == "absorb-multi":
+        # Branches 1, 23, 49 at depth 50. Keep smaller fixtures usable too.
+        targets = [files[i] for i in sorted({0, min(22, len(files) // 2), max(1, len(files) - 2)})]
+    else:
+        targets = [files[0]]
+    for target in targets:
+        lines = target.read_text().splitlines()
+        lines[-1 if name == "absorb-tip" else 0] += " (absorbed)"
+        target.write_text("\n".join(lines) + "\n")
+    git(trial, "add", *(target.name for target in targets))
+
+
 def measure_case(binary: Path, fixture: Path, case: Case, runs: int, warmup: int, work: Path) -> dict[str, object]:
     durations: list[float] = []
     command = [str(binary), *COMMON_FLAGS, *case.command]
+
+    if case.name == "restack-diverged":
+        # Populate the target history once, outside all timed trials.
+        fixture = shutil.copytree(fixture, work / "diverged")
+        git(fixture, "checkout", "main")
+        for i in range(200):
+            (fixture / "unrelated").write_text(f"unrelated {i}\n")
+            git(fixture, "add", "unrelated")
+            git(fixture, "commit", "-m", f"unrelated {i}")
+        git(fixture, "checkout", "-")
 
     for iteration in range(warmup + runs):
         trial = fixture
@@ -142,10 +178,8 @@ def measure_case(binary: Path, fixture: Path, case: Case, runs: int, warmup: int
             trial = work / f"{case.name}-{iteration}"
             shutil.copytree(fixture, trial)
         try:
-            if case.name == "absorb-dry-run":
-                target = trial / "branch-01.txt"
-                target.write_text(target.read_text().replace("fixture branch 1\n", "fixture branch 1 (absorbed)\n"))
-                git(trial, "add", "branch-01.txt")
+            if case.name.startswith("absorb-"):
+                stage_absorb(trial, case.name)
             if case.name in {"modify-midstack", "restack-upstack"}:
                 git(trial, "checkout", "branch-01")
             if case.name in {"create", "modify", "modify-midstack", "restack-upstack"}:
@@ -186,7 +220,7 @@ def main() -> int:
     parser.add_argument("--warmup", type=int, default=2, help="Warmup runs per case (default: 2)")
     parser.add_argument("--branches", type=int, default=10, help="Linear stack depth (default: 10)")
     parser.add_argument("--commits-per-branch", type=int, default=1, help="Commits on each branch (default: 1)")
-    parser.add_argument("--cases", nargs="+", choices=[case.name for case in CASES], help="Run only these cases")
+    parser.add_argument("--cases", nargs="+", choices=[case.name for case in CASES + EXTRA_CASES], help="Run only these cases")
     parser.add_argument("--output", type=Path, default=Path("benchmark-results.json"), help="JSON result path")
     parser.add_argument(
         "--cache-dir",
@@ -244,8 +278,13 @@ def main() -> int:
             fixture = create_fixture(binary, revision_dir, args.branches, args.commits_per_branch)
             work = revision_dir / "work"
             work.mkdir()
-            cases = [measure_case(binary, fixture, case, args.runs, args.warmup, work)
-                     for case in CASES if args.cases is None or case.name in args.cases]
+            selected = CASES if args.cases is None else [c for c in CASES + EXTRA_CASES if c.name in args.cases]
+            cases = []
+            for case in selected:
+                source = fixture
+                if case.name == "absorb-dense":
+                    source = create_fixture(binary, work, args.branches, args.commits_per_branch, dense=True)
+                cases.append(measure_case(binary, source, case, args.runs, args.warmup, work))
             result["results"].append({"ref": ref, "commit": commit, "cases": cases})  # type: ignore[index]
             output.write_text(json.dumps(result, indent=2) + "\n")
 

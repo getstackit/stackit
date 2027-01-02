@@ -1,7 +1,9 @@
 package absorb
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,10 +11,98 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
 	"github.com/getstackit/stackit/internal/output"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
+
+type matchingReads struct {
+	engine.Engine
+	patches []string
+	windows []int
+}
+
+func (r *matchingReads) GetDiffBetween(ctx context.Context, rr git.RevRange, files ...string) (string, error) {
+	r.patches = append(r.patches, rr.Head)
+	return r.Engine.GetDiffBetween(ctx, rr, files...)
+}
+
+func (r *matchingReads) ReadChangedFiles(ctx context.Context, ranges ...git.RevRange) git.ReadResults[git.DiffSummary] {
+	r.windows = append(r.windows, len(ranges))
+	return r.Engine.ReadChangedFiles(ctx, ranges...)
+}
+
+func TestAbsorbFiltersPatchesAcrossHunks(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack("feature")
+	s.Checkout("feature")
+	commit := func(file, content string) string {
+		stageFile(t, s, file, content)
+		s.RunGit("commit", "-m", file)
+		return gitOutput(t, s, "rev-parse", "HEAD")
+	}
+	first := commit("a", "original\n")
+	second := commit("b", "other\n")
+	// Both the insertion and deletion shift the line we need to match.
+	commit("a", "one\ntwo\noriginal\n")
+	commit("a", "two\noriginal\n")
+	for i := range 25 {
+		commit("noise", fmt.Sprintf("%d\n", i))
+	}
+	s.Rebuild()
+	reads := &matchingReads{Engine: s.Engine}
+	d := deps(s)
+	d.Engine = reads
+	stageFile(t, s, "a", "two\nupdated\n")
+	stageFile(t, s, "b", "updated\n")
+	before := gitOutput(t, s, "diff", "--cached")
+	require.NoError(t, Action(t.Context(), d, Options{JSON: true}, nil))
+	var plan PlanJSON
+	require.NoError(t, json.Unmarshal(s.Output.Bytes(), &plan))
+	require.Len(t, plan.Absorbed, 2)
+	require.Equal(t, first, plan.Absorbed[0].TargetCommit)
+	require.Equal(t, second, plan.Absorbed[1].TargetCommit)
+	require.Equal(t, before, gitOutput(t, s, "diff", "--cached"))
+	require.Len(t, reads.windows, 2)
+	require.Len(t, reads.patches, 12, "eight recent commits plus four relevant patches")
+}
+
+func TestAbsorbNearbyTargetStaysLazy(t *testing.T) {
+	t.Parallel()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack("a", "b", "c", "d", "e", "f", "g", "h", "i", "j")
+	s.Checkout("j")
+	reads := &matchingReads{Engine: s.Engine}
+	d := deps(s)
+	d.Engine = reads
+	stageFile(t, s, "f_test.txt", "feedback\n")
+	require.NoError(t, Action(t.Context(), d, Options{DryRun: true}, nil))
+	require.Len(t, reads.patches, 5)
+	require.Empty(t, reads.windows)
+}
+
+func TestAbsorbUncertainPathsNeedPatch(t *testing.T) {
+	t.Parallel()
+	m := targetMatcher{windowEnd: 12, paths: map[string]bool{"old": true}}
+	rr := git.RevRange{Base: "parent", Head: "commit"}
+	require.True(t, m.needsPatch(t.Context(), 8, rr), "missing result")
+	m.window.Fail(rr.String(), os.ErrNotExist)
+	require.True(t, m.needsPatch(t.Context(), 8, rr), "failed read")
+	m.window.Set(rr.String(), git.DiffSummary{Files: []string{"new"}, HasRenames: true})
+	require.True(t, m.needsPatch(t.Context(), 8, rr), "possible rename from old")
+}
+
+func TestAbsorbDenseHistoryStaysLazy(t *testing.T) {
+	t.Parallel()
+	m := targetMatcher{
+		commits: make([]git.CommitNode, 20),
+		changes: make([]map[string][]git.Hunk, 8),
+		paths:   map[string]bool{"shared": true},
+	}
+	m.changes[7] = map[string][]git.Hunk{"shared": nil}
+	require.True(t, m.needsPatch(t.Context(), 8, git.RevRange{Base: "parent", Head: "commit"}))
+	require.Zero(t, m.windowEnd)
+}
 
 func stageFile(t *testing.T, s *scenario.Scenario, path, text string) {
 	t.Helper()

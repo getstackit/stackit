@@ -24,7 +24,7 @@ type StackNavigator interface {
 	StackSnapshot(ctx context.Context, strategy SortStrategy) *StackSnapshot
 	BranchesDepthFirst(startBranch Branch) iter.Seq2[Branch, int]
 	SortBranchesTopologically(ctx context.Context, branches Branches) Branches
-	FindBranchesForCommits(ctx context.Context, commitSHAs []string) CommitBranchMap
+	PreviewCommitOwners(ctx context.Context, selected CommitBranchMap, known git.ReadResults[[]git.CommitNode]) CommitBranchMap
 	// FindNearestNonExcludedAncestor walks the parent chain from startParent
 	// and returns the first ancestor for which isExcluded returns false. Falls
 	// back to trunk if every ancestor up the chain is excluded.
@@ -131,6 +131,7 @@ type BranchInfo interface {
 type GitDiffer interface {
 	gitDiff
 	GetChangedFiles(ctx context.Context, rr git.RevRange) ([]string, error)
+	ReadChangedFiles(ctx context.Context, ranges ...git.RevRange) git.ReadResults[git.DiffSummary]
 }
 
 type gitDiff interface {

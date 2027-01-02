@@ -51,6 +51,7 @@ func GeneratePlanJSON(ctx context.Context,
 	hunkTargets []git.HunkTarget,
 	unabsorbedHunks []Unabsorbable,
 	newFiles []string,
+	commitBranches engine.CommitBranchMap,
 	eng engine.Engine,
 ) ([]byte, error) {
 	if newFiles == nil {
@@ -64,8 +65,6 @@ func GeneratePlanJSON(ctx context.Context,
 		Stack:         buildStackNodes(ctx, eng, currentBranch),
 	}
 
-	// Convert absorbed hunks. Resolve all target branches in one batched scan.
-	commitBranches := eng.FindBranchesForCommits(ctx, targetCommitSHAs(hunkTargets))
 	for _, target := range hunkTargets {
 		branchName := commitBranches[target.CommitSHA]
 		if branchName == "" {
@@ -141,21 +140,6 @@ func buildStackNodes(ctx context.Context, eng engine.Engine, currentBranch strin
 	}
 
 	return nodes
-}
-
-// targetCommitSHAs returns the unique commit SHAs referenced by the hunk
-// targets, preserving first-seen order, for a single batched branch lookup.
-func targetCommitSHAs(targets []git.HunkTarget) []string {
-	seen := make(map[string]struct{}, len(targets))
-	shas := make([]string, 0, len(targets))
-	for _, t := range targets {
-		if _, ok := seen[t.CommitSHA]; ok {
-			continue
-		}
-		seen[t.CommitSHA] = struct{}{}
-		shas = append(shas, t.CommitSHA)
-	}
-	return shas
 }
 
 // formatLines formats line range as "start-end" or just "start" for single lines

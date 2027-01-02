@@ -151,6 +151,7 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 			return err
 		}
 	}
+	selected := make(engine.CommitBranchMap)
 	var absorbedTargets []git.HunkTarget
 	var unabsorbedHunks []Unabsorbable
 	hunksByBranch := make(map[string]map[string][]git.Hunk)
@@ -164,6 +165,7 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		if branchName == "" {
 			return fmt.Errorf("unknown absorb target %s", target.CommitSHA)
 		}
+		selected[target.CommitSHA] = branchName
 		if hunksByBranch[branchName] == nil {
 			hunksByBranch[branchName] = make(map[string][]git.Hunk)
 		}
@@ -179,6 +181,8 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		}
 	}
 
+	// Keep display ownership separate from the downstack rewrite destinations.
+	owners := eng.PreviewCommitOwners(ctx, selected, commitsByBranch)
 	var outputPath string
 	// Resolve the original SHAs and untracked paths before stashing or
 	// rewriting. Emit once, after deferred worktree recovery succeeds.
@@ -201,7 +205,7 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 				}
 			}
 		}
-		plan, err := GeneratePlanJSON(ctx, currentBranch.Name(), absorbedTargets, unabsorbedHunks, newFiles, eng)
+		plan, err := GeneratePlanJSON(ctx, currentBranch.Name(), absorbedTargets, unabsorbedHunks, newFiles, owners, eng)
 		if err != nil {
 			return err
 		}
@@ -235,11 +239,14 @@ func Action(ctx context.Context, deps Deps, opts Options, confirm handler.Confir
 		for _, branchHunks := range hunksByBranch {
 			maps.Copy(flat, branchHunks)
 		}
+		heading := "Will absorb:"
 		if opts.DryRun {
-			printDryRunOutput(ctx, flat, unabsorbedHunks, eng, out)
+			heading = "Would absorb:"
+		}
+		printAbsorbPreview(ctx, heading, flat, unabsorbedHunks, owners, eng, out)
+		if opts.DryRun {
 			return nil
 		}
-		printAbsorbPlan(ctx, flat, unabsorbedHunks, eng, out)
 	}
 
 	// Prompt for confirmation if not --force

@@ -24,10 +24,11 @@ const (
 // DiffSummary describes a comparison between two trees. Files are sorted and
 // renames use the destination path, matching git diff --name-only.
 type DiffSummary struct {
-	Empty   bool
-	Files   []string
-	Added   int
-	Deleted int
+	Empty      bool
+	Files      []string
+	HasRenames bool
+	Added      int
+	Deleted    int
 }
 
 // ReadDiffs resolves all trees together, then compares distinct tree pairs in
@@ -149,6 +150,7 @@ func parseDiffSummaries(out string, pairs []string, mode DiffReadMode) (map[stri
 				}
 				path, out, ok = strings.Cut(out, "\x00")
 				if ok && strings.HasPrefix(fields[4], "R") {
+					summary.HasRenames = true
 					path, out, ok = strings.Cut(out, "\x00")
 				}
 			case DiffStats:
@@ -167,6 +169,7 @@ func parseDiffSummaries(out string, pairs []string, mode DiffReadMode) (map[stri
 				}
 				path = fields[2]
 				if path == "" { // Rename: empty path, then old and new NUL-terminated names.
+					summary.HasRenames = true
 					_, out, ok = strings.Cut(out, "\x00")
 					if ok {
 						path, out, ok = strings.Cut(out, "\x00")

@@ -2,6 +2,7 @@ package git_test
 
 import (
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -178,11 +179,6 @@ func TestIsSquashMergedCachesTargetCommitPatchIDs(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	targetCommitsOutput, err := scene.Repo.RunGitCommandAndGetOutput("rev-list", "--reverse", "branch1..main")
-	require.NoError(t, err)
-	targetCommits := strings.Fields(targetCommitsOutput)
-	require.Len(t, targetCommits, 3)
-
 	logger := &captureGitLogger{}
 	runner := git.NewRunnerWithPath(scene.Repo.Dir, logger)
 
@@ -195,7 +191,69 @@ func TestIsSquashMergedCachesTargetCommitPatchIDs(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, merged)
 
-	for _, commit := range targetCommits {
-		require.Equal(t, 1, logger.countDebugContaining("git show --format= --no-ext-diff --full-index "+commit))
+	require.Equal(t, 1, logger.countDebugContaining("git show "))
+	require.Equal(t, 3, logger.countDebugContaining("git patch-id --stable"), "two branch patches and one shared batch")
+}
+
+func TestIsSquashMergedSkipsMissingPatches(t *testing.T) {
+	t.Parallel()
+	s := testhelpers.NewSceneParallel(t, testhelpers.InitialCommitSceneSetup)
+	require.NoError(t, s.Repo.CreateAndCheckoutBranch("feature"))
+	require.NoError(t, s.Repo.CreateChangeAndCommit("one", "feature"))
+	require.NoError(t, s.Repo.CreateChangeAndCommit("two", "feature"))
+	require.NoError(t, s.Repo.CheckoutBranch("main"))
+	require.NoError(t, s.Repo.CreateChangeAndCommit("before", "before"))
+	require.NoError(t, s.Repo.RunGitCommand("merge", "--squash", "feature"))
+	require.NoError(t, s.Repo.RunGitCommand("commit", "-m", "squash"))
+	require.NoError(t, s.Repo.CreateAndCheckoutBranch("side"))
+	require.NoError(t, s.Repo.CreateChangeAndCommit("side", "side"))
+	require.NoError(t, s.Repo.CheckoutBranch("main"))
+	require.NoError(t, s.Repo.RunGitCommand("commit", "--allow-empty", "-m", "empty"))
+	require.NoError(t, s.Repo.RunGitCommand("merge", "--no-edit", "side"))
+
+	runner := git.NewRunnerWithPath(s.Dir, nil)
+	cache := git.NewSquashMergeCache()
+	merged, err := runner.IsSquashMerged(t.Context(), "feature", "main", cache)
+	require.NoError(t, err)
+	require.True(t, merged)
+	// The commit before the squash must still have its own cached ID.
+	merged, err = runner.IsSquashMerged(t.Context(), "feature", "main~3", cache)
+	require.NoError(t, err)
+	require.False(t, merged)
+}
+
+func TestIsSquashMergedWindow(t *testing.T) {
+	t.Parallel()
+	s := testhelpers.NewSceneParallel(t, testhelpers.InitialCommitSceneSetup)
+	require.NoError(t, s.Repo.CreateAndCheckoutBranch("feature"))
+	require.NoError(t, s.Repo.CreateChangeAndCommit("change", "feature"))
+	require.NoError(t, s.Repo.CheckoutBranch("main"))
+	require.NoError(t, s.Repo.RunGitCommand("merge", "--squash", "feature"))
+	require.NoError(t, s.Repo.RunGitCommand("commit", "-m", "squash"))
+
+	// Build the whole scan window in one process.
+	var input strings.Builder
+	for i := range 200 {
+		input.WriteString("commit refs/heads/history\ncommitter Test <test@example.com> 1700000000 +0000\ndata 4\nnext\n")
+		if i == 0 {
+			input.WriteString("from refs/heads/main\n")
+		}
+		fmt.Fprintf(&input, "M 100644 inline unrelated\ndata 3\n%03d\n\n", i)
 	}
+	cmd := exec.CommandContext(t.Context(), "git", "fast-import", "--quiet")
+	cmd.Dir = s.Dir
+	cmd.Stdin = strings.NewReader(input.String())
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+
+	logger := &captureGitLogger{}
+	runner := git.NewRunnerWithPath(s.Dir, logger)
+	cache := git.NewSquashMergeCache()
+	merged, err := runner.IsSquashMerged(t.Context(), "feature", "history", cache)
+	require.NoError(t, err)
+	require.False(t, merged, "squash is 201st")
+	merged, err = runner.IsSquashMerged(t.Context(), "feature", "history~1", cache)
+	require.NoError(t, err)
+	require.True(t, merged, "squash is 200th")
+	require.LessOrEqual(t, logger.countDebugContaining("git show "), 8)
 }

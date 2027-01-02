@@ -60,16 +60,6 @@ func (e *engineImpl) ApplyAbsorb(ctx context.Context, plans []AbsorbBranch) (boo
 			if reason := e.git.WorktreeResetBlocker(ctx, holder, updates[i].NewSHA); reason != "" {
 				return false, fmt.Errorf("refusing to rewrite %s: worktree %s %s", name, holder, reason)
 			}
-			ignored, err := e.git.ListIgnoredFiles(ctx, holder)
-			if err != nil {
-				return false, err
-			}
-			switch collides, known := e.git.TreeContainsAnyPath(ctx, updates[i].NewSHA, ignored); {
-			case !known:
-				return false, fmt.Errorf("cannot check ignored paths in worktree %s", holder)
-			case collides:
-				return false, fmt.Errorf("refusing to rewrite %s: an ignored file in worktree %s would be overwritten", name, holder)
-			}
 		}
 	}
 	if err := ctx.Err(); err != nil {

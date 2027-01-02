@@ -115,13 +115,13 @@ func (r *runner) listUntrackedFiles(ctx context.Context) ([]string, error) {
 	return splitNulTerminated(out), nil
 }
 
-// GetUntrackedFilesIn returns untracked, non-ignored files in an arbitrary
-// worktree, as repository-relative paths. Ignored files are excluded, so
-// gitignored build output never counts as work to protect.
+// GetUntrackedFilesIn inventories paths a checkout could destroy, including
+// ignored files. Collapse untracked directories so ordinary restacks do not
+// enumerate every generated file. CheckoutCollision refines overlapping paths.
 func (r *runner) GetUntrackedFilesIn(ctx context.Context, worktreePath WorktreePath) ([]string, error) {
 	out, err := r.RunRaw(ctx,
 		"-C", worktreePath.String(),
-		"ls-files", "--others", "--exclude-standard", "-z",
+		"ls-files", "--others", "--directory", "--no-empty-directory", "-z",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list untracked files in %s: %w", worktreePath, err)

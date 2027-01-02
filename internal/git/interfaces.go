@@ -160,10 +160,10 @@ type CherryPickOperations interface {
 // StashOperations handles stash operations.
 type StashOperations interface {
 	StashPush(ctx context.Context, message string) (string, error)
-	StashPushStaged(ctx context.Context, message string) (string, error)
+	SaveSplit(ctx context.Context, marker string) (SplitSelection, error)
 	StashDrop(ctx context.Context, ref string) error
 	StashPop(ctx context.Context) error
-	StashPopRef(ctx context.Context, ref string) error
+	RestoreSplit(ctx context.Context, saved SplitSelection) error
 	StashCreate(ctx context.Context, message string) (StashCapture, error)
 	RestoreIntentToAdd(ctx context.Context, paths []string) error
 	StashApplyRef(ctx context.Context, ref string, mode StashApplyMode) error

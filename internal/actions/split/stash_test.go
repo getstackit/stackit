@@ -14,21 +14,22 @@ import (
 
 type stashEngine struct {
 	changeSplitEngine
-	list                        string
+	saved                       git.SplitSelection
 	stageErr, commitErr, popErr error
 	calls                       []string
 }
 
-func (e *stashEngine) StashPushStaged(_ context.Context, marker string) (string, error) {
-	e.list = "stash@{0}: On feature: " + marker
-	return "", nil
+func (e *stashEngine) SaveSplit(_ context.Context, marker string) (git.SplitSelection, error) {
+	e.saved = git.SplitSelection{Ref: marker, SHA: "selection"}
+	return e.saved, nil
 }
 
-func (e *stashEngine) StashList(ctx context.Context) (string, error) { return e.list, ctx.Err() }
-
-func (e *stashEngine) StashPopRef(_ context.Context, ref string) error {
-	e.calls = append(e.calls, ref)
-	return e.popErr
+func (e *stashEngine) RestoreSplit(ctx context.Context, saved git.SplitSelection) error {
+	if saved != e.saved {
+		return errors.New("unexpected selection")
+	}
+	e.calls = append(e.calls, saved.SHA)
+	return errors.Join(ctx.Err(), e.popErr)
 }
 
 func (e *stashEngine) StageAll(context.Context) error { return e.stageErr }
@@ -57,7 +58,6 @@ func TestSplitStashRecovery(t *testing.T) {
 			eng := &tc.eng
 			guard := actions.NewRewriteGuard(eng, engine.NewBranch("feature", nil))
 			pop, err := stashAndCommitRemaining(t.Context(), eng, guard, "test", "keep")
-			eng.list = "stash@{0}: On other: user work\nstash@{1}" + eng.list[len("stash@{0}"):]
 			if eng.stageErr != nil || eng.commitErr != nil {
 				require.ErrorIs(t, err, failure)
 			} else {
@@ -66,7 +66,7 @@ func TestSplitStashRecovery(t *testing.T) {
 			}
 			// Rollback after a failed or successful pop must never pop twice.
 			require.ErrorIs(t, guard.Restore(t.Context(), failure), failure)
-			require.Equal(t, []string{"stash@{1}", "feature"}, eng.calls)
+			require.Equal(t, []string{"selection", "feature"}, eng.calls)
 		})
 	}
 }
@@ -80,19 +80,5 @@ func TestCanceledSplitStillPopsStash(t *testing.T) {
 	require.NoError(t, err)
 	cancel()
 	require.ErrorIs(t, guard.Restore(ctx, ctx.Err()), context.Canceled)
-	require.Equal(t, []string{"stash@{0}", "feature"}, eng.calls)
-}
-
-func TestMissingSplitStashLeavesUserWorkAlone(t *testing.T) {
-	t.Parallel()
-	eng := &stashEngine{}
-	guard := actions.NewRewriteGuard(eng, engine.NewBranch("feature", nil))
-	pop, err := stashAndCommitRemaining(t.Context(), eng, guard, "test", "keep")
-	require.NoError(t, err)
-	eng.list += "-another-stash"
-	err = pop()
-	require.ErrorContains(t, err, "was not found")
-	require.ErrorContains(t, err, "check 'git stash list' for stackit-split-")
-	require.ErrorIs(t, guard.Restore(t.Context(), err), err)
-	require.Equal(t, []string{"feature"}, eng.calls)
+	require.Equal(t, []string{"selection", "feature"}, eng.calls)
 }

@@ -42,6 +42,7 @@ type Deps struct {
 
 // Action cancels an in-progress operation
 func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirmer) error {
+	configCtx := ctx
 	ctx = git.WithoutSubmoduleRecursion(ctx)
 	eng := deps.Engine
 	out := deps.Out
@@ -156,6 +157,8 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 		}
 	}
 
+	alignSubmodules := actions.PrepareSubmoduleRecovery(configCtx, deps.RepoRoot, "abort", out)
+
 	// Abort Git operations
 	if rebaseInProgress {
 		out.Info("Aborting rebase...")
@@ -189,6 +192,8 @@ func Action(ctx context.Context, deps Deps, opts Options, prompt handler.Confirm
 	if err := restoreBoundSnapshot(ctx, deps, continuation, snapshot, restore); err != nil {
 		return err
 	}
+
+	alignSubmodules(ctx)
 
 	// Clear continuation state
 	if hasContinuation {

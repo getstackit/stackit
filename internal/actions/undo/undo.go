@@ -139,6 +139,8 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) error {
 		return nil
 	}
 
+	alignSubmodules := actions.PrepareSubmoduleRecovery(configCtx, deps.RepoRoot, "undo", deps.Out)
+
 	// Abort any in-progress Git operations that might interfere with restoration
 	if eng.IsRebaseInProgress(ctx) {
 		h.OnStep("Aborting in-progress rebase before undo...", handler.StatusStarted)
@@ -158,7 +160,6 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) error {
 	if err := actions.CheckRestoreWorktree(ctx, eng, deps.RepoRoot, "undo"); err != nil {
 		return err
 	}
-	alignSubmodules, submoduleErr := git.PrepareSubmoduleUndo(configCtx, deps.RepoRoot)
 
 	// Perform the restoration
 	h.OnStep("Restoring repository state...", handler.StatusStarted)
@@ -174,14 +175,7 @@ func Action(ctx context.Context, deps Deps, opts Options, h Handler) error {
 	} else if restored {
 		deps.Out.Info("Restored the uncommitted changes you had before '%s'.", selectedSnapshot.Command)
 	}
-	if submoduleErr != nil {
-		deps.Out.Warn("Could not prepare to align submodule checkouts after undo: %v", submoduleErr)
-	}
-	if alignSubmodules != nil {
-		for _, err := range alignSubmodules(context.WithoutCancel(ctx)) {
-			deps.Out.Warn("%v Inspect the submodule before staging changes in the superproject.", err)
-		}
-	}
+	alignSubmodules(ctx)
 	actions.WarnIfNonLinearRestore(ctx, eng, deps.Out, deps.LinearStacks, "Undo")
 
 	h.Complete(true, fmt.Sprintf("Successfully restored to state before '%s'.", selectedSnapshot.Command))

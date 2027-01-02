@@ -11,10 +11,10 @@ import (
 	"strings"
 )
 
-// PrepareSubmoduleUndo remembers the index gitlinks before snapshot restore.
-// The returned function aligns clean checkouts after undo has restored the
+// PrepareSubmoduleRestore remembers the index gitlinks before recovery.
+// The returned function aligns clean checkouts after abort or undo restores the
 // index, including any staged gitlinks captured in the snapshot.
-func PrepareSubmoduleUndo(ctx context.Context, repoRoot string) (func(context.Context) []error, error) {
+func PrepareSubmoduleRestore(ctx context.Context, repoRoot, command string) (func(context.Context) []error, error) {
 	r := &runner{repoRoot: repoRoot}
 	recurse, err := r.Run(ctx, "config", "--type=bool", "--get", "submodule.recurse")
 	if isExitCode(err, 1) {
@@ -32,23 +32,27 @@ func PrepareSubmoduleUndo(ctx context.Context, repoRoot string) (func(context.Co
 		return nil, err
 	}
 	return func(ctx context.Context) []error {
-		after, err := r.indexGitlinks(ctx)
-		if err != nil {
-			return []error{fmt.Errorf("could not read restored submodule gitlinks: %w", err)}
-		}
 		ctx = WithCommandEnv(ctx, "GIT_NO_LAZY_FETCH=1")
-		var warnings []error
-		for _, path := range slices.Sorted(maps.Keys(before)) {
-			target := after[path]
-			if target == "" || target == before[path] {
-				continue
-			}
-			if err := r.alignUndoSubmodule(ctx, root, path, before[path], target); err != nil {
-				warnings = append(warnings, fmt.Errorf("could not align submodule %q after undo: %w", path, err))
-			}
-		}
-		return warnings
+		return r.alignSubmodules(ctx, root, before, command)
 	}, nil
+}
+
+func (r *runner) alignSubmodules(ctx context.Context, root WorktreePath, before map[string]string, command string) []error {
+	after, err := r.indexGitlinks(ctx)
+	if err != nil {
+		return []error{fmt.Errorf("could not read restored submodule gitlinks: %w", err)}
+	}
+	var warnings []error
+	for _, path := range slices.Sorted(maps.Keys(before)) {
+		target := after[path]
+		if target == "" || target == before[path] {
+			continue
+		}
+		if err := r.alignSubmodule(ctx, root, path, before[path], target, command); err != nil {
+			warnings = append(warnings, fmt.Errorf("could not align submodule %q after %s: %w", path, command, err))
+		}
+	}
+	return warnings
 }
 
 func (r *runner) indexGitlinks(ctx context.Context) (map[string]string, error) {
@@ -68,7 +72,7 @@ func (r *runner) indexGitlinks(ctx context.Context) (map[string]string, error) {
 	return links, nil
 }
 
-func (r *runner) alignUndoSubmodule(ctx context.Context, root WorktreePath, path, before, target string) error {
+func (r *runner) alignSubmodule(ctx context.Context, root WorktreePath, path, before, target, command string) error {
 	dir := filepath.Join(root.String(), filepath.FromSlash(path))
 	if _, err := os.Lstat(filepath.Join(dir, ".git")); errors.Is(err, os.ErrNotExist) {
 		// An uninitialized submodule has no checkout to move.
@@ -103,8 +107,18 @@ func (r *runner) alignUndoSubmodule(ctx context.Context, root WorktreePath, path
 	if err != nil || commit != target {
 		return fmt.Errorf("commit %s is unavailable locally", target)
 	}
+	// Git's recursive switch can reset nested checkouts. Instead, compare
+	// each level's index around its own switch and repeat the same checks.
+	nested := &runner{repoRoot: dir}
+	links, err := nested.indexGitlinks(ctx)
+	if err != nil {
+		return err
+	}
 	// A non-forcing checkout refuses collisions, including with ignored
 	// files, and detaching leaves any named branch at its original commit.
 	_, err = r.Run(ctx, "-C", dir, "switch", "--detach", "--no-overwrite-ignore", "--no-recurse-submodules", "--", target)
-	return err
+	if err != nil || len(links) == 0 {
+		return err
+	}
+	return errors.Join(nested.alignSubmodules(ctx, WorktreePath(dir), links, command)...)
 }

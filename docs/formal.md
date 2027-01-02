@@ -369,17 +369,20 @@ Unstaging the gitlink allows a retry. Changes inside the submodule,
 including staged edits to nested files, survive the rollback. Abort
 and undo disable implicit recursion during Git abort and snapshot restore.
 
-With `submodule.recurse=true`, undo compares the index gitlinks before and
-after restoring the snapshot. At a path whose gitlink changed, it detaches
-an initialized, clean checkout at the restored commit if its HEAD matched
-the original gitlink. The checkout uses local objects and protects ignored
-files. Undo warns if local changes, a diverged HEAD, or a checkout failure
-prevent alignment. The model checks that an eligible submodule realigns and
-that skipping an unsafe checkout produces a warning.
+With `submodule.recurse=true`, abort and undo record index gitlinks before
+Git unwinds a conflict. The unwind can restore the old gitlink while the
+submodule still has the commit checked out during conflict resolution.
+After recovery, each changed gitlink gets a non-forcing checkout if the
+submodule is initialized, clean and still at its recorded commit. The same
+checks repeat for nested gitlinks at each level, using local objects and
+protecting ignored files. Local changes, a diverged HEAD or a failed switch
+produce a warning. The model checks the timing of the index read and tracks
+an optional second level that must follow the first after a clean restore.
 
 The [Git fixtures](../internal/integration/abort_rebase_checkout_test.go)
 exercise both commands with `submodule.recurse=true` and inject edits
-after Git unwinds a conflict. They also undo a successful recursive restack
+after Git unwinds a conflict. They also run `git submodule update` during
+conflict resolution, undo a recursive restack with two levels of submodules,
 and verify that a subsequent `modify -a` keeps the restored gitlink. The
 model keeps the same initialized submodule path in both trees and excludes
 writes after the status read.

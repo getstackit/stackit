@@ -58,21 +58,25 @@ func Action(ctx context.Context, deps Deps) error {
 	if err != nil {
 		return fmt.Errorf("failed to get parent revision: %w", err)
 	}
+	branchRev, err := currentBranchObj.Revision(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get branch revision: %w", err)
+	}
 
 	// Soft reset to parent - this uncommits the current branch's changes
 	// and stages them, keeping the working tree unchanged
 	if err := eng.SoftReset(ctx, parentRev); err != nil {
-		return fmt.Errorf("failed to reset to parent: %w", err)
+		return restoreBranch(ctx, eng, currentBranchObj, branchRev, fmt.Errorf("failed to reset to parent: %w", err))
 	}
 
 	// Checkout parent branch
 	if err := eng.CheckoutBranch(ctx, parentBranch); err != nil {
-		return fmt.Errorf("failed to checkout parent branch: %w", err)
+		return restoreBranch(ctx, eng, currentBranchObj, branchRev, fmt.Errorf("failed to checkout parent branch: %w", err))
 	}
 
 	// Delete the old branch (this will also reparent any children)
 	if err := eng.DeleteBranch(ctx, currentBranchObj); err != nil {
-		return fmt.Errorf("failed to delete branch: %w", err)
+		return restoreBranch(ctx, eng, currentBranchObj, branchRev, fmt.Errorf("failed to delete branch: %w", err))
 	}
 
 	// Check how many changes are staged
@@ -88,4 +92,20 @@ func Action(ctx context.Context, deps Deps) error {
 	}
 
 	return nil
+}
+
+// restoreBranch returns to the branch and moves it back to its original tip
+// after a failed pop. The soft reset already dropped the branch's commits from
+// its ref, so without this they would only be reachable through the reflog.
+// Canceling the pop does not cancel the restore.
+func restoreBranch(ctx context.Context, eng Engine, branch engine.Branch, tip string, popErr error) error {
+	ctx = context.WithoutCancel(ctx)
+	err := eng.CheckoutBranch(ctx, branch)
+	if err == nil {
+		err = eng.SoftReset(ctx, tip)
+	}
+	if err != nil {
+		return fmt.Errorf("%w (also failed to restore %s, whose commits are still at %s: %w)", popErr, branch.Name(), tip, err)
+	}
+	return popErr
 }

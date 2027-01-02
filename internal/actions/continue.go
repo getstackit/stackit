@@ -82,6 +82,10 @@ func ContinueAction(ctx context.Context, deps ContinueDeps, opts ContinueOptions
 			return fmt.Errorf("failed to get current branch revision: %w", err)
 		}
 		continuation.ExpectedBranchRevision = expectedBranchRevision
+	} else if continuation.ExpectedBranchRevision != "" && !git.MatchesDetachedRebase(deps.RepoRoot, continuation.ExpectedBranchRevision, continuation.RebasedBranchBase) {
+		// The old branch can still match its lease even after Git abandoned
+		// the original rebase. Never publish a different replay to it.
+		return errors.New("the saved Stackit conflict belongs to a different rebase. Use 'git rebase --continue' or 'git rebase --abort' for the current rebase")
 	}
 
 	// Stage all changes if --all flag is set

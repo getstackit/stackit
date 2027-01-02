@@ -334,6 +334,18 @@ replay back to its base using Git's rebase state. Reversing an earlier branch
 move still needs a recorded branch tip. A finished v0.32.0 rebase has no
 conflict checkpoint to verify detached HEAD.
 
+[UpgradeRecovery](../formal/UpgradeRecovery.tla) starts with a v0.32.0
+restack that moved a parent before the child conflicted. Abort must refuse
+the unverified rollback. Continue can finish the original rebase, but it
+must check Git's detached state, original tip and destination before even
+staging a resolution. The model varies one of those properties at a time.
+A new detached rebase with the same tip and destination is indistinguishable
+from the original in the legacy record. A failed undo retains the record,
+while a successful undo clears it so it cannot affect the next operation.
+The [Git fixtures](../internal/integration/upgrade_recovery_test.go) also
+restore staged and unstaged versions of one file from a v0.32.0 snapshot
+and verify that its recovery ref and the user's stash survive.
+
 If Stackit can't verify a detached tip, save HEAD on a branch before leaving
 it. For a live rebase, run **git rebase --abort** and retry **stackit abort**.
 If Git already finished, check out the recorded original tip printed by

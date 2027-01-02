@@ -79,6 +79,7 @@ func TestReadDiffs(t *testing.T) {
 			}
 			slices.Sort(want)
 			require.Equal(t, want, diff.Files)
+			require.Equal(t, !diff.Empty, diff.HasRenames, "each non-empty fixture diff includes a rename")
 		}
 		empty, err := got.Get(ranges[3].String())
 		require.NoError(t, err)

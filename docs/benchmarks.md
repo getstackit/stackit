@@ -52,6 +52,17 @@ that same file before creating the next branch. These cases measure CLI overhead
 stack depth, and branch-history reads, not large-repository or overlapping-file
 rebase performance. `--cases` selects a subset without changing fixture construction.
 
+Use `--cases restack-diverged --branches 5` to exercise the full squash-merge
+scan. This opt-in case advances main by 200 unrelated commits on a copy of
+the fixture before the first trial, then runs restack from the stack tip.
+
+For absorb, try `--branches 50 --commits-per-branch 5 --cases absorb-dry-run
+absorb-tip absorb-near-tip absorb-multi absorb-dense`. The first case edits
+the oldest commit. The tip cases edit the last and first lines of the top
+branch's file respectively. The multi-file case edits branches 1, 23 and 49
+at this depth. The dense case builds a separate stack where every commit
+appends to the same file and edits its first line.
+
 The JSON includes median, mean, p95, all samples, source commits, and tool/platform
 versions. With only ten samples, p95 is descriptive, not a reliable tail estimate.
 Treat the median as the release comparison and inspect the samples for contention.

@@ -13,25 +13,83 @@ type targetMatcher struct {
 	eng     engine.Engine
 	commits []git.CommitNode
 	changes []map[string][]git.Hunk
+
+	paths     map[string]bool
+	windowEnd int
+	window    git.ReadResults[git.DiffSummary]
+}
+
+// needsPatch is called in order as the shared changes cache grows. Keep
+// nearby hits lazy, then check progressively larger windows of paths.
+func (m *targetMatcher) needsPatch(ctx context.Context, i int, rr git.RevRange) bool {
+	if i < 8 {
+		return true
+	}
+	if i >= m.windowEnd {
+		if i+1 == len(m.commits) {
+			return true
+		}
+		// A run of edits to staged paths would pay for both the names
+		// and every patch. Wait for an unrelated commit before batching.
+		for file := range m.changes[i-1] {
+			if m.paths[file] {
+				return true
+			}
+		}
+		m.windowEnd = min(len(m.commits), i+min(2*i, 128))
+		ranges := make([]git.RevRange, 0, m.windowEnd-i)
+		for _, commit := range m.commits[i:m.windowEnd] {
+			if len(commit.Parents) > 0 {
+				ranges = append(ranges, git.RevRange{Base: commit.Parents[0], Head: commit.SHA})
+			}
+		}
+		m.window = m.eng.ReadChangedFiles(ctx, ranges...)
+	}
+	diff, err := m.window.Get(rr.String())
+	// DiffNames only keeps the destination of a rename. Let the existing
+	// patch parser decide these cases, including when diff.renames is off.
+	if err != nil || diff.HasRenames {
+		return true
+	}
+	for _, file := range diff.Files {
+		if m.paths[file] {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *targetMatcher) loadChanges(ctx context.Context, i int) (map[string][]git.Hunk, error) {
+	commit := m.commits[i]
+	if len(commit.Parents) == 0 {
+		return nil, nil
+	}
+	rr := git.RevRange{Base: commit.Parents[0], Head: commit.SHA}
+	if !m.needsPatch(ctx, i, rr) {
+		return nil, nil
+	}
+	diff, err := m.eng.GetDiffBetween(ctx, rr)
+	if err != nil {
+		return nil, err
+	}
+	hunks, err := git.ParseDiffOutput(diff)
+	if err != nil {
+		return nil, err
+	}
+	byPath := make(map[string][]git.Hunk)
+	for _, change := range hunks {
+		byPath[change.File] = append(byPath[change.File], change.Edits()...)
+	}
+	return byPath, nil
 }
 
 func (m *targetMatcher) find(ctx context.Context, h git.Hunk) (string, error) {
 	edits := h.Edits()
 	for i, commit := range m.commits {
 		if i == len(m.changes) {
-			byPath := make(map[string][]git.Hunk)
-			if len(commit.Parents) > 0 {
-				diff, err := m.eng.GetDiffBetween(ctx, git.RevRange{Base: commit.Parents[0], Head: commit.SHA})
-				if err != nil {
-					return "", err
-				}
-				hunks, err := git.ParseDiffOutput(diff)
-				if err != nil {
-					return "", err
-				}
-				for _, change := range hunks {
-					byPath[change.File] = append(byPath[change.File], change.Edits()...)
-				}
+			byPath, err := m.loadChanges(ctx, i)
+			if err != nil {
+				return "", err
 			}
 			m.changes = append(m.changes, byPath)
 		}
@@ -85,6 +143,11 @@ type Proposal struct {
 }
 
 func (m *targetMatcher) propose(ctx context.Context, hunks []git.Hunk, explicit string) ([]Proposal, error) {
+	// The first search populates the cache for every subsequent hunk.
+	m.paths = make(map[string]bool)
+	for _, h := range hunks {
+		m.paths[h.File] = true
+	}
 	proposals := make([]Proposal, len(hunks))
 	for i, h := range hunks {
 		p := &proposals[i]

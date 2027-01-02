@@ -67,6 +67,7 @@ func TestGeneratePlanJSON(t *testing.T) {
 			hunkTargets,
 			unabsorbedHunks,
 			newFiles,
+			map[string]string{commitSHA: "branch-a"},
 			s.Engine,
 		)
 		require.NoError(t, err)
@@ -128,6 +129,7 @@ func TestGeneratePlanJSON(t *testing.T) {
 			"branch-a",
 			[]git.HunkTarget{},
 			[]Unabsorbable{},
+			nil,
 			nil,
 			s.Engine,
 		)

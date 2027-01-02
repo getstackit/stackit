@@ -10,6 +10,24 @@ import benchmark
 
 
 class MeasurementTests(unittest.TestCase):
+    def test_absorb_targets(self):
+        for case, expected, line in [
+            ("absorb-tip", [50], 1),
+            ("absorb-near-tip", [50], 0),
+            ("absorb-multi", [1, 23, 49], 0),
+            ("absorb-dense", [1], 0),
+        ]:
+            with self.subTest(case), tempfile.TemporaryDirectory() as temporary:
+                trial = Path(temporary)
+                for number in range(1, 51):
+                    (trial / f"branch-{number:02}.txt").write_text("first\nlast\n")
+                with patch.object(benchmark, "git") as git:
+                    benchmark.stage_absorb(trial, case)
+                files = [f"branch-{n:02}.txt" for n in expected]
+                git.assert_called_once_with(trial, "add", *files)
+                for name in files:
+                    self.assertTrue((trial / name).read_text().splitlines()[line].endswith("(absorbed)"))
+
     def test_absorb_stages_an_existing_downstack_file_before_timing(self):
         with tempfile.TemporaryDirectory() as temporary:
             fixture = Path(temporary) / "fixture"

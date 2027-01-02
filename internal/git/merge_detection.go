@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -140,8 +141,8 @@ func NewSquashMergeCache() *SquashMergeCache {
 // comparing the branch's aggregate diff patch-id against commits added to
 // target since the branch diverged. Unlike IsMerged it does not short-circuit
 // on ancestry or per-commit matches, so callers use it as a fallback once
-// IsMerged returns false. It is comparatively expensive (a bounded log plus a
-// patch-id per scanned target commit), so keep it out of broad IsMerged loops
+// IsMerged returns false. It is comparatively expensive (a bounded log plus
+// batches of target patches), so keep it out of broad IsMerged loops
 // and call it only from explicit landing decisions.
 func (r *runner) IsSquashMerged(ctx context.Context, branchName, target string, cache *SquashMergeCache) (bool, error) {
 	mergeBase, err := r.GetMergeBase(ctx, branchName, target)
@@ -190,20 +191,57 @@ func (r *runner) isSquashMerged(ctx context.Context, branchRev, mergeBase, targe
 		return false, nil //nolint:nilerr
 	}
 
-	for commitSHA := range strings.SplitSeq(strings.TrimSpace(logOutput), "\n") {
-		commitSHA = strings.TrimSpace(commitSHA)
-		if commitSHA == "" {
-			continue
+	// Bound buffered patches and stop after the first matching batch.
+	for batch := range slices.Chunk(strings.Fields(logOutput), 32) {
+		if err := ctx.Err(); err != nil {
+			return false, err
 		}
-		commitPatchID, patchErr := r.commitPatchID(ctx, commitSHA, cache)
-		if patchErr != nil {
-			continue
-		}
-		if commitPatchID == branchPatchID {
-			return true, nil
+		r.cachePatchIDs(ctx, batch, cache)
+		for _, sha := range batch {
+			// Empty patches produce no record. Resolve missing IDs individually
+			// just as we do when either batch command fails.
+			id, err := r.commitPatchID(ctx, sha, cache)
+			if err == nil && id == branchPatchID {
+				return true, nil
+			}
 		}
 	}
 	return false, nil
+}
+
+func (r *runner) cachePatchIDs(ctx context.Context, commits []string, cache *SquashMergeCache) {
+	missing := make([]string, 0, len(commits))
+	for _, sha := range commits {
+		if _, ok := cache.commitPatchIDs.Load(sha); !ok {
+			missing = append(missing, sha)
+		}
+	}
+	if len(missing) < 2 {
+		return
+	}
+
+	// The commit headers let patch-id associate each patch with its source
+	// SHA even when show emits no diff for an empty or merge commit.
+	patches, err := r.runStdinRaw(ctx, strings.Join(missing, "\n")+"\n",
+		"show", "--no-walk=unsorted", "--format=commit %H", "--no-ext-diff", "--full-index", "--stdin")
+	if err != nil {
+		return
+	}
+	output, err := r.runStdin(ctx, patches, "patch-id", "--stable")
+	if err != nil {
+		return
+	}
+	ids := make(map[string]string, len(missing))
+	for line := range strings.SplitSeq(output, "\n") {
+		id, sha, ok := strings.Cut(line, " ")
+		if !ok || !isHexSHA(id) || !slices.Contains(missing, sha) || ids[sha] != "" {
+			return
+		}
+		ids[sha] = id
+	}
+	for sha, id := range ids {
+		cache.commitPatchIDs.Store(sha, id)
+	}
 }
 
 func (r *runner) diffPatchID(ctx context.Context, rr RevRange) (string, error) {

@@ -17,10 +17,15 @@ type planningReadsGit struct {
 	ancestryBatches    []int
 	individualAncestry int
 	landingChecks      map[string]int
+	squashChecks       []string
+	omitAncestry       bool
 }
 
 func (g *planningReadsGit) ReadAncestry(ctx context.Context, ranges ...git.RevRange) git.ReadResults[bool] {
 	g.ancestryBatches = append(g.ancestryBatches, len(ranges))
+	if g.omitAncestry {
+		return git.ReadResults[bool]{}
+	}
 	return g.Runner.ReadAncestry(ctx, ranges...)
 }
 
@@ -32,6 +37,11 @@ func (g *planningReadsGit) IsAncestor(ctx context.Context, base, head string) (b
 func (g *planningReadsGit) IsMerged(ctx context.Context, branch, target string) (bool, error) {
 	g.landingChecks[branch+":"+target]++
 	return g.Runner.IsMerged(ctx, branch, target)
+}
+
+func (g *planningReadsGit) IsSquashMerged(ctx context.Context, branch, target string, cache *git.SquashMergeCache) (bool, error) {
+	g.squashChecks = append(g.squashChecks, branch+":"+target)
+	return g.Runner.IsSquashMerged(ctx, branch, target, cache)
 }
 
 func TestRestackPlanningSharesReadsOnlyWithinPlan(t *testing.T) {
@@ -56,6 +66,40 @@ func TestRestackPlanningSharesReadsOnlyWithinPlan(t *testing.T) {
 	require.True(t, plan.HasWork())
 	require.Equal(t, []int{3, 3}, g.ancestryBatches)
 	require.Equal(t, 2, g.landingChecks["a:main"])
+}
+
+func TestRestackPlanSkipsSquashOnlyWithCurrentTrunkAncestry(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack("feature")
+	s.Checkout("feature").CommitChange("second.txt", "second commit")
+	g := &planningReadsGit{Runner: git.NewRunnerWithPath(s.Scene.Dir, nil), landingChecks: make(map[string]int)}
+	eng, err := engine.NewEngine(ctx, engine.Options{RepoRoot: s.Scene.Dir, Trunk: "main", Git: g})
+	require.NoError(t, err)
+	branches := engine.BranchesOf(eng.GetBranch("feature"))
+	plan, err := eng.PlanRestack(ctx, branches)
+	require.NoError(t, err)
+	require.False(t, plan.HasWork())
+	require.Equal(t, 1, g.landingChecks["feature:main"])
+	require.Empty(t, g.squashChecks)
+
+	g.omitAncestry = true
+	plan, err = eng.PlanRestack(ctx, branches)
+	require.NoError(t, err)
+	require.False(t, plan.HasWork())
+	require.Equal(t, []string{"feature:main"}, g.squashChecks)
+	g.omitAncestry = false
+
+	// The recorded base is still an ancestor, but main has advanced
+	// through a squash of both commits. Only the aggregate scan detects it.
+	s.Checkout("main")
+	s.RunGit("merge", "--squash", "feature")
+	s.RunGit("commit", "-m", "squash feature")
+	g.squashChecks = nil
+	plan, err = eng.PlanRestack(ctx, branches)
+	require.NoError(t, err)
+	require.Equal(t, []string{"feature:main"}, g.squashChecks)
+	require.False(t, plan.HasWork())
 }
 
 func TestRestackPlanInspectionsAreIndependent(t *testing.T) {

@@ -12,6 +12,9 @@ func (c checker) submoduleRecovery() error {
 	const allowed = "AllowedToRestore"
 	const align = "Check -> Restore -> Align"
 	const safe = "SafeAlignment"
+	const conflict = "TestRestoreConflictGitlink/"
+	const nested = "TestUndoNestedSubmoduleRestack/"
+	const alignClean = "AlignClean"
 	return c.protocol(model, "./internal/integration", []mutation{
 		{"hideIndex", "SafeToRestore", peer + "staged) -> Check", late + "abort/staged_gitlink"},
 		{"rejectTracked", allowed, peer + "tracked) -> Check", late + "undo/tracked_edit"},
@@ -21,7 +24,10 @@ func (c checker) submoduleRecovery() error {
 		{"dropRetry", "KeepRetry", peer + "staged) -> Check", late + "abort/staged_gitlink"},
 		{"unwindNested", "KeepNested", "Unwind", "TestRestorePreservesNestedIndex/abort"},
 		{"resetNested", "KeepNested", "Unwind -> Check -> Restore", "TestRestorePreservesNestedIndex/undo"},
-		{"skipAlignment", "AlignClean", align, recursive + "clean"},
+		{"skipAlignment", alignClean, align, recursive + "clean"},
+		{"lateCapture", alignClean, "Unwind -> " + align, conflict + "undo/clean"},
+		{"skipAbort", alignClean, "Unwind -> " + align, conflict + "abort/clean"},
+		{"skipLeaf", "AlignLeaf", align, nested + "clean"},
 		{"moveDiverged", safe, "Peer(drift) -> " + align, recursive + "diverged"},
 		{"moveDirty", safe, "Peer(tracked) -> " + align, recursive + "dirty"},
 		{"moveUntracked", safe, "Peer(output) -> " + align, recursive + "untracked"},
@@ -34,5 +40,6 @@ func (c checker) submoduleRecovery() error {
 		late+"undo/untracked", late+"undo/checkout_drift",
 		files+"abort/untracked", files+"abort/ignored_edits", files+"abort/tracked_edits",
 		files+"undo/untracked", files+"undo/ignored_edits", files+"undo/tracked_edits",
-		recursive+"attached", recursive+"staged_gitlink")
+		recursive+"attached", recursive+"staged_gitlink", nested+"ignored_collision",
+		conflict+"abort/dirty", conflict+"undo/dirty", conflict+"abort/diverged", conflict+"undo/diverged")
 }

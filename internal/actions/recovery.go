@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/getstackit/stackit/internal/engine"
+	"github.com/getstackit/stackit/internal/git"
+	"github.com/getstackit/stackit/internal/output"
 )
 
 // RecoveryEngine is the engine surface shared by the commands that unwind a
@@ -36,4 +38,22 @@ func CheckRestoreWorktree(ctx context.Context, eng RecoveryEngine, root, command
 		return fmt.Errorf("you have uncommitted changes that %s could overwrite. Run 'git stash' and retry 'stackit %s'", command, command)
 	}
 	return nil
+}
+
+// PrepareSubmoduleRecovery must run before Git unwinds a rebase or merge.
+// Unwinding can already restore the old gitlink while the nested checkout
+// stays at the version used to resolve the conflict. Call the returned
+// function once recovery has restored the final index.
+func PrepareSubmoduleRecovery(ctx context.Context, root, command string, out output.Output) func(context.Context) {
+	align, err := git.PrepareSubmoduleRestore(ctx, root, command)
+	return func(ctx context.Context) {
+		if err != nil {
+			out.Warn("Could not prepare to align submodule checkouts after %s: %v", command, err)
+		}
+		if align != nil {
+			for _, warning := range align(context.WithoutCancel(ctx)) {
+				out.Warn("%v Inspect the submodule before staging changes in the superproject.", warning)
+			}
+		}
+	}
 }

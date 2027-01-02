@@ -367,3 +367,97 @@ exec "$STACKIT_TEST_REAL_GIT" "$@"
 		})
 	}
 }
+
+// Git's abort resets the superproject gitlink before snapshot restoration.
+// Capture the index while it still describes the checkout used for resolution.
+func TestRestoreConflictGitlink(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"abort", "undo"} {
+		for _, state := range []string{"clean", "dirty", "diverged"} {
+			t.Run(command+"/"+state, func(t *testing.T) {
+				t.Parallel()
+				sh := NewTestShellInProcess(t)
+				sh.WriteFile("shared", "base").Git("commit -m base")
+				sh.Git("-c protocol.file.allow=always submodule add '" + sh.Dir() + "' nested").Git("commit -m nested")
+				before := sh.revParse("HEAD:nested")
+				sh.WriteFile("shared", "child").Run("create child -m child").Checkout("main")
+				sh.Git("-C nested -c user.name=Test -c user.email=test@example.org commit --allow-empty -m next")
+				sh.Git("add nested").WriteFile("shared", "trunk").Git("commit -m trunk")
+				sh.Checkout("child").Git("submodule update").Git("config submodule.recurse true")
+				sh.RunExpectError("restack").OutputContains("conflict")
+				require.NotEqual(t, before, sh.revParse(":nested"))
+				sh.Git("submodule update")
+				require.Equal(t, sh.revParse(":nested"), strings.TrimSpace(sh.Git("-C nested rev-parse HEAD").Output()))
+				switch state {
+				case "dirty":
+					sh.WriteUnstaged("nested/shared", "draft")
+				case "diverged":
+					sh.Git("-C nested -c user.name=Test -c user.email=test@example.org commit --allow-empty -m diverged")
+				}
+				head := strings.TrimSpace(sh.Git("-C nested rev-parse HEAD").Output())
+				if command == "abort" {
+					sh.Run("abort --force")
+				} else {
+					sh.Run("undo --yes")
+				}
+				sh.OnBranch("child")
+				output := sh.Output()
+				require.Equal(t, before, sh.revParse(":nested"))
+				if state != "clean" {
+					require.Contains(t, output, `could not align submodule "nested" after `+command)
+					require.Equal(t, head, strings.TrimSpace(sh.Git("-C nested rev-parse HEAD").Output()))
+					if state == "dirty" {
+						require.Equal(t, "draft", sh.fileContent("nested/shared"))
+					}
+					return
+				}
+				require.NotContains(t, output, "could not align submodule")
+				require.Equal(t, before, strings.TrimSpace(sh.Git("-C nested rev-parse HEAD").Output()))
+				require.Empty(t, sh.gitStatus())
+				sh.WriteUnstaged("shared", "edited").Run("modify -a")
+				require.Equal(t, before, sh.revParse("child:nested"))
+			})
+		}
+	}
+}
+
+func TestUndoNestedSubmoduleRestack(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"clean", "ignored_collision"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t)
+			sh.WriteFile("retired", "original").WriteFile(".gitignore", "retired\n").Git("commit -m base")
+			sh.Git("-c protocol.file.allow=always submodule add '" + sh.Dir() + "' nested")
+			sh.Git("-C nested -c protocol.file.allow=always submodule add '" + sh.Dir() + "' leaf")
+			const commit = " -c user.name=Test -c user.email=test@example.org commit -am "
+			sh.Git("-C nested" + commit + "leaf").Git("add nested").Git("commit -m nested")
+			before := sh.revParse("HEAD:nested")
+			leafBefore := strings.TrimSpace(sh.Git("-C nested/leaf rev-parse HEAD").Output())
+			sh.WriteFile("child", "child").Run("create child -m child").Checkout("main")
+			sh.Git("-C nested/leaf rm retired").Git("-C nested/leaf" + commit + "retire")
+			leafAfter := strings.TrimSpace(sh.Git("-C nested/leaf rev-parse HEAD").Output())
+			sh.Git("-C nested" + commit + "advance").Git("commit -am bump")
+			sh.Checkout("child").Git("submodule update --recursive").Git("config submodule.recurse true")
+			require.Empty(t, sh.gitStatus())
+			sh.Run("restack").OnBranch("child")
+			require.Equal(t, leafAfter, strings.TrimSpace(sh.Git("-C nested/leaf rev-parse HEAD").Output()))
+			if state == "ignored_collision" {
+				sh.WriteUnstaged("nested/leaf/retired", "local output")
+			}
+			sh.Run("undo --yes").OnBranch("child")
+			output := sh.Output()
+			require.Equal(t, before, sh.revParse(":nested"))
+			require.Equal(t, before, strings.TrimSpace(sh.Git("-C nested rev-parse HEAD").Output()))
+			if state == "ignored_collision" {
+				require.Contains(t, output, `could not align submodule "leaf" after undo`)
+				require.Equal(t, leafAfter, strings.TrimSpace(sh.Git("-C nested/leaf rev-parse HEAD").Output()))
+				require.Equal(t, "local output", sh.fileContent("nested/leaf/retired"))
+				return
+			}
+			require.Equal(t, leafBefore, strings.TrimSpace(sh.Git("-C nested/leaf rev-parse HEAD").Output()))
+			require.Equal(t, "original", sh.fileContent("nested/leaf/retired"))
+			require.Empty(t, sh.gitStatus())
+		})
+	}
+}

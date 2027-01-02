@@ -1,1 +1,1 @@
-[{"n":5489,"time":"2027-01-02T13:25:32.7Z","kind":"work-pushed","branch":"fix/absorb-paths","commit":"2e1b177f9ab4428603cb346f945deed19d51f0ee","title":"fix: check for ignored paths before absorb clears the checkout","by":"jonnii"}]
+[{"n":5490,"time":"2027-01-02T13:25:43.075Z","kind":"work-pushed","branch":"fix/checkout-paths","commit":"a62882ff79f8d293a3a4e68df634e2bb2c9d45ad","title":"fix: protect ignored files during sync and restack","by":"jonnii"}]

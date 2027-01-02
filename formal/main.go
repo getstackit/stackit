@@ -174,6 +174,7 @@ func checkAll() int {
 		"Handoff":             c.handoff,
 		"WorktreeCrash":       c.worktreeCrash,
 		"PathRepair":          c.pathRepair,
+		"UpgradeRecovery":     c.upgradeRecovery,
 		"WorktreeConcurrency": c.worktreeConcurrency,
 		"WorktreeUndo":        c.worktreeUndo,
 		"UndoRetry":           c.undoRetry,

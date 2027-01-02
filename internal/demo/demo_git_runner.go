@@ -256,6 +256,8 @@ func (d *demoGitRunner) StashPop(_ context.Context) error {
 	return nil
 }
 
+func (d *demoGitRunner) FinishSplit(_ context.Context, _ git.SplitSelection) error { return nil }
+
 func (d *demoGitRunner) RestoreSplit(_ context.Context, _ git.SplitSelection) error {
 	return nil
 }

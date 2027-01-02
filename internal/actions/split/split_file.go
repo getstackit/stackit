@@ -38,6 +38,10 @@ type splitByFileOptions struct {
 // splitByFile extracts the selected files' diff hunks into a parent or child.
 // Sibling mode copies the selection and leaves the original branch untouched.
 func splitByFile(ctx context.Context, branchToSplit engine.Branch, pathspecs []string, eng changeSplitEngine, opts splitByFileOptions) (_ string, err error) {
+	originalSHA, err := eng.GetCommitSHA(ctx, branchToSplit.Name(), 0)
+	if err != nil {
+		return "", err
+	}
 	originalStackID := eng.GetStackID(branchToSplit)
 	parentBranchName := branchToSplit.ParentOrTrunk()
 	parentBranch := eng.GetBranch(parentBranchName)
@@ -140,31 +144,24 @@ func splitByFile(ctx context.Context, branchToSplit engine.Branch, pathspecs []s
 		return "", fmt.Errorf("all changes were selected - nothing would remain on %s", branchToSplit.Name())
 	}
 
-	pop, err := stashAndCommitRemaining(ctx, eng, guard, kind, defaultCommitMessage)
+	selection, err := stashAndCommitRemaining(ctx, eng, guard, kind, defaultCommitMessage)
 	if err != nil {
 		return "", err
 	}
 
-	originalSHA, err := eng.GetCommitSHA(ctx, branchToSplit.Name(), 0)
-	if err != nil {
-		return "", fmt.Errorf("failed to get original commit SHA: %w", err)
+	if err := publishRemaining(ctx, eng, guard, branchToSplit.Name(), originalSHA); err != nil {
+		return "", err
 	}
-
-	if err := eng.UpdateBranchRef(ctx, branchToSplit.Name(), "HEAD"); err != nil {
-		return "", fmt.Errorf("failed to update branch reference: %w", err)
-	}
-
-	guard.RestoreRefTo(originalSHA)
 
 	if opts.Direction == DirectionAbove {
-		err = split.createChild(ctx, guard, pop, existingChildren)
+		err = split.createChild(ctx, guard, selection, existingChildren)
 	} else {
-		err = split.createParent(ctx, guard, pop, parentBranchName)
+		err = split.createParent(ctx, guard, selection, parentBranchName)
 	}
 	if err != nil {
 		return "", err
 	}
-	return newBranchName, nil
+	return newBranchName, selection.finish()
 }
 
 type fileSplit struct {
@@ -187,12 +184,12 @@ func (s fileSplit) track(ctx context.Context, branch engine.Branch, parent, role
 	return nil
 }
 
-func (s fileSplit) createParent(ctx context.Context, guard *actions.RewriteGuard, pop func() error, parentBranchName string) error {
+func (s fileSplit) createParent(ctx context.Context, guard *actions.RewriteGuard, selection *splitSelection, parentBranchName string) error {
 	if err := s.eng.ResetHard(ctx, parentBranchName); err != nil {
 		return fmt.Errorf("failed to reset to original parent: %w", err)
 	}
 
-	if err := pop(); err != nil {
+	if err := selection.apply(); err != nil {
 		// Leave the conflicted state in place for manual recovery.
 		guard.Release()
 		return err
@@ -233,7 +230,7 @@ func (s fileSplit) createParent(ctx context.Context, guard *actions.RewriteGuard
 	return nil
 }
 
-func (s fileSplit) createChild(ctx context.Context, guard *actions.RewriteGuard, pop func() error, existingChildren engine.BranchNames) error {
+func (s fileSplit) createChild(ctx context.Context, guard *actions.RewriteGuard, selection *splitSelection, existingChildren engine.BranchNames) error {
 	if err := s.eng.CheckoutBranch(ctx, s.original); err != nil {
 		return fmt.Errorf("failed to checkout branch: %w", err)
 	}
@@ -254,7 +251,7 @@ func (s fileSplit) createChild(ctx context.Context, guard *actions.RewriteGuard,
 		return fmt.Errorf("failed to checkout child branch: %w", err)
 	}
 
-	if err := pop(); err != nil {
+	if err := selection.apply(); err != nil {
 		// Leave the stash for manual recovery rather than rolling back.
 		guard.Release()
 		cleanupChildBranch()

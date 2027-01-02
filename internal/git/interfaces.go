@@ -165,6 +165,7 @@ type StashOperations interface {
 	StashDrop(ctx context.Context, ref string) error
 	StashPop(ctx context.Context) error
 	RestoreSplit(ctx context.Context, saved SplitSelection) error
+	FinishSplit(ctx context.Context, saved SplitSelection) error
 	StashCreate(ctx context.Context, message string) (StashCapture, error)
 	RestoreIntentToAdd(ctx context.Context, paths []string) error
 	StashApplyRef(ctx context.Context, ref string, mode StashApplyMode) error

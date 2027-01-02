@@ -55,6 +55,10 @@ func splitByHunkWithHandler(ctx context.Context, deps Deps, branchToSplit engine
 	gitCtx := ctx
 
 	// Detach and reset branch changes
+	originalSHA, err := eng.GetCommitSHA(gitCtx, branchToSplit.Name(), 0)
+	if err != nil {
+		return err
+	}
 	guard, err := actions.DetachForRewrite(gitCtx, eng, branchToSplit)
 	if err != nil {
 		return err
@@ -215,8 +219,8 @@ func splitByHunkWithHandler(ctx context.Context, deps Deps, branchToSplit engine
 	}
 
 	// Update branchToSplit to point to the last commit we created
-	if err := eng.UpdateBranchRef(gitCtx, branchToSplit.Name(), "HEAD"); err != nil {
-		return fmt.Errorf("failed to update branch reference: %w", err)
+	if err := publishRemaining(gitCtx, eng, guard, branchToSplit.Name(), originalSHA); err != nil {
+		return err
 	}
 
 	// Apply the split
@@ -329,6 +333,10 @@ func splitByHunkBelowWithPatch(ctx context.Context, deps Deps, branchToSplit eng
 	}
 
 	// Detach and reset branch changes (all changes become unstaged)
+	originalSHA, err := eng.GetCommitSHA(gitCtx, branchToSplit.Name(), 0)
+	if err != nil {
+		return err
+	}
 	guard, err := actions.DetachForRewrite(gitCtx, eng, branchToSplit)
 	if err != nil {
 		return err
@@ -370,14 +378,14 @@ func splitByHunkBelowWithPatch(ctx context.Context, deps Deps, branchToSplit eng
 		return fmt.Errorf("all changes were staged from patch - nothing would remain on %s", branchToSplit.Name())
 	}
 
-	pop, err := stashAndCommitRemaining(gitCtx, eng, guard, "below-parent", defaultCommitMessage)
+	selection, err := stashAndCommitRemaining(gitCtx, eng, guard, "below-parent", defaultCommitMessage)
 	if err != nil {
 		return err
 	}
 
 	// Update branchToSplit to point to this commit (contains remaining changes)
-	if err := eng.UpdateBranchRef(gitCtx, branchToSplit.Name(), "HEAD"); err != nil {
-		return fmt.Errorf("failed to update branch reference: %w", err)
+	if err := publishRemaining(gitCtx, eng, guard, branchToSplit.Name(), originalSHA); err != nil {
+		return err
 	}
 
 	// Reset to original parent to create the new parent branch
@@ -386,7 +394,7 @@ func splitByHunkBelowWithPatch(ctx context.Context, deps Deps, branchToSplit eng
 	}
 
 	// Pop the stash to get the parent branch changes
-	if err := pop(); err != nil {
+	if err := selection.apply(); err != nil {
 		return err
 	}
 
@@ -426,6 +434,9 @@ func splitByHunkBelowWithPatch(ctx context.Context, deps Deps, branchToSplit eng
 	// The split is recorded. Restoring from here would force a checkout over the
 	// rebase that a restack conflict leaves for `stackit continue`.
 	guard.Release()
+	if err := selection.finish(); err != nil {
+		return err
+	}
 
 	// Restack branchToSplit onto the new parent
 	if err := deps.Restack.Restack(ctx, engine.BranchesOf(branchToSplit)); err != nil {
@@ -458,6 +469,10 @@ func splitByHunkAbove(ctx context.Context, deps Deps, branchToSplit engine.Branc
 	existingChildren := graph.Children(branchToSplit)
 
 	// Detach and reset branch changes (all changes become unstaged)
+	originalSHA, err := eng.GetCommitSHA(gitCtx, branchToSplit.Name(), 0)
+	if err != nil {
+		return err
+	}
 	guard, err := actions.DetachForRewrite(gitCtx, eng, branchToSplit)
 	if err != nil {
 		return err
@@ -619,14 +634,14 @@ func splitByHunkAbove(ctx context.Context, deps Deps, branchToSplit engine.Branc
 		handler.OnStep(StepCommitMessage, handlerBase.StatusCompleted, "Commit message set")
 	}
 
-	pop, err := stashAndCommitRemaining(gitCtx, eng, guard, "above-extract", defaultCommitMessage)
+	selection, err := stashAndCommitRemaining(gitCtx, eng, guard, "above-extract", defaultCommitMessage)
 	if err != nil {
 		return err
 	}
 
 	// Update the original branch ref to point to this new commit (the "keep" content)
-	if err := eng.UpdateBranchRef(gitCtx, branchToSplit.Name(), "HEAD"); err != nil {
-		return fmt.Errorf("failed to update branch reference: %w", err)
+	if err := publishRemaining(gitCtx, eng, guard, branchToSplit.Name(), originalSHA); err != nil {
+		return err
 	}
 
 	// Checkout the updated branch
@@ -646,7 +661,7 @@ func splitByHunkAbove(ctx context.Context, deps Deps, branchToSplit engine.Branc
 	}
 
 	// Pop the stash to get the extract changes back
-	if err := pop(); err != nil {
+	if err := selection.apply(); err != nil {
 		return fmt.Errorf("%w, then run 'git add -A && git commit' on branch %s", err, childBranchName)
 	}
 
@@ -672,6 +687,9 @@ func splitByHunkAbove(ctx context.Context, deps Deps, branchToSplit engine.Branc
 	// The split is recorded. Restoring from here would force a checkout over the
 	// rebase that a restack conflict leaves for `stackit continue`.
 	guard.Release()
+	if err := selection.finish(); err != nil {
+		return err
+	}
 
 	// Restack the children that were reparented
 	if len(existingChildren) > 0 {

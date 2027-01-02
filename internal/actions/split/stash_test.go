@@ -62,7 +62,7 @@ func TestSplitStashRecovery(t *testing.T) {
 				require.ErrorIs(t, err, failure)
 			} else {
 				require.NoError(t, err)
-				require.ErrorIs(t, pop(), eng.popErr)
+				require.ErrorIs(t, pop.apply(), eng.popErr)
 			}
 			// Rollback after a failed or successful pop must never pop twice.
 			require.ErrorIs(t, guard.Restore(t.Context(), failure), failure)

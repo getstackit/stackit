@@ -292,6 +292,7 @@ type BranchMutations interface {
 }
 
 type gitBranchChanges interface {
+	UpdateBranchRefCAS(ctx context.Context, update git.BranchRefUpdate) error
 	UpdateBranchRef(ctx context.Context, branchName, revision string) error
 	SoftReset(ctx context.Context, revision string) error
 	InteractiveRebase(ctx context.Context, onto string) error
@@ -317,6 +318,7 @@ type gitStaging interface {
 	SaveSplit(ctx context.Context, marker string) (git.SplitSelection, error)
 	StashDrop(ctx context.Context, ref string) error
 	RestoreSplit(ctx context.Context, saved git.SplitSelection) error
+	FinishSplit(ctx context.Context, saved git.SplitSelection) error
 }
 
 // WorktreeOperations handles worktree management

@@ -1,1 +1,1 @@
-[{"n":5524,"time":"2027-01-02T13:28:47.431Z","kind":"noted","changes":{"live/fast":[{"at":["updated"],"to":"2027-01-02T13:28:47.431539182Z"}]}}]
+[{"n":5525,"time":"2027-01-02T13:29:16.976Z","kind":"check-passed","branch":"fix/absorb-paths","commit":"2e1b177f9ab4428603cb346f945deed19d51f0ee","title":"fix: check for ignored paths before absorb clears the checkout","stage":"fast","check":"build","worker":"github","seconds":34,"try":1,"among":2,"landing":"85523fa9d40010eb4634cb1f45783b4475d98e03","run":"ff000b2b2680"}]

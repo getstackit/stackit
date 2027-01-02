@@ -5,11 +5,11 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"maps"
 	"slices"
 
 	"github.com/getstackit/stackit/internal/errors"
 	"github.com/getstackit/stackit/internal/git"
-	"github.com/getstackit/stackit/internal/xslices"
 )
 
 // AllBranches returns all branches.
@@ -197,39 +197,41 @@ func (e *engineImpl) FindMostRecentTrackedAncestors(ctx context.Context, branchN
 	return nil, nil
 }
 
-// FindBranchesForCommits maps each requested commit SHA to the tracked branch
-// that owns it (the branch whose parent..tip range contains the commit). It
-// resolves every branch's commits in one batched, cache-backed pass
-// (BatchCommits) rather than scanning branches one at a time. Commits not
-// owned by any branch are simply absent from the returned map.
-func (e *engineImpl) FindBranchesForCommits(ctx context.Context, commitSHAs []string) CommitBranchMap {
-	result := make(CommitBranchMap, len(commitSHAs))
-	if len(commitSHAs) == 0 {
-		return result
+// PreviewCommitOwners preserves the first owner in repository order when
+// histories overlap. Only branches preceding a selected owner could change
+// the answer. Reuse histories already read by the caller.
+func (e *engineImpl) PreviewCommitOwners(ctx context.Context, selected CommitBranchMap, known git.ReadResults[[]git.CommitNode]) CommitBranchMap {
+	if len(selected) == 0 {
+		return nil
 	}
-
-	want := xslices.Set(commitSHAs)
-
-	e.mu.RLock()
-	branches := make([]string, len(e.state.branches))
-	copy(branches, e.state.branches)
-	e.mu.RUnlock()
-
-	commitsByBranch := e.ReadBranchCommitNodes(ctx, BranchesFromNames(e, branches))
-	for _, branchName := range branches {
-		nodes, _ := commitsByBranch.Get(branchName)
-		for _, node := range nodes {
-			sha := node.SHA
-			if !want[sha] {
-				continue
-			}
-			if _, mapped := result[sha]; !mapped {
-				result[sha] = branchName
+	branches := e.AllBranches()
+	order := make(map[string]int, len(branches))
+	for i, branch := range branches {
+		order[branch.Name()] = i
+	}
+	last := 0
+	for _, owner := range selected {
+		last = max(last, order[owner])
+	}
+	earlier := branches[:last]
+	trunk := e.Trunk().Name()
+	histories := known.Values()
+	unread := earlier.Filter(func(b Branch) bool {
+		_, loaded := histories[b.Name()]
+		return b.Name() != trunk && !loaded
+	})
+	if len(unread) > 0 {
+		maps.Copy(histories, e.ReadBranchCommitNodes(ctx, unread).Values())
+	}
+	owners := maps.Clone(selected)
+	for i, branch := range earlier {
+		for _, node := range histories[branch.Name()] {
+			if owner, ok := owners[node.SHA]; ok && i < order[owner] {
+				owners[node.SHA] = branch.Name()
 			}
 		}
 	}
-
-	return result
+	return owners
 }
 
 // SortBranchesTopologically sorts branches so parents come before children.

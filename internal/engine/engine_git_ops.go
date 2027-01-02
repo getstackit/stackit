@@ -42,8 +42,13 @@ func (e *engineImpl) isDiffEmpty(ctx context.Context, base, head string) (bool, 
 
 // GetChangedFiles returns the list of files changed between base and head
 func (e *engineImpl) GetChangedFiles(ctx context.Context, rr git.RevRange) ([]string, error) {
-	diff, err := e.git.ReadDiffs(ctx, git.DiffNames, rr).One()
+	diff, err := e.ReadChangedFiles(ctx, rr).One()
 	return diff.Files, err
+}
+
+// ReadChangedFiles batches path comparisons and keeps per-range failures.
+func (e *engineImpl) ReadChangedFiles(ctx context.Context, ranges ...git.RevRange) git.ReadResults[git.DiffSummary] {
+	return e.git.ReadDiffs(ctx, git.DiffNames, ranges...)
 }
 
 // GetRemoteURL returns the remote URL

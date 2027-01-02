@@ -131,6 +131,7 @@ type BranchInfo interface {
 type GitDiffer interface {
 	gitDiff
 	GetChangedFiles(ctx context.Context, rr git.RevRange) ([]string, error)
+	ReadChangedFiles(ctx context.Context, ranges ...git.RevRange) git.ReadResults[git.DiffSummary]
 }
 
 type gitDiff interface {

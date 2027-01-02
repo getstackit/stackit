@@ -334,6 +334,34 @@ func (r *runner) ListWorktrees(ctx context.Context) (WorktreeList, error) {
 	return result, nil
 }
 
+// WorktreeOperationBranches returns the branches Git reserves for a rebase
+// or bisect even while worktree list reports detached HEAD. Pass the
+// worktree-specific Git directory, not the shared directory of a linked tree.
+func WorktreeOperationBranches(gitDir string) ([]string, error) {
+	var branches []string
+	for _, marker := range []string{"rebase-merge/head-name", "rebase-apply/head-name", "rebase-merge/update-refs", "BISECT_START"} {
+		data, err := os.ReadFile(filepath.Join(gitDir, marker))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		// Bisect stores a short branch name. Rebase records full refs,
+		// interspersed with old and new object IDs for --update-refs.
+		if marker == "BISECT_START" {
+			branches = append(branches, strings.TrimSpace(string(data)))
+			continue
+		}
+		for line := range strings.Lines(string(data)) {
+			if branch, ok := strings.CutPrefix(strings.TrimSpace(line), BranchRefPrefix); ok {
+				branches = append(branches, branch)
+			}
+		}
+	}
+	return branches, nil
+}
+
 // PrunableWorktreeReason explains how to resolve an ambiguous registration.
 const PrunableWorktreeReason = "is missing. Run 'git worktree repair <new-path>' if moved, or 'git worktree remove <old-path>' if deleted."
 

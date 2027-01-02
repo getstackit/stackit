@@ -402,6 +402,15 @@ inspection as one step and assumes stable checkout locations and registrations.
 It excludes file restoration, Git operations in progress and changes to
 unheld branches outside managed stacks.
 
+[UndoPeers](../formal/UndoPeers.tla) checks a retry after a sibling commit
+on an existing or new branch blocked undo. Git can detach the sibling's
+HEAD for a rebase or bisect while still reserving the branch. Undo must
+preserve the branch and sibling edits and leave local refs unchanged on
+refusal. An unrelated conflict in the sibling still permits undo. The
+[Git fixtures](../internal/engine/undo_peer_test.go) cover both rebase
+backends, a pending `--update-refs` branch and bisect. The model assumes
+the operation stays in place during the retry.
+
 [UndoRetry](../formal/UndoRetry.tla) covers a refusal on a dirty checkout
 followed by a stash and a fresh invocation of undo. The retry rechecks
 tracked edits, untracked paths that collide with the saved tree, and

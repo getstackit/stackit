@@ -176,6 +176,7 @@ func checkAll() int {
 		"PathRepair":          c.pathRepair,
 		"WorktreeConcurrency": c.worktreeConcurrency,
 		"WorktreeUndo":        c.worktreeUndo,
+		"UndoPeers":           c.undoPeers,
 		"UndoRetry":           c.undoRetry,
 		"WorktreeCleanup":     c.worktreeCleanup,
 		"AnchorRemoval":       c.anchorRemoval,

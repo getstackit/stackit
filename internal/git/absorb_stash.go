@@ -19,6 +19,12 @@ func (r *runner) SaveAbsorbStash(ctx context.Context, ref, message, exclude stri
 	if tracked == "" {
 		return "", errors.New("no tracked changes to absorb")
 	}
+	// A staged deletion can leave an ignored file or directory in place
+	// of a tracked path. The untracked capture excludes these, and restore
+	// can remove them. Check its exact source before saving or cleaning.
+	if err := r.checkAbsorbRestore(ctx, tracked); err != nil {
+		return "", err
+	}
 	paths, err := r.untrackedPaths(ctx)
 	if err != nil {
 		return "", err
@@ -54,4 +60,24 @@ func (r *runner) SaveAbsorbStash(ctx context.Context, ref, message, exclude stri
 		return "", fmt.Errorf("absorb changes retained at %s: %w", ref, err)
 	}
 	return sha, nil
+}
+
+// Only a path in the original tree but absent from the saved index can
+// displace an ignored path. Avoid walking build directories on ordinary edits.
+func (r *runner) checkAbsorbRestore(ctx context.Context, tracked string) error {
+	removed, err := diffHasChanges(r, ctx, "diff", "--quiet", "--no-renames", "--diff-filter=D", tracked+"^1", tracked+"^2", "--")
+	if err != nil || !removed {
+		return err
+	}
+	ignored, err := r.ListIgnoredFiles(ctx, WorktreePath(r.getRepoRoot()))
+	if err != nil {
+		return err
+	}
+	switch collides, known := r.TreeContainsAnyPath(ctx, tracked+"^1", ignored); {
+	case !known:
+		return errors.New("cannot check ignored paths before absorb")
+	case collides:
+		return errors.New("absorb would overwrite an ignored file while restoring the original tree. Move it aside or commit the staged deletion first")
+	}
+	return nil
 }

@@ -87,6 +87,11 @@ Absorb saves the index, working tree and untracked files in a private stash comm
 under `refs/stackit/absorb/` before rewriting. Stackit restores by commit ID
 and deletes the ref only if it still points to the saved commit. A pending recovery blocks a second absorb in the same worktree.
 
+A staged deletion can leave an ignored file or directory where Git needs
+to restore a tracked path. Absorb checks the original tree before saving
+or cleaning anything. If the paths overlap, move the ignored file aside
+or commit the deletion first.
+
 To restore after a successful rewrite, Stackit applies the accepted patch to
 the original HEAD in a temporary index. A binary-capable diff from that tree
 to the saved index captures everything left staged, including mode changes,

@@ -65,3 +65,55 @@ func TestAbsorbRefusesIgnoredFileAtDestination(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "notes\n", string(data))
 }
+
+// A staged deletion changes which paths Git considers ignored. Restoring
+// the old tree to start the rewrite can replace a file or an entire folder
+// even though neither appears among the untracked paths captured for undo.
+func TestAbsorbIgnoredBeforeSave(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, original, ignored string
+	}{
+		{"directory", "local", "local/draft"},
+		{"file", "local/draft", "local"},
+		{"exact", "local", "local"},
+		{"unrelated", "local/shared", "local/draft"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sh := NewTestShellInProcess(t)
+			original := filepath.Join(sh.scene.Dir, tc.original)
+			ignored := filepath.Join(sh.scene.Dir, tc.ignored)
+			require.NoError(t, os.MkdirAll(filepath.Dir(original), 0750))
+			sh.WriteFile(tc.original, "shared\n").
+				WriteFile(".gitignore", "local\n").
+				Git("commit -m shared").
+				WriteFile("source.txt", "before\n").
+				Run("create topic -m topic").
+				Git("rm " + tc.original)
+			require.NoError(t, os.MkdirAll(filepath.Dir(ignored), 0750))
+			sh.WriteUnstaged(tc.ignored, "notes\n").
+				Git("check-ignore "+tc.ignored).
+				WriteUnstaged("untracked.txt", "keep\n").
+				WriteFile("source.txt", "after\n")
+			if tc.name == "unrelated" {
+				sh.Run("absorb --force --into topic")
+				require.Equal(t, "after\n", sh.Git("show HEAD:source.txt").Output())
+				require.Equal(t, tc.original+"\n", sh.Git("diff --cached --name-only").Output())
+			} else {
+				before := sh.Git("rev-parse HEAD").Output()
+				index := sh.Git("write-tree").Output()
+				sh.RunExpectError("absorb --force --into topic").OutputContains("ignored file")
+				require.Equal(t, before, sh.Git("rev-parse HEAD").Output())
+				require.Equal(t, index, sh.Git("write-tree").Output())
+			}
+			require.Empty(t, sh.Git("for-each-ref refs/stackit/absorb/").Output())
+			data, err := os.ReadFile(ignored)
+			require.NoError(t, err)
+			require.Equal(t, "notes\n", string(data))
+			data, err = os.ReadFile(filepath.Join(sh.scene.Dir, "untracked.txt"))
+			require.NoError(t, err)
+			require.Equal(t, "keep\n", string(data))
+		})
+	}
+}

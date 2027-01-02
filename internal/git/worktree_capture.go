@@ -39,6 +39,10 @@ func (r *runner) CaptureUntracked(ctx context.Context, message string) (string, 
 		return "", nil
 	}
 
+	return r.captureUntrackedPaths(ctx, message, paths)
+}
+
+func (r *runner) captureUntrackedPaths(ctx context.Context, message string, paths []string) (string, error) {
 	tmpIndex, err := os.CreateTemp("", "stackit-capture-index-")
 	if err != nil {
 		return "", fmt.Errorf("failed to create temporary index: %w", err)

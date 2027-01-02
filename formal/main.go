@@ -182,6 +182,7 @@ func checkAll() int {
 		restackModel:          c.restack,
 		"AnchorReplay":        c.anchorReplay,
 		"Reservation":         c.reservation,
+		"AbsorbStash":         c.absorbStash,
 		"Metadata":            c.metadata,
 		"Worktree":            c.worktree,
 		"Checkout":            c.checkout,

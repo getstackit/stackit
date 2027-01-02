@@ -284,7 +284,7 @@ Absorb failed midway. Run `stackit abort --no-interactive` to recover.
 
 ### Changes lost after conflict
 
-Check `git stash list` - absorb stashes changes before starting. Use `git stash pop` if needed.
+Run `stackit abort` after saving any new edits. Check `git for-each-ref refs/stackit/absorb/` for the recovery commit.
 
 ## Prevention Tips
 

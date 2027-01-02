@@ -45,7 +45,7 @@ func (e *engineImpl) PlanRestack(ctx context.Context, branches Branches) (*Resta
 		if value, ok := landedResults[key]; ok {
 			return value
 		}
-		value := e.branchLanded(ctx, branch, target, squashCache)
+		value := e.branchLandedWithPlan(ctx, branch, target, squashCache, plan)
 		landedResults[key] = value
 		return value
 	}

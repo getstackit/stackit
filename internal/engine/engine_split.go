@@ -238,7 +238,13 @@ func (e *engineImpl) DetachAndResetBranchChanges(ctx context.Context, branchName
 	// but unstages them, allowing the user to re-stage them interactively
 	err = e.git.MixedReset(ctx, mergeBase)
 	if err != nil {
-		return fmt.Errorf("failed to mixed reset: %w", err)
+		err = fmt.Errorf("failed to mixed reset: %w", err)
+		// Callers only get a guard once this succeeds, so reattach HEAD here,
+		// even if the caller canceled.
+		if restoreErr := e.git.CheckoutBranch(context.WithoutCancel(ctx), branchName); restoreErr != nil {
+			return fmt.Errorf("%w (also failed to return to %s: %w)", err, branchName, restoreErr)
+		}
+		return err
 	}
 
 	e.currentBranch = ""

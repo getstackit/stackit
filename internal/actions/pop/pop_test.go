@@ -1,6 +1,8 @@
 package pop_test
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/getstackit/stackit/internal/actions/pop"
+	"github.com/getstackit/stackit/internal/engine"
 	"github.com/getstackit/stackit/testhelpers"
 	"github.com/getstackit/stackit/testhelpers/scenario"
 )
@@ -126,6 +129,67 @@ func TestPopAction(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "uncommitted changes")
 	})
+}
+
+func TestPopActionRestoresBranchOnFailure(t *testing.T) {
+	t.Parallel()
+
+	requireBranchRestored := func(t *testing.T, s *scenario.Scenario, tip string) {
+		t.Helper()
+		current, err := s.Scene.Repo.CurrentBranchName()
+		require.NoError(t, err)
+		require.Equal(t, "branch1", current)
+		restored, err := s.Scene.Repo.GetRevision("branch1")
+		require.NoError(t, err)
+		require.Equal(t, tip, restored)
+		status, err := s.Scene.Repo.RunGitCommandAndGetOutput("status", "--porcelain")
+		require.NoError(t, err)
+		require.Empty(t, status)
+	}
+
+	t.Run("parent is checked out in another worktree", func(t *testing.T) {
+		t.Parallel()
+		s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).
+			WithStack(map[string]string{"branch1": "main"}).
+			Checkout("branch1").
+			RunGit("worktree", "add", filepath.Join(t.TempDir(), "main"), "main")
+		tip, err := s.Scene.Repo.GetRevision("branch1")
+		require.NoError(t, err)
+
+		err = pop.Action(t.Context(), deps(s))
+		require.ErrorContains(t, err, "failed to checkout parent branch")
+		requireBranchRestored(t, s, tip)
+	})
+
+	t.Run("canceled before the branch is deleted", func(t *testing.T) {
+		t.Parallel()
+		s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).
+			WithStack(map[string]string{"branch1": "main"}).
+			Checkout("branch1")
+		tip, err := s.Scene.Repo.GetRevision("branch1")
+		require.NoError(t, err)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		err = pop.Action(ctx, pop.Deps{
+			Engine: cancelOnDelete{Engine: s.Engine, cancel: cancel},
+			Out:    s.Context.Output,
+		})
+		require.ErrorIs(t, err, errDelete)
+		requireBranchRestored(t, s, tip)
+	})
+}
+
+var errDelete = errors.New("delete failed")
+
+// cancelOnDelete cancels the pop after the parent is checked out.
+type cancelOnDelete struct {
+	pop.Engine
+	cancel context.CancelFunc
+}
+
+func (e cancelOnDelete) DeleteBranch(context.Context, engine.Branch) error {
+	e.cancel()
+	return errDelete
 }
 
 func deps(s *scenario.Scenario) pop.Deps {

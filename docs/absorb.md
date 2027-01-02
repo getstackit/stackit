@@ -72,10 +72,12 @@ Absorb groups hunks by target branch and commit, then applies branch-by-branch i
 
 History rewrite happens in `engine.ApplyAbsorb`:
 
-- checkout parent base in detached HEAD,
+- check out the parent base in a temporary detached worktree, keeping ignored local files out of the replay,
 - cherry-pick branch commits oldest->newest,
 - apply selected hunks and amend when needed,
-- after all patches succeed, update every affected branch in one Git ref transaction, checking each tip against its reviewed SHA.
+- check the final trees for collisions with untracked and ignored files in each affected checkout,
+- update every affected branch in one Git ref transaction, checking each tip against its reviewed SHA,
+- refresh the affected checkouts from their old and new tips.
 
 Implementation: `internal/engine/engine_absorb.go`
 

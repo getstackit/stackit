@@ -3,6 +3,12 @@ package git
 import (
 	"context"
 	"fmt"
+	"strings"
+)
+
+const (
+	gitCmdLog = "log"
+	noExtDiff = "--no-ext-diff"
 )
 
 // RevRange is a base..head revision range. Functions that walk or diff a
@@ -44,7 +50,7 @@ const (
 // ShowDiff diffs the trees at rr.Base and rr.Head (two-endpoint form, not
 // the merge-base "..." form).
 func (r *runner) ShowDiff(ctx context.Context, rr RevRange, format DiffFormat) (string, error) {
-	args := []string{"--no-pager", gitCmdDiff, "--color=always", "--no-ext-diff"}
+	args := []string{"--no-pager", gitCmdDiff, "--color=always", noExtDiff}
 	if format == DiffFormatStat {
 		args = append(args, "--stat")
 	}
@@ -54,7 +60,7 @@ func (r *runner) ShowDiff(ctx context.Context, rr RevRange, format DiffFormat) (
 
 func (r *runner) ShowCommits(ctx context.Context, rr RevRange, format CommitLogFormat) (string, error) {
 	base, head := rr.Base, rr.Head
-	args := []string{"--no-pager", "log", "--color=always"}
+	args := []string{"--no-pager", gitCmdLog, "--color=always"}
 	switch format {
 	case CommitLogStat:
 		args = append(args, "--stat")
@@ -78,7 +84,7 @@ func (r *runner) ShowCommits(ctx context.Context, rr RevRange, format CommitLogF
 // external diff drivers and textconv filters replace the patch with output meant
 // for reading. Config that affects patches is overridden by parsedOutputConfig.
 func rawPatchArgs(args ...string) []string {
-	return append([]string{gitCmdDiff, "--no-ext-diff", "--no-textconv"}, args...)
+	return append([]string{gitCmdDiff, noExtDiff, "--no-textconv"}, args...)
 }
 
 func (r *runner) GetStagedDiff(ctx context.Context, files ...string) (string, error) {
@@ -125,4 +131,47 @@ func (r *runner) GetDiffBetween(ctx context.Context, rr RevRange, files ...strin
 		args = append(args, files...)
 	}
 	return r.RunRaw(ctx, args...)
+}
+
+// ReadCommitPatches reads a batch of single-parent diffs keyed by commit ID.
+// Verify both endpoints before using log's implicit parent in place of diff.
+func (r *runner) ReadCommitPatches(ctx context.Context, commits ...CommitNode) (map[string]string, error) {
+	if len(commits) == 0 {
+		return nil, nil
+	}
+	args := []string{gitCmdLog, "--no-walk=unsorted", "--format=%x00%H %P%x00", "--no-notes",
+		"--no-decorate", "-p", noExtDiff, "--no-textconv"}
+	for _, commit := range commits {
+		if len(commit.Parents) != 1 || !isHexSHA(commit.SHA) {
+			return nil, fmt.Errorf("expected a single-parent commit ID, got %q", commit.SHA)
+		}
+		args = append(args, commit.SHA)
+	}
+	out, err := r.RunRaw(ctx, append(args, "--")...)
+	if err != nil {
+		return nil, err
+	}
+	// A file forced to text can contain NULs. Reject the whole batch on
+	// unexpected framing so the caller can use ordinary two-endpoint diffs.
+	parts := strings.SplitN(out, "\x00", 2*len(commits)+2)
+	if len(parts) != 2*len(commits)+1 || parts[0] != "" {
+		return nil, fmt.Errorf("unexpected patch framing for %d commits", len(commits))
+	}
+	patches := make(map[string]string, len(commits))
+	for i, commit := range commits {
+		if parts[2*i+1] != commit.SHA+" "+commit.Parents[0] {
+			return nil, fmt.Errorf("unexpected patch endpoints for %s", commit.SHA)
+		}
+		patch := parts[2*i+2]
+		switch {
+		case patch == "\n":
+			patch = ""
+		case strings.HasPrefix(patch, "\n\ndiff --git "):
+			patch = patch[2:]
+		default:
+			return nil, fmt.Errorf("unexpected patch header for %s", commit.SHA)
+		}
+		patches[commit.SHA] = patch
+	}
+	return patches, nil
 }

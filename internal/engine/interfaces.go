@@ -141,6 +141,7 @@ type gitDiff interface {
 	IsAncestor(ctx context.Context, ancestor, descendant string) (bool, error)
 	// GetDiffBetween returns raw diff between two refs, suitable for parsing into hunks.
 	GetDiffBetween(ctx context.Context, rr git.RevRange, files ...string) (string, error)
+	ReadCommitPatches(ctx context.Context, commits ...git.CommitNode) (map[string]string, error)
 }
 
 // WorkingTree handles worktree and staging area operations

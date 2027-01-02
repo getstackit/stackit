@@ -453,6 +453,14 @@ func (d *demoGitRunner) GetDiffBetween(_ context.Context, _ git.RevRange, _ ...s
 	return "", nil
 }
 
+func (d *demoGitRunner) ReadCommitPatches(_ context.Context, commits ...git.CommitNode) (map[string]string, error) {
+	patches := make(map[string]string, len(commits))
+	for _, commit := range commits {
+		patches[commit.SHA] = ""
+	}
+	return patches, nil
+}
+
 func (d *demoGitRunner) ReadCommitRanges(_ context.Context, ranges ...git.RevRange) git.ReadResults[[]git.CommitMetadata] {
 	const message = "demo commit"
 	const sha = "sha1"

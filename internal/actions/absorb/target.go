@@ -8,7 +8,7 @@ import (
 	"github.com/getstackit/stackit/internal/git"
 )
 
-// Load each diff at most once, and only as far back as we need to search.
+// Parse each diff at most once, and only as far back as we need to search.
 type targetMatcher struct {
 	eng     engine.Engine
 	commits []git.CommitNode
@@ -17,34 +17,52 @@ type targetMatcher struct {
 	paths     map[string]bool
 	windowEnd int
 	window    git.ReadResults[git.DiffSummary]
+	patches   map[string]string
 }
 
-// needsPatch is called in order as the shared changes cache grows. Keep
-// nearby hits lazy, then check progressively larger windows of paths.
-func (m *targetMatcher) needsPatch(ctx context.Context, i int, rr git.RevRange) bool {
-	if i < 8 {
-		return true
+// prepareWindow is called in order as the shared changes cache grows.
+// Keep nearby hits lazy. For runs of edits to staged files, read patches
+// directly instead of paying for both a path query and every patch.
+func (m *targetMatcher) prepareWindow(ctx context.Context, i int) {
+	if i < 8 || i < m.windowEnd || i+1 == len(m.commits) {
+		return
 	}
-	if i >= m.windowEnd {
-		if i+1 == len(m.commits) {
-			return true
+	m.patches = nil
+	for file := range m.changes[i-1] {
+		if m.paths[file] {
+			m.preparePatches(ctx, i)
+			return
 		}
-		// A run of edits to staged paths would pay for both the names
-		// and every patch. Wait for an unrelated commit before batching.
-		for file := range m.changes[i-1] {
-			if m.paths[file] {
-				return true
-			}
-		}
-		m.windowEnd = min(len(m.commits), i+min(2*i, 128))
-		ranges := make([]git.RevRange, 0, m.windowEnd-i)
-		for _, commit := range m.commits[i:m.windowEnd] {
-			if len(commit.Parents) > 0 {
-				ranges = append(ranges, git.RevRange{Base: commit.Parents[0], Head: commit.SHA})
-			}
-		}
-		m.window = m.eng.ReadChangedFiles(ctx, ranges...)
 	}
+	m.windowEnd = min(len(m.commits), i+min(2*i, 128))
+	ranges := make([]git.RevRange, 0, m.windowEnd-i)
+	for _, commit := range m.commits[i:m.windowEnd] {
+		if len(commit.Parents) > 0 {
+			ranges = append(ranges, git.RevRange{Base: commit.Parents[0], Head: commit.SHA})
+		}
+	}
+	m.window = m.eng.ReadChangedFiles(ctx, ranges...)
+}
+
+// Bound speculative reads and stop before merges, which need an
+// explicit first-parent diff. A failed batch falls back one at a time.
+func (m *targetMatcher) preparePatches(ctx context.Context, i int) {
+	end := i
+	for end < min(i+16, len(m.commits)) && len(m.commits[end].Parents) == 1 {
+		end++
+	}
+	if end-i < 2 {
+		return
+	}
+	m.windowEnd = end
+	m.window = git.ReadResults[git.DiffSummary]{}
+	patches, err := m.eng.ReadCommitPatches(ctx, m.commits[i:end]...)
+	if err == nil {
+		m.patches = patches
+	}
+}
+
+func (m *targetMatcher) needsPatch(rr git.RevRange) bool {
 	diff, err := m.window.Get(rr.String())
 	// DiffNames only keeps the destination of a rename. Let the existing
 	// patch parser decide these cases, including when diff.renames is off.
@@ -65,12 +83,17 @@ func (m *targetMatcher) loadChanges(ctx context.Context, i int) (map[string][]gi
 		return nil, nil
 	}
 	rr := git.RevRange{Base: commit.Parents[0], Head: commit.SHA}
-	if !m.needsPatch(ctx, i, rr) {
-		return nil, nil
-	}
-	diff, err := m.eng.GetDiffBetween(ctx, rr)
-	if err != nil {
-		return nil, err
+	m.prepareWindow(ctx, i)
+	diff, ok := m.patches[rr.Head]
+	if !ok {
+		if i < m.windowEnd && !m.needsPatch(rr) {
+			return nil, nil
+		}
+		var err error
+		diff, err = m.eng.GetDiffBetween(ctx, rr)
+		if err != nil {
+			return nil, err
+		}
 	}
 	hunks, err := git.ParseDiffOutput(diff)
 	if err != nil {

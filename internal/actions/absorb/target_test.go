@@ -19,13 +19,23 @@ import (
 
 type matchingReads struct {
 	engine.Engine
-	patches []string
-	windows []int
+	patches   []string
+	windows   []int
+	batches   []int
+	failBatch bool
 }
 
 func (r *matchingReads) GetDiffBetween(ctx context.Context, rr git.RevRange, files ...string) (string, error) {
 	r.patches = append(r.patches, rr.Head)
 	return r.Engine.GetDiffBetween(ctx, rr, files...)
+}
+
+func (r *matchingReads) ReadCommitPatches(ctx context.Context, commits ...git.CommitNode) (map[string]string, error) {
+	r.batches = append(r.batches, len(commits))
+	if r.failBatch {
+		return nil, os.ErrNotExist
+	}
+	return r.Engine.ReadCommitPatches(ctx, commits...)
 }
 
 func (r *matchingReads) ReadChangedFiles(ctx context.Context, ranges ...git.RevRange) git.ReadResults[git.DiffSummary] {
@@ -65,6 +75,7 @@ func TestAbsorbFiltersPatchesAcrossHunks(t *testing.T) {
 	require.Equal(t, second, plan.Absorbed[1].TargetCommit)
 	require.Equal(t, before, gitOutput(t, s, "diff", "--cached"))
 	require.Len(t, reads.windows, 2)
+	require.Empty(t, reads.batches)
 	require.Len(t, reads.patches, 12, "eight recent commits plus four relevant patches")
 }
 
@@ -79,29 +90,56 @@ func TestAbsorbNearbyTargetStaysLazy(t *testing.T) {
 	require.NoError(t, Action(t.Context(), d, Options{DryRun: true}, nil))
 	require.Len(t, reads.patches, 5)
 	require.Empty(t, reads.windows)
+	require.Empty(t, reads.batches)
 }
 
 func TestAbsorbUncertainPathsNeedPatch(t *testing.T) {
 	t.Parallel()
 	m := targetMatcher{windowEnd: 12, paths: map[string]bool{"old": true}}
 	rr := git.RevRange{Base: "parent", Head: "commit"}
-	require.True(t, m.needsPatch(t.Context(), 8, rr), "missing result")
+	require.True(t, m.needsPatch(rr), "missing result")
 	m.window.Fail(rr.String(), os.ErrNotExist)
-	require.True(t, m.needsPatch(t.Context(), 8, rr), "failed read")
+	require.True(t, m.needsPatch(rr), "failed read")
 	m.window.Set(rr.String(), git.DiffSummary{Files: []string{"new"}, HasRenames: true})
-	require.True(t, m.needsPatch(t.Context(), 8, rr), "possible rename from old")
+	require.True(t, m.needsPatch(rr), "possible rename from old")
 }
 
-func TestAbsorbDenseHistoryStaysLazy(t *testing.T) {
+func TestAbsorbBatchesDenseHistory(t *testing.T) {
 	t.Parallel()
-	m := targetMatcher{
-		commits: make([]git.CommitNode, 20),
-		changes: make([]map[string][]git.Hunk, 8),
-		paths:   map[string]bool{"shared": true},
+	s := scenario.NewScenario(t, testhelpers.BasicSceneSetup).WithLinearStack("feature")
+	s.Checkout("feature")
+	text := "first\n"
+	stageFile(t, s, "shared", text)
+	s.RunGit("commit", "-m", "original")
+	original := gitOutput(t, s, "rev-parse", "HEAD")
+	for i := range 26 {
+		text += fmt.Sprintf("line %d\n", i)
+		stageFile(t, s, "shared", text)
+		s.RunGit("commit", "-m", "append")
 	}
-	m.changes[7] = map[string][]git.Hunk{"shared": nil}
-	require.True(t, m.needsPatch(t.Context(), 8, git.RevRange{Base: "parent", Head: "commit"}))
-	require.Zero(t, m.windowEnd)
+	s.Rebuild()
+	stageFile(t, s, "shared", "updated"+text[len("first"):])
+	before := gitOutput(t, s, "diff", "--cached")
+	for _, fail := range []bool{false, true} {
+		reads := &matchingReads{Engine: s.Engine, failBatch: fail}
+		d := deps(s)
+		d.Engine = reads
+		s.Output.Reset()
+		require.NoError(t, Action(t.Context(), d, Options{JSON: true}, nil))
+		var plan PlanJSON
+		require.NoError(t, json.Unmarshal(s.Output.Bytes(), &plan))
+		require.Len(t, plan.Absorbed, 1)
+		require.Equal(t, original, plan.Absorbed[0].TargetCommit)
+		require.Equal(t, before, gitOutput(t, s, "diff", "--cached"))
+		require.Empty(t, reads.windows)
+		require.Len(t, reads.batches, 2)
+		require.Equal(t, 16, reads.batches[0])
+		if fail {
+			require.Len(t, reads.patches, 27)
+		} else {
+			require.Len(t, reads.patches, 8)
+		}
+	}
 }
 
 func stageFile(t *testing.T, s *scenario.Scenario, path, text string) {

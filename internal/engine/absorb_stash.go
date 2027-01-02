@@ -18,6 +18,11 @@ type AbsorbStash struct {
 	SHA    string
 	Branch string
 	ref    string
+	Legacy bool
+}
+
+func (e *engineImpl) absorbRef() string {
+	return fmt.Sprintf("refs/stackit/absorb/%x", sha256.Sum256([]byte(git.GetGitDir(e.RepoRoot()))))
 }
 
 func (e *engineImpl) absorbMarker() string {
@@ -26,6 +31,23 @@ func (e *engineImpl) absorbMarker() string {
 }
 
 func (e *engineImpl) PendingAbsorb(ctx context.Context) (AbsorbStash, error) {
+	ref := e.absorbRef()
+	refs, err := e.git.ListRefs(ctx, ref)
+	if err != nil {
+		return AbsorbStash{}, err
+	}
+	if sha := refs[ref]; sha != "" {
+		branch, err := e.git.Run(ctx, "show", "-s", "--format=%s", sha)
+		if err != nil {
+			return AbsorbStash{}, err
+		}
+		if branch == "" {
+			return AbsorbStash{}, fmt.Errorf("missing branch for absorb recovery %s", ref)
+		}
+		return AbsorbStash{SHA: sha, Branch: branch, ref: ref}, nil
+	}
+	// An older version may have stopped with a shared stash. Restore by
+	// object ID but never remove a positional entry from the shared list.
 	list, err := e.git.Run(ctx, "stash", "list", "--format=%gd%x00%H%x00%gs")
 	if err != nil {
 		return AbsorbStash{}, err
@@ -38,7 +60,7 @@ func (e *engineImpl) PendingAbsorb(ctx context.Context) (AbsorbStash, error) {
 		}
 		_, message, _ := strings.Cut(fields[2], ": ")
 		if branch, ok := strings.CutPrefix(message, marker); ok && branch != "" {
-			return AbsorbStash{SHA: fields[1], Branch: branch, ref: fields[0]}, nil
+			return AbsorbStash{SHA: fields[1], Branch: branch, ref: fields[0], Legacy: true}, nil
 		}
 	}
 	return AbsorbStash{}, nil
@@ -52,23 +74,12 @@ func (e *engineImpl) SaveAbsorb(ctx context.Context, branch, outputPath string) 
 	if saved.SHA != "" {
 		return AbsorbStash{}, fmt.Errorf("previous absorb has pending changes in %s. Recover them before absorbing again", saved.ref)
 	}
-	message := e.absorbMarker() + branch
-	if outputPath == "" {
-		_, err = e.git.StashPush(ctx, message)
-	} else {
-		_, err = e.git.Run(ctx, "stash", "push", "-u", "-m", message, "--", ":(top,literal,exclude)"+outputPath)
-	}
+	ref := e.absorbRef()
+	sha, err := e.git.SaveAbsorbStash(ctx, ref, branch, outputPath)
 	if err != nil {
 		return AbsorbStash{}, err
 	}
-	saved, err = e.PendingAbsorb(ctx)
-	if err != nil {
-		return AbsorbStash{}, err
-	}
-	if saved.Branch != branch || saved.SHA == "" {
-		return AbsorbStash{}, errors.New("could not verify absorb stash. Check git stash list before continuing")
-	}
-	return saved, nil
+	return AbsorbStash{SHA: sha, Branch: branch, ref: ref}, nil
 }
 
 // RestoreAbsorb keeps the recovery stash until the complete restore succeeds.
@@ -87,14 +98,10 @@ func (e *engineImpl) RestoreAbsorb(ctx context.Context, saved AbsorbStash, appli
 	} else if err := e.restoreRemaining(ctx, saved.SHA, applied); err != nil {
 		return err
 	}
-	current, err := e.PendingAbsorb(ctx)
-	if err != nil {
-		return err
+	if saved.Legacy {
+		return nil
 	}
-	if current.SHA != saved.SHA {
-		return errors.New("absorb stash changed during restore")
-	}
-	return e.git.StashDrop(ctx, current.ref)
+	return e.git.UpdateRefs(ctx, []git.RefUpdate{{RefName: saved.ref, OldSHA: saved.SHA, IsDelete: true}}, "finish absorb")
 }
 
 // A stash contains the original HEAD, index, worktree and untracked files.
@@ -145,7 +152,7 @@ func (e *engineImpl) restoreRemaining(ctx context.Context, sha string, applied g
 			return err
 		}
 	}
-	// StashPush always uses -u and writes the third parent even when empty.
+	// The third parent holds the untracked snapshot, even when empty.
 	untracked, err := e.git.RunRaw(ctx, "ls-tree", "-r", "--name-only", "-z", sha+"^3")
 	if err != nil {
 		return err

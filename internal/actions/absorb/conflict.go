@@ -146,5 +146,8 @@ func Abort(ctx context.Context, deps Deps) error {
 		return err
 	}
 	deps.Out.Info("Restored absorb changes on %s.", saved.Branch)
+	if saved.Legacy {
+		deps.Out.Warn("The older absorb stash is still in the shared stash list. Verify the restored files, then locate %s with git stash list --format='%%gd %%H' and drop that entry before absorbing again.", saved.SHA)
+	}
 	return nil
 }

@@ -236,6 +236,10 @@ func (d *demoGitRunner) CherryPick(_ context.Context, commitSHA, _ string) (stri
 	return commitSHA, nil
 }
 
+func (d *demoGitRunner) SaveAbsorbStash(context.Context, string, string, string) (string, error) {
+	return "", nil
+}
+
 func (d *demoGitRunner) StashPush(_ context.Context, _ string) (string, error) {
 	return "stashed", nil
 }

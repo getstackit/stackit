@@ -81,9 +81,9 @@ Implementation: `internal/engine/engine_absorb.go`
 
 ## Stash and Restore Safety Model
 
-Absorb saves the index, working tree and untracked files in one `git stash push -u`
-entry before rewriting. The message identifies the originating worktree and
-branch. A pending recovery blocks a second absorb in the same worktree.
+Absorb saves the index, working tree and untracked files in a private stash commit
+under `refs/stackit/absorb/` before rewriting. Stackit restores by commit ID
+and deletes the ref only if it still points to the saved commit. A pending recovery blocks a second absorb in the same worktree.
 
 To restore after a successful rewrite, Stackit applies the accepted patch to
 the original HEAD in a temporary index. A binary-capable diff from that tree
@@ -92,7 +92,10 @@ renames, empty files and binary deletions. Stackit applies that diff to the
 index and disk, then restores the original unstaged diff and untracked files.
 
 If the rewrite fails, Stackit reapplies the stash with its original index.
-A restore error leaves the recovery stash available in `git stash list`.
+If restoration fails, run `stackit abort` after saving any new edits. Use
+`git for-each-ref refs/stackit/absorb/` to locate saved work. When recovering
+an older shared stash, Stackit leaves it in the stash list and prints its ID.
+Verify the restored changes before dropping that legacy entry.
 See `internal/engine/absorb_stash.go`.
 
 ## Restack Modes

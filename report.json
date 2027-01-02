@@ -1,1 +1,1 @@
-[{"n":5635,"time":"2027-01-02T15:29:42.354Z","kind":"work-pushed","branch":"perf/batch-absorb-patches","commit":"40a1c1766e1c182d0f7235061fc8e084feb71e05","title":"perf: batch absorb patches for repeated edits to the same files","by":"jonnii"}]
+[{"n":5636,"time":"2027-01-02T15:29:43.862Z","kind":"noted","changes":{"queue/main":[{"at":["stacks","on","perf/batch-absorb-patches"],"to":"jonnii/20270102152149/dense-absorb-restack-wt"}]}}]

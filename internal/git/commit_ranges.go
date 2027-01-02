@@ -73,7 +73,7 @@ func (r *runner) ReadCommitRanges(ctx context.Context, ranges ...RevRange) ReadR
 
 // ReadCommitNodes reads topology without allocating display/replay fields.
 func (r *runner) ReadCommitNodes(ctx context.Context, ranges ...RevRange) ReadResults[[]CommitNode] {
-	return readWalkResults(walkCommitRanges(r, ctx, nodeCodec, ranges...), func(nodes []CommitNode) []CommitNode {
+	return readWalkResults(r.walkCommitNodes(ctx, ranges...), func(nodes []CommitNode) []CommitNode {
 		return nodes
 	}, func(rr RevRange) ([]CommitNode, error) { return readCommitRange(r, ctx, nodeCodec, rr) })
 }
@@ -81,7 +81,7 @@ func (r *runner) ReadCommitNodes(ctx context.Context, ranges ...RevRange) ReadRe
 // ReadCommitCounts uses a shared walk for short linear histories and Git's
 // count-only traversal for native fallbacks.
 func (r *runner) ReadCommitCounts(ctx context.Context, ranges ...RevRange) ReadResults[int] {
-	return readWalkResults(walkCommitRanges(r, ctx, nodeCodec, ranges...), func(commits []CommitNode) int {
+	return readWalkResults(r.walkCommitNodes(ctx, ranges...), func(commits []CommitNode) int {
 		return len(commits)
 	}, func(rr RevRange) (int, error) {
 		rangeArg := rr.Head
@@ -98,7 +98,7 @@ func (r *runner) ReadCommitCounts(ctx context.Context, ranges ...RevRange) ReadR
 
 // ReadAncestry proves ancestry with a complete linear walk or delegates to Git.
 func (r *runner) ReadAncestry(ctx context.Context, ranges ...RevRange) ReadResults[bool] {
-	return readWalkResults(walkCommitRanges(r, ctx, nodeCodec, ranges...), func([]CommitNode) bool {
+	return readWalkResults(r.walkCommitNodes(ctx, ranges...), func([]CommitNode) bool {
 		return true
 	}, func(rr RevRange) (bool, error) { return r.IsAncestor(ctx, rr.Base, rr.Head) })
 }
@@ -129,19 +129,10 @@ func readWalkResults[C commitRecord, T any](walks ReadResults[commitWalk[C]], li
 }
 
 func walkCommitRanges[T commitRecord](r *runner, ctx context.Context, codec commitCodec[T], ranges ...RevRange) ReadResults[commitWalk[T]] {
-	result := ReadResults[commitWalk[T]]{}
-	readNative := func(key string, rr RevRange) {
-		result.Set(key, commitWalk[T]{Native: &rr})
-	}
 	if len(ranges) == 1 {
-		readNative(ranges[0].String(), ranges[0])
+		var result ReadResults[commitWalk[T]]
+		result.Set(ranges[0].String(), commitWalk[T]{Native: &ranges[0]})
 		return result
-	}
-	type walk struct {
-		key      string
-		rangeSHA RevRange
-		next     string
-		commits  []T
 	}
 	refs := make([]string, 0, 2*len(ranges))
 	for _, rr := range ranges {
@@ -151,6 +142,25 @@ func walkCommitRanges[T commitRecord](r *runner, ctx context.Context, codec comm
 		}
 	}
 	revs := r.ReadRevisions(ctx, refs...)
+	return walkResolvedRanges(ctx, ranges, revs, make(map[string]T), func(ctx context.Context, shas []string) (map[string]T, error) {
+		return readCommitTips(r, ctx, codec, shas)
+	})
+}
+
+func walkResolvedRanges[T commitRecord](
+	ctx context.Context, ranges []RevRange, revs ReadResults[string], known map[string]T,
+	readTips func(context.Context, []string) (map[string]T, error),
+) ReadResults[commitWalk[T]] {
+	result := ReadResults[commitWalk[T]]{}
+	readNative := func(key string, rr RevRange) {
+		result.Set(key, commitWalk[T]{Native: &rr})
+	}
+	type walk struct {
+		key      string
+		rangeSHA RevRange
+		next     string
+		commits  []T
+	}
 	pending := make([]walk, 0, len(ranges))
 	seen := make(map[string]bool)
 	for _, rr := range ranges {
@@ -178,7 +188,6 @@ func walkCommitRanges[T commitRecord](r *runner, ctx context.Context, codec comm
 			pending = append(pending, walk{key: key, rangeSHA: resolved, next: head})
 		}
 	}
-	known := make(map[string]T)
 	// Bound speculative reads when a base is unrelated or far down history.
 	// The common case (many branches with a few commits each) finishes early.
 	const maxGenerations = 8
@@ -191,7 +200,7 @@ func walkCommitRanges[T commitRecord](r *runner, ctx context.Context, codec comm
 				requested[w.next] = true
 			}
 		}
-		commits, err := readCommitTips(r, ctx, codec, frontier)
+		commits, err := readTips(ctx, frontier)
 		if err != nil {
 			for _, w := range pending {
 				result.Fail(w.key, err)

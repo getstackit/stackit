@@ -35,7 +35,10 @@ func (r *objectReader) start() error {
 	if err != nil {
 		return fmt.Errorf("object reader: could not resolve repo root: %w", err)
 	}
-	cmd := exec.Command("git", "cat-file", "--batch")
+	return r.startCommand(exec.Command("git", "cat-file", "--batch"), dir)
+}
+
+func (r *objectReader) startCommand(cmd *exec.Cmd, dir string) error {
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	stdin, err := cmd.StdinPipe()
@@ -69,6 +72,12 @@ func (r *objectReader) killLocked() {
 
 // readResponse reads one response from stdout. Caller must hold r.mu.
 func (r *objectReader) readResponse(ref string) (content, sha string, found bool, err error) {
+	return r.readTypedResponse(ref, "")
+}
+
+// A type mismatch leaves the body unread. The caller must discard the process
+// on error, just as it would for any other protocol error.
+func (r *objectReader) readTypedResponse(ref, wantType string) (content, sha string, found bool, err error) {
 	header, err := r.stdout.ReadString('\n')
 	if err != nil {
 		return "", "", false, fmt.Errorf("object reader read header for %s: %w", ref, err)
@@ -84,6 +93,9 @@ func (r *objectReader) readResponse(ref string) (content, sha string, found bool
 	parts := strings.Fields(header)
 	if len(parts) != 3 {
 		return "", "", false, fmt.Errorf("object reader unexpected header %q for %s", header, ref)
+	}
+	if wantType != "" && parts[1] != wantType {
+		return "", "", false, fmt.Errorf("expected %s for %s, got %s", wantType, ref, parts[1])
 	}
 	size, err := strconv.Atoi(parts[2])
 	if err != nil {
